@@ -1,6 +1,6 @@
 # First-release technical plan
 
-Implementation plan for [issue #1](https://github.com/JarenDamm/course-randomizer/issues/1). Product and provider choices below were accepted during the design session. Implementation mechanics and validation steps specify how to deliver those choices; they are not implemented or tested app behavior. Product language and scope are in [CONTEXT.md](../CONTEXT.md). Review this plan before starting dependent implementation.
+Implementation plan for [issue #1](https://github.com/JarenDamm/hyzercaddy/issues/1). Product and provider choices below were accepted during the design session. Implementation mechanics and validation steps specify how to deliver those choices; they are not implemented or tested app behavior. Product language and scope are in [CONTEXT.md](../CONTEXT.md). Review this plan before starting dependent implementation.
 
 ## Accepted foundation
 
