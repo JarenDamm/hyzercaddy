@@ -1,4 +1,4 @@
-# Course Randomizer
+# HyzerCaddy
 
 A disc golf scorecard app for playing predefined layouts or randomizing tee and basket selections as a group progresses through a course.
 
@@ -74,6 +74,7 @@ A disc golf scorecard app for playing predefined layouts or randomizing tee and 
 
 ## Scope decisions
 
+- 2026-09-16: Adopt HyzerCaddy as the provisional app name and `hyzercaddy` as the repository/directory name. The name can change later; preliminary searches do not establish legal clearance.
 - 2026-09-16: The first release uses one scorekeeper to manage each group's scorecard. Collaborative access and editing from other players' devices are deferred. This does not decide whether accounts are needed for other features.
 - 2026-09-16: Tee and basket position information is shared between everyone from the beginning; the earlier suggestion of entirely personal course copies is not the agreed model.
 - 2026-09-16: Predefined layouts are personal in the first release, with layout sharing deferred.

@@ -1,4 +1,6 @@
-# course-randomizer
+# HyzerCaddy
+
+Working app name: **HyzerCaddy**. The name is provisional and may change.
 
 An offline-capable disc golf scorecard app for playing personal layouts or randomizing tee and basket selections per hole. Shared course information is reusable by everyone; one scorekeeper manages the group's round.
 
