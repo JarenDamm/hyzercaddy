@@ -1,0 +1,8 @@
+{
+  "cli": { "version": ">= 16.0.0" },
+  "build": {
+    "development": { "developmentClient": true, "distribution": "internal", "node": "24.21.0" },
+    "preview": { "distribution": "internal", "node": "24.21.0", "android": { "buildType": "apk" } },
+    "simulator": { "extends": "preview", "ios": { "simulator": true } }
+  }
+}

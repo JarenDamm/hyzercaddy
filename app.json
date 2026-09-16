@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "HyzerCaddy",
+    "slug": "hyzercaddy",
+    "version": "0.1.0",
+    "orientation": "default",
+    "userInterfaceStyle": "light",
+    "ios": { "supportsTablet": true, "bundleIdentifier": "com.jarendamm.hyzercaddy" },
+    "android": { "package": "com.jarendamm.hyzercaddy", "allowBackup": false },
+    "plugins": ["expo-sqlite"],
+    "updates": { "enabled": false }
+  }
+}

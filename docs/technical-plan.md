@@ -1,6 +1,6 @@
 # First-release technical plan
 
-Implementation plan for [issue #1](https://github.com/JarenDamm/hyzercaddy/issues/1). Product and provider choices below were accepted during the design session. Implementation mechanics and validation steps specify how to deliver those choices; they are not implemented or tested app behavior. Product language and scope are in [CONTEXT.md](../CONTEXT.md). Review this plan before starting dependent implementation.
+Implementation plan for [issue #1](https://github.com/JarenDamm/hyzercaddy/issues/1). Product and provider choices below were accepted during the design session. The issue #2 slice now implements the bundled sample course, named guest players, scoring, and a single SQLite round snapshot. The broader mechanics below remain planned unless stated otherwise; native offline runtime validation is still pending (see [checklist](native-validation.md)). Product language and scope are in [CONTEXT.md](../CONTEXT.md).
 
 ## Accepted foundation
 
@@ -102,11 +102,11 @@ Confirmed physical test device: **Google Pixel 9**. Development host: Windows. A
 - Start with a Pixel-installable Android development build for interactive work. Use a standalone preview APK containing the JavaScript bundle for full airplane-mode/process-restart verification; a session dependent on a running development server does not prove offline startup.
 - Use Expo EAS cloud builds for the iOS compilation route from Windows when account setup is available. A simulator build still needs a Mac-hosted simulator to execute; a physical iPhone build needs the appropriate signing and device/TestFlight setup. Cloud build success alone is not iOS runtime validation.
 - Arrange access to an iPhone tester or a macOS simulator for the iOS runtime checks required by #2 and later issues. Missing access does not block writing #2, but its both-platform validation remains incomplete until evidence exists. Carry signing, store membership, and physical-device release checks into #12; do not declare iOS verified based on Pixel results.
-- No app build, cloud resource, signing credential, or device connection has been tested in this documentation-only issue. The Android SDK/JDK and Node compatibility must be verified during #2 setup. Use a supported Node LTS version for the selected stable Expo SDK and pin the chosen runtime/package versions then.
+- The issue #2 implementation pins Node 24.21.0 and Expo SDK 57. Android/iOS JavaScript exports and Expo configuration checks pass locally. No native build, signing credential, cloud resource, or device connection has been tested. The Windows host lacks the Android SDK and iOS execution tooling.
 
-### Planned commands
+### Development commands
 
-These commands are an implementation contract for #2, **not commands already executed successfully**. The package manifest, lockfile, scripts, and EAS profiles do not exist yet. Use npm and define `lint`, `typecheck`, and `test` scripts in #2; use Expo-compatible Jest tooling for domain/UI checks. On this Windows host use `npm.cmd` and `npx.cmd` because PowerShell blocks the unsigned npm.ps1 shim; changing execution policy is unnecessary.
+The package manifest, lockfile, check scripts, and EAS profiles are now present. Use the pinned Node version. On this Windows host use `npm.cmd` and `npx.cmd` because PowerShell blocks the unsigned npm.ps1 shim; changing execution policy is unnecessary. Native/cloud commands still require the prerequisites below; their presence does not imply successful execution.
 
 | Purpose | Command / prerequisite |
 | --- | --- |
