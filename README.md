@@ -38,3 +38,4 @@ Before closing [issue #2](https://github.com/JarenDamm/hyzercaddy/issues/2), run
 - [Domain language and product decisions](CONTEXT.md)
 - [Technical plan, costs, and verification approach](docs/technical-plan.md)
 - [Implementation issues and dependencies](docs/implementation-issues.md)
+- [Session handoff — September 16, 2026](docs/handoff-2026-09-16.md)
