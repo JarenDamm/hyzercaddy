@@ -1,5 +1,7 @@
 # Native offline validation for issue #2
 
+For Android build, installation, and concrete test cases, follow the [Pixel 9 step-by-step guide](pixel-9-testing.md).
+
 Status: **pending on both platforms**. This Windows workspace has no Android SDK/device bridge and no iOS runtime. Automated component tests, desktop SQLite tests, and bundle exports do not complete this checklist.
 
 Use a standalone preview build with bundled JavaScript, not a development build that depends on Metro. Android target: the user's Pixel 9. iOS target: a physical device or simulator on macOS; access remains unconfirmed. EAS profiles are defined but no cloud project, build, or signing resources have been provisioned.

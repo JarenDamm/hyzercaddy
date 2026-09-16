@@ -8,6 +8,8 @@ The first app slice supports an offline guest scorecard on a bundled fictional t
 
 ## Run
 
+For installation and manual testing on your phone, follow the [step-by-step Pixel 9 testing guide](docs/pixel-9-testing.md).
+
 Use Node 24.21.0 (see `.nvmrc`), then `npm ci`.
 
 - Android: install Android Studio and its SDK, enable USB debugging on a connected device, then `npm run android`.
