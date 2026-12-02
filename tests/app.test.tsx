@@ -1,12 +1,19 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { ScorecardApp } from '../App';
-import { sampleCourse, type Course } from '../src/course';
+import type { CloudClient, CourseReport } from '../src/cloud';
+import { cloneCourse, sampleCourse, type Course } from '../src/course';
 import { createLayoutFromCourse, type PredefinedLayout } from '../src/layout';
 import { createRound, moveToHole, setScore, type Round } from '../src/round';
+import type { AuthSession, SessionStorage } from '../src/secureSession';
 import type { AppStore } from '../src/storage';
 
 jest.mock('../src/deviceStore', () => ({ openAppStore: jest.fn() }));
+jest.mock('expo-secure-store', () => ({
+  getItemAsync: jest.fn(async () => null),
+  setItemAsync: jest.fn(async () => undefined),
+  deleteItemAsync: jest.fn(async () => undefined),
+}));
 // Load inside the hoisted factory, after Jest has initialized the mock module.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
@@ -312,4 +319,145 @@ test('broken layout blocks starting until repaired in the Layout Editor', async 
   await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
   await fireEvent.press(screen.getByLabelText('Start Broken Layout'));
   expect(await screen.findByLabelText('Edit Alex score, hole 1, unplayed')).toBeVisible();
+});
+
+test('cloud OTP sign-in, shared course download/refresh flags broken layout, reports resolve, and sign-out preserves local data', async () => {
+  let id = 0;
+  const nextId = () => `c-${++id}`;
+
+  const sharedCourseV1: Course = {
+    ...cloneCourse(sampleCourse),
+    id: 'shared-course-1',
+    name: 'Riverbend Disc Golf',
+    city: 'Des Moines',
+    region: 'IA',
+    sample: undefined,
+    origin: 'shared',
+    creatorId: 'user-creator',
+    revision: 1,
+  };
+  const sharedCourseV2: Course = {
+    ...cloneCourse(sharedCourseV1),
+    revision: 2,
+    holes: sharedCourseV1.holes.map((h, idx) =>
+      idx === 0 ? { ...h, baskets: [h.baskets[0]!] } : h,
+    ),
+  };
+
+  // Pre-existing personal layout referencing the Long basket on Hole 1 (which V2 removes!).
+  const layout = createLayoutFromCourse(sharedCourseV1, 'Long Pins', 'last', nextId);
+  const store = memoryStore({ layouts: [layout] });
+
+  let savedSession: AuthSession | null = null;
+  const sessionStorage: SessionStorage = {
+    load: jest.fn(async () => savedSession),
+    save: jest.fn(async (s) => {
+      savedSession = s;
+    }),
+    clear: jest.fn(async () => {
+      savedSession = null;
+    }),
+  };
+
+  let downloadCount = 0;
+  let reports: CourseReport[] = [];
+  const cloud: CloudClient = {
+    configured: true,
+    requestEmailOtp: jest.fn(async () => undefined),
+    verifyEmailOtp: jest.fn(async (email) => ({
+      accessToken: 'tok',
+      refreshToken: 'ref',
+      expiresAt: 1999999999,
+      user: { id: 'user-creator', email },
+    })),
+    refreshSession: jest.fn(async (s) => s),
+    signOut: jest.fn(async () => undefined),
+    searchSharedCourses: jest.fn(async () => [
+      {
+        id: sharedCourseV1.id,
+        creatorId: 'user-creator',
+        name: sharedCourseV1.name,
+        city: 'Des Moines',
+        region: 'IA',
+        country: 'US',
+        locationNote: '',
+        revision: downloadCount === 0 ? 1 : 2,
+        intendedHoleCount: 3,
+        updatedAt: '2026-12-02T16:00:00.000Z',
+      },
+    ]),
+    downloadSharedCourse: jest.fn(async () => (++downloadCount === 1 ? sharedCourseV1 : sharedCourseV2)),
+    publishSharedCourse: jest.fn(async (_s, c) => ({ ...c, origin: 'shared' as const, creatorId: 'user-creator' })),
+    submitCourseReport: jest.fn(async (s, input) => {
+      const rep: CourseReport = {
+        id: 'rep-1',
+        courseId: input.courseId,
+        courseName: sharedCourseV1.name,
+        holeNumber: input.holeNumber,
+        reporterId: s.user.id,
+        note: input.note,
+        status: 'open',
+        createdAt: '2026-12-02T16:10:00.000Z',
+        resolvedAt: null,
+      };
+      reports = [rep];
+      return rep;
+    }),
+    listCreatorReports: jest.fn(async () => reports),
+    resolveCourseReport: jest.fn(async (_s, reportId) => {
+      const updated: CourseReport = {
+        ...reports[0]!,
+        id: reportId,
+        status: 'resolved',
+        resolvedAt: '2026-12-02T16:12:00.000Z',
+      };
+      reports = [updated];
+      return updated;
+    }),
+  };
+
+  await render(
+    <ScorecardApp
+      openStore={async () => store}
+      cloudClient={cloud}
+      sessionStorage={sessionStorage}
+      newId={nextId}
+    />,
+  );
+
+  // Open Shared Courses & sign in via Email OTP.
+  await fireEvent.press(await screen.findByLabelText('Shared courses & sign-in'));
+  await fireEvent.changeText(await screen.findByLabelText('Account email'), 'creator@example.com');
+  await fireEvent.press(screen.getByLabelText('Send sign-in code'));
+  await fireEvent.changeText(await screen.findByLabelText('One-time sign-in code'), '654321');
+  await fireEvent.press(screen.getByLabelText('Verify & sign in'));
+  expect(await screen.findByText(/Signed in as creator@example.com/)).toBeVisible();
+
+  // Search and download Rev 1 for offline play.
+  await fireEvent.press(screen.getByLabelText('Search shared courses'));
+  await fireEvent.press(await screen.findByLabelText('Save Riverbend Disc Golf for offline play'));
+  expect(await screen.findByText(/Saved Riverbend Disc Golf \(Rev 1\)/)).toBeVisible();
+
+  // Refresh to Rev 2 (which removes Long basket) -> alerts that 1 personal layout needs repair!
+  await fireEvent.press(await screen.findByLabelText('Update Riverbend Disc Golf'));
+  expect(await screen.findByText(/1 personal layout needs repair/i)).toBeVisible();
+
+  // Submit a correction report, then resolve it in Creator Inbox.
+  await fireEvent.press(screen.getByLabelText('Report error'));
+  await fireEvent.press(await screen.findByLabelText('Report Riverbend Disc Golf'));
+  await fireEvent.changeText(screen.getByLabelText('Report hole number'), '1');
+  await fireEvent.changeText(screen.getByLabelText('Correction report note'), 'Long sleeve removed');
+  await fireEvent.press(screen.getByLabelText('Submit correction report'));
+  expect(await screen.findByText(/Correction report sent/i)).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Creator inbox'));
+  await fireEvent.press(await screen.findByLabelText('Resolve report rep-1'));
+  expect(await screen.findByText('RESOLVED')).toBeVisible();
+
+  // Sign out clears session without touching local courses or layouts.
+  await fireEvent.press(screen.getByLabelText('Sign out'));
+  expect(await screen.findByText(/local courses, layouts, and rounds remain/i)).toBeVisible();
+  expect(savedSession).toBeNull();
+  expect(store.getCourses()).toHaveLength(1);
+  expect(store.getLayouts()).toHaveLength(1);
 });
