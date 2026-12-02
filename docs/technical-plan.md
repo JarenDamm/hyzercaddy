@@ -1,6 +1,6 @@
 # First-release technical plan
 
-Implementation plan for [issue #1](https://github.com/JarenDamm/hyzercaddy/issues/1). Product and provider choices below were accepted during the design session. Implementation mechanics and validation steps specify how to deliver those choices; they are not implemented or tested app behavior. Product language and scope are in [CONTEXT.md](../CONTEXT.md). Review this plan before starting dependent implementation.
+Implementation plan for [issue #1](https://github.com/JarenDamm/hyzercaddy/issues/1). Product and provider choices below were accepted during the design session. The issue #2 slice now implements the bundled sample course, named guest players, scoring, and a single SQLite round snapshot. The broader mechanics below remain planned unless stated otherwise; native offline runtime validation is still pending (see [checklist](native-validation.md)). Product language and scope are in [CONTEXT.md](../CONTEXT.md).
 
 ## Accepted foundation
 
@@ -12,6 +12,28 @@ Implementation plan for [issue #1](https://github.com/JarenDamm/hyzercaddy/issue
 ## Course discovery and duplicate handling
 
 Accepted: identify and search courses by name, city, state/region, and country, with an optional street address or distinguishing note. Show possible existing matches before course creation. Warn about similar courses but allow creation of a distinct course, including multiple courses within one park. Duplicate prevention is advisory; automatic merging is deferred because it affects course ownership and saved layout references.
+
+## Course creation decisions (September 17, 2026)
+
+These decisions describe planned behavior; the current sample scorecard does not implement course creation.
+
+- Ask for the intended hole count upfront, generate numbered entries, and allow count changes while drafting. Support variable course lengths rather than a fixed list such as 9 or 18. Show progress such as "6 of 12 holes ready"; require the complete intended set before publication.
+- Include optional free-text hole notes for mandos, OB descriptions, and cautions such as nearby walkers. Blank notes do not block publication. Include notes in course downloads and the round snapshot, display them on the hole's scorecard, and retain them through offline restart. This follows the existing rule that course updates do not rewrite saved round details.
+- Dedicated mando controls and automatic penalty handling remain deferred. Notes are informational; score entry continues to include penalties in total strokes.
+
+- Automatically save private course drafts locally and restore them after app closure or connectivity loss. Publishing requires internet; cross-device draft synchronization is deferred.
+
+### Planned creation flow
+
+1. Sign in, enter course name and location, and review possible existing matches using the agreed advisory duplicate check.
+2. Enter the intended hole count and create numbered entries. Changing that count must preserve existing entries; reducing it must make any removal of entered content explicit.
+3. Configure each hole's labeled tees and basket positions, default par, and permanent/movable basket setup. Offer optional hole notes and show readiness progress. Current occupied positions remain a round-time observation.
+4. Review the complete course, with missing required fields identified at the relevant hole. Notes are optional. A partially entered intended course cannot be published.
+5. Explicitly publish online, then confirm the saved shared course. Preserve the local draft on failure and offer retry.
+
+Implementation requirements derived from the accepted behavior: autosave must report storage failures rather than claim unsaved edits are safe. Publish the course and its children atomically with backend completeness and ownership checks. Reuse the draft's stable course identity on retry and reconcile an uncertain response before creating another record, so a dropped success response cannot create duplicate courses. These are planned mechanics, not implemented guarantees.
+
+Validation for this flow must cover a non-18-hole course; incomplete publication rejection; draft recovery after restart offline; blank and populated hole notes; publication failure/retry without data loss or duplicate creation; and note persistence in downloaded courses and saved rounds as those slices are implemented.
 
 ## Correction reports
 
@@ -102,11 +124,11 @@ Confirmed physical test device: **Google Pixel 9**. Development host: Windows. A
 - Start with a Pixel-installable Android development build for interactive work. Use a standalone preview APK containing the JavaScript bundle for full airplane-mode/process-restart verification; a session dependent on a running development server does not prove offline startup.
 - Use Expo EAS cloud builds for the iOS compilation route from Windows when account setup is available. A simulator build still needs a Mac-hosted simulator to execute; a physical iPhone build needs the appropriate signing and device/TestFlight setup. Cloud build success alone is not iOS runtime validation.
 - Arrange access to an iPhone tester or a macOS simulator for the iOS runtime checks required by #2 and later issues. Missing access does not block writing #2, but its both-platform validation remains incomplete until evidence exists. Carry signing, store membership, and physical-device release checks into #12; do not declare iOS verified based on Pixel results.
-- No app build, cloud resource, signing credential, or device connection has been tested in this documentation-only issue. The Android SDK/JDK and Node compatibility must be verified during #2 setup. Use a supported Node LTS version for the selected stable Expo SDK and pin the chosen runtime/package versions then.
+- The issue #2 implementation pins Node 24.21.0 and Expo SDK 57. Android/iOS JavaScript exports and Expo configuration checks pass locally. No native build, signing credential, cloud resource, or device connection has been tested. The Windows host lacks the Android SDK and iOS execution tooling.
 
-### Planned commands
+### Development commands
 
-These commands are an implementation contract for #2, **not commands already executed successfully**. The package manifest, lockfile, scripts, and EAS profiles do not exist yet. Use npm and define `lint`, `typecheck`, and `test` scripts in #2; use Expo-compatible Jest tooling for domain/UI checks. On this Windows host use `npm.cmd` and `npx.cmd` because PowerShell blocks the unsigned npm.ps1 shim; changing execution policy is unnecessary.
+The package manifest, lockfile, check scripts, and EAS profiles are now present. Use the pinned Node version. On this Windows host use `npm.cmd` and `npx.cmd` because PowerShell blocks the unsigned npm.ps1 shim; changing execution policy is unnecessary. Native/cloud commands still require the prerequisites below; their presence does not imply successful execution.
 
 | Purpose | Command / prerequisite |
 | --- | --- |
@@ -131,9 +153,11 @@ Consult [Expo development builds](https://docs.expo.dev/develop/development-buil
 
 ## Handoff and remaining prerequisites
 
+Supabase setup update (2026-09-17): the user signed in and supplied [project `byeiowzimnghawzsnrdq`](https://supabase.com/dashboard/project/byeiowzimnghawzsnrdq). The user then requested a direct Codex MCP connection scoped to this project. Its configuration is saved and OAuth login succeeded, verified by the CLI; tools are not yet exposed in the running Codex session. Project readiness, actual plan/region, database contents, and Auth configuration remain unverified. No schema or Auth changes have been applied by Codex.
+
 The product/provider decisions needed to plan implementation have been resolved. #2 is the first coding slice and can use bundled sample data before any Supabase or Resend provisioning. This plan does not claim that service setup or both-platform testing is complete.
 
 - **#2:** verify local tooling, implement the stated scripts, and establish an iOS execution environment/tester to satisfy its full acceptance criteria.
-- **#3:** obtain Supabase and Resend access, verify a sender domain, and configure/test OTP delivery. No domain or subscription purchase has been authorized.
+- **#3:** obtain Supabase and Resend access, verify a sender domain, and configure/test OTP delivery. The user confirmed on 2026-09-17 that they do not own a domain. No domain or subscription purchase has been authorized. For limited development testing, Supabase's default sender accepts only project-team email addresses and currently permits two messages per hour ([official SMTP documentation](https://supabase.com/docs/guides/auth/auth-smtp), checked 2026-09-17); this is not a public sign-in solution. Resend's test domain similarly restricts recipients to the Resend account's own email address ([official restriction](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)). Choosing a temporary testing route remains a proposal.
 - **#12:** complete Apple/store account, signing, account-management and store-declaration requirements for the actual implementation; obtain human release review before publication.
 - **Future:** manual tee/position override, UDisc import with supported access, shared layouts, collaborative scorecards, account backup/sync, GPS, and website remain outside these first-release slices.

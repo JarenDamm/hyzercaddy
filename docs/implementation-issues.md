@@ -1,4 +1,6 @@
-# First-release implementation issues
+﻿# First-release implementation issues
+
+Future league work is published separately as [issues #17–#25](league-issues.md); it is not part of this first-release issue sequence.
 
 Published 2026-09-16 in [JarenDamm/hyzercaddy](https://github.com/JarenDamm/hyzercaddy/issues). Product definitions and agreed scope remain in [CONTEXT.md](../CONTEXT.md).
 
