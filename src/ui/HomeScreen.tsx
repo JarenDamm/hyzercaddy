@@ -1,8 +1,10 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { courseReadiness, sampleCourse, type Course } from '../course';
-import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
+import type { PredefinedLayout } from '../layout';
+import { inspectLayoutAgainstCourse } from '../layout';
 import type { Round } from '../round';
+import type { AuthSession } from '../secureSession';
 import { Action, Chip, colors, sharedStyles } from './theme';
 
 type Props = {
@@ -10,13 +12,18 @@ type Props = {
   courses: Course[];
   layouts: PredefinedLayout[];
   finishedCount: number;
+  session: AuthSession | null;
+  cloudConfigured: boolean;
+  refreshNotice: string;
   locked: boolean;
   onResumeRound: () => void;
   onStartRoundForCourse: (course: Course) => void;
   onCreateCourse: () => void;
   onEditCourse: (course: Course) => void;
+  onRefreshSharedCourse: (courseId: string) => void;
   onCreateLayout: (course: Course) => void;
   onEditLayout: (course: Course, layout: PredefinedLayout) => void;
+  onOpenCloud: () => void;
   onOpenHistory: () => void;
 };
 
@@ -25,13 +32,18 @@ export function HomeScreen({
   courses,
   layouts,
   finishedCount,
+  session,
+  cloudConfigured,
+  refreshNotice,
   locked,
   onResumeRound,
   onStartRoundForCourse,
   onCreateCourse,
   onEditCourse,
+  onRefreshSharedCourse,
   onCreateLayout,
   onEditLayout,
+  onOpenCloud,
   onOpenHistory,
 }: Props) {
   const allCourses = [sampleCourse, ...courses];
@@ -63,10 +75,19 @@ export function HomeScreen({
         <Action label="New course" variant="secondary" disabled={locked} onPress={onCreateCourse} />
       </View>
 
+      {!!refreshNotice && (
+        <View style={sharedStyles.noteBox}>
+          <Text style={sharedStyles.noteText}>{refreshNotice}</Text>
+        </View>
+      )}
+
       {allCourses.map((course) => {
         const readiness = courseReadiness(course);
         const location = [course.city, course.region].filter(Boolean).join(', ');
         const courseLayouts = layouts.filter((layout) => layout.courseId === course.id);
+        const isShared = course.origin === 'shared';
+        const canEdit =
+          !course.sample && (!isShared || (session !== null && course.creatorId === session.user.id));
 
         return (
           <View key={course.id} style={sharedStyles.card}>
@@ -75,9 +96,11 @@ export function HomeScreen({
                 <Text style={sharedStyles.eyebrow}>
                   {course.sample
                     ? 'SAMPLE COURSE'
-                    : readiness.isComplete
-                      ? 'LOCAL COURSE · READY'
-                      : `DRAFT · ${readiness.readyCount} OF ${readiness.intendedCount} HOLES READY`}
+                    : isShared
+                      ? `SHARED COURSE · REV ${course.revision}`
+                      : readiness.isComplete
+                        ? 'LOCAL COURSE · READY'
+                        : `DRAFT · ${readiness.readyCount} OF ${readiness.intendedCount} HOLES READY`}
                 </Text>
                 <Text style={styles.courseTitle}>{course.name || 'Untitled course'}</Text>
                 {!!location && <Text style={sharedStyles.caption}>{location}</Text>}
@@ -129,17 +152,48 @@ export function HomeScreen({
                 </View>
               )}
             </View>
-            {!course.sample && (
-              <Action
-                label={`Edit ${course.name || 'course'}`}
-                variant="secondary"
-                disabled={locked}
-                onPress={() => onEditCourse(course)}
-              />
+            {(canEdit || (isShared && cloudConfigured)) && (
+              <View style={sharedStyles.row}>
+                {canEdit && (
+                  <View style={sharedStyles.flex}>
+                    <Action
+                      label={`Edit ${course.name || 'course'}`}
+                      variant="secondary"
+                      disabled={locked}
+                      onPress={() => onEditCourse(course)}
+                    />
+                  </View>
+                )}
+                {isShared && cloudConfigured && (
+                  <View style={sharedStyles.flex}>
+                    <Action
+                      label={`Update ${course.name}`}
+                      variant="secondary"
+                      disabled={locked}
+                      onPress={() => onRefreshSharedCourse(course.id)}
+                    />
+                  </View>
+                )}
+              </View>
             )}
           </View>
         );
       })}
+
+      <View style={sharedStyles.card}>
+        <Text style={sharedStyles.sectionTitle}>Shared courses &amp; account</Text>
+        <Text style={sharedStyles.caption}>
+          {session
+            ? `Signed in as ${session.user.email}. Search, download, publish, or review correction reports.`
+            : 'Browse shared courses to save for offline play, or sign in to publish and report corrections.'}
+        </Text>
+        <Action
+          label="Shared courses & sign-in"
+          variant="secondary"
+          disabled={locked}
+          onPress={onOpenCloud}
+        />
+      </View>
 
       <View style={sharedStyles.card}>
         <View style={sharedStyles.rowBetween}>

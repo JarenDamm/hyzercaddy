@@ -3,11 +3,23 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, Vi
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { randomUUID } from 'expo-crypto';
+import { defaultCloudClient, type CloudClient } from './src/cloud';
 import { cloneCourse, createCourseDraft, type Course } from './src/course';
 import { openAppStore } from './src/deviceStore';
-import { cloneLayout, createLayoutFromCourse, type PredefinedLayout } from './src/layout';
+import {
+  cloneLayout,
+  createLayoutFromCourse,
+  inspectLayoutAgainstCourse,
+  type PredefinedLayout,
+} from './src/layout';
 import { createRoundFromCourse, createRoundFromLayout, type Round, type RoundMode } from './src/round';
+import {
+  deviceSessionStorage,
+  type AuthSession,
+  type SessionStorage,
+} from './src/secureSession';
 import type { AppStore } from './src/storage';
+import { CloudScreen } from './src/ui/CloudScreen';
 import { CourseEditorScreen } from './src/ui/CourseEditorScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
 import { HomeScreen } from './src/ui/HomeScreen';
@@ -22,6 +34,7 @@ type Route =
   | { name: 'setup'; course: Course }
   | { name: 'courseEditor'; course: Course; isNew: boolean }
   | { name: 'layoutEditor'; course: Course; layout: PredefinedLayout; isNew: boolean }
+  | { name: 'cloud' }
   | { name: 'history' };
 
 type PendingWrite = {
@@ -32,12 +45,16 @@ type PendingWrite = {
 
 type Props = {
   openStore?: () => Promise<AppStore>;
+  cloudClient?: CloudClient;
+  sessionStorage?: SessionStorage;
   newId?: () => string;
   rng?: () => number;
 };
 
 export function ScorecardApp({
   openStore = openAppStore,
+  cloudClient = defaultCloudClient,
+  sessionStorage = deviceSessionStorage,
   newId = randomUUID,
   rng = Math.random,
 }: Props) {
@@ -49,6 +66,8 @@ export function ScorecardApp({
   const [courses, setCourses] = useState<Course[]>([]);
   const [layouts, setLayouts] = useState<PredefinedLayout[]>([]);
   const [finishedRounds, setFinishedRounds] = useState<Round[]>([]);
+  const [session, setSession] = useState<AuthSession | null>(null);
+  const [refreshNotice, setRefreshNotice] = useState('');
   const [route, setRoute] = useState<Route>({ name: 'home' });
 
   const [busy, setBusy] = useState(false);
@@ -61,18 +80,21 @@ export function ScorecardApp({
     let live = true;
     openStore()
       .then(async (opened) => {
-        const [savedRound, savedCourses, savedLayouts, savedHistory] = await Promise.all([
-          opened.loadActiveRound(),
-          opened.listCourses(),
-          opened.listLayouts(),
-          opened.listFinishedRounds(),
-        ]);
+        const [savedRound, savedCourses, savedLayouts, savedHistory, savedSession] =
+          await Promise.all([
+            opened.loadActiveRound(),
+            opened.listCourses(),
+            opened.listLayouts(),
+            opened.listFinishedRounds(),
+            sessionStorage.load().catch(() => null),
+          ]);
         if (!live) return;
         storeRef.current = opened;
         setActiveRound(savedRound);
         setCourses(savedCourses);
         setLayouts(savedLayouts);
         setFinishedRounds(savedHistory);
+        setSession(savedSession);
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
       })
@@ -83,7 +105,7 @@ export function ScorecardApp({
     return () => {
       live = false;
     };
-  }, [openStore, loadAttempt]);
+  }, [openStore, sessionStorage, loadAttempt]);
 
   async function executeWrite(write: PendingWrite) {
     if (writing.current || !storeRef.current) return;
@@ -186,6 +208,57 @@ export function ScorecardApp({
     });
   }
 
+  async function handleSessionChange(nextSession: AuthSession | null) {
+    if (nextSession) {
+      await sessionStorage.save(nextSession);
+    } else {
+      await sessionStorage.clear();
+    }
+    setSession(nextSession);
+  }
+
+  async function handleDownloadCourse(
+    courseId: string,
+  ): Promise<{ course: Course; layoutsNeedingRepair: number }> {
+    const store = storeRef.current;
+    if (!store) throw new Error('Local storage is not ready yet.');
+    // Validate complete revision before atomically replacing local copy.
+    const downloaded = await cloudClient.downloadSharedCourse(courseId);
+    await store.saveCourse(downloaded);
+    setCourses((prev) => [downloaded, ...prev.filter((c) => c.id !== downloaded.id)]);
+    const layoutsNeedingRepair = layouts
+      .filter((l) => l.courseId === downloaded.id)
+      .filter((l) => inspectLayoutAgainstCourse(l, downloaded).needsRepair).length;
+    return { course: downloaded, layoutsNeedingRepair };
+  }
+
+  async function handleRefreshFromHome(courseId: string) {
+    setRefreshNotice('');
+    try {
+      const { course, layoutsNeedingRepair } = await handleDownloadCourse(courseId);
+      setRefreshNotice(
+        layoutsNeedingRepair > 0
+          ? `Updated ${course.name} to Rev ${course.revision}. ${layoutsNeedingRepair} personal ${layoutsNeedingRepair === 1 ? 'layout needs' : 'layouts need'} repair.`
+          : `Updated ${course.name} to Rev ${course.revision}. Active and finished rounds kept their original snapshots.`,
+      );
+    } catch (error) {
+      setRefreshNotice(`Could not update course: ${(error as Error).message}`);
+    }
+  }
+
+  async function handlePublishCourse(course: Course): Promise<Course> {
+    if (!session) throw new Error('Sign in before publishing a shared course.');
+    const store = storeRef.current;
+    if (!store) throw new Error('Local storage is not ready yet.');
+    // Save local draft first so edits survive even if publish fails or loses connectivity.
+    await store.saveCourse(course);
+    setCourses((prev) => [course, ...prev.filter((c) => c.id !== course.id)]);
+    const published = await cloudClient.publishSharedCourse(session, course);
+    await store.saveCourse(published);
+    setCourses((prev) => [published, ...prev.filter((c) => c.id !== published.id)]);
+    return published;
+  }
+
   const locked = busy || pending !== null;
 
   const saveProblem = pending ? (
@@ -253,6 +326,9 @@ export function ScorecardApp({
               courses={courses}
               layouts={layouts}
               finishedCount={finishedRounds.length}
+              session={session}
+              cloudConfigured={cloudClient.configured}
+              refreshNotice={refreshNotice}
               locked={locked}
               onResumeRound={() => setRoute({ name: 'round' })}
               onStartRoundForCourse={(course) => setRoute({ name: 'setup', course })}
@@ -270,6 +346,7 @@ export function ScorecardApp({
                   isNew: false,
                 })
               }
+              onRefreshSharedCourse={(courseId) => void handleRefreshFromHome(courseId)}
               onCreateLayout={(course) =>
                 setRoute({
                   name: 'layoutEditor',
@@ -286,6 +363,7 @@ export function ScorecardApp({
                   isNew: false,
                 })
               }
+              onOpenCloud={() => setRoute({ name: 'cloud' })}
               onOpenHistory={() => setRoute({ name: 'history' })}
             />
           )}
@@ -333,7 +411,13 @@ export function ScorecardApp({
               newId={newId}
               busy={busy}
               locked={locked}
+              cloudConfigured={cloudClient.configured}
+              session={session}
               onSaveCourse={handleSaveCourse}
+              onCheckDuplicates={(course) =>
+                cloudClient.searchSharedCourses({ query: course.name, city: course.city })
+              }
+              onPublishCourse={handlePublishCourse}
               onDeleteCourse={route.isNew ? undefined : handleDeleteCourse}
               onBack={() => setRoute({ name: 'home' })}
             />
@@ -350,6 +434,18 @@ export function ScorecardApp({
               locked={locked}
               onSaveLayout={handleSaveLayout}
               onDeleteLayout={route.isNew ? undefined : handleDeleteLayout}
+              onBack={() => setRoute({ name: 'home' })}
+            />
+          )}
+
+          {route.name === 'cloud' && (
+            <CloudScreen
+              cloud={cloudClient}
+              session={session}
+              downloadedCourses={courses}
+              locked={locked}
+              onSessionChange={handleSessionChange}
+              onDownloadCourse={handleDownloadCourse}
               onBack={() => setRoute({ name: 'home' })}
             />
           )}

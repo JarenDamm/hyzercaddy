@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { SharedCourseSummary } from '../cloud';
 import {
   comboKey,
   countRemovedConfiguredHoles,
@@ -10,6 +11,7 @@ import {
   type Course,
   type CourseHole,
 } from '../course';
+import type { AuthSession } from '../secureSession';
 import { Action, Chip, colors, sharedStyles } from './theme';
 
 type Props = {
@@ -18,7 +20,11 @@ type Props = {
   newId: () => string;
   busy: boolean;
   locked: boolean;
+  cloudConfigured: boolean;
+  session: AuthSession | null;
   onSaveCourse: (course: Course, done: boolean) => void;
+  onCheckDuplicates?: (course: Course) => Promise<SharedCourseSummary[]>;
+  onPublishCourse?: (course: Course) => Promise<Course>;
   onDeleteCourse?: (courseId: string) => void;
   onBack: () => void;
 };
@@ -29,7 +35,11 @@ export function CourseEditorScreen({
   newId,
   busy,
   locked,
+  cloudConfigured,
+  session,
   onSaveCourse,
+  onCheckDuplicates,
+  onPublishCourse,
   onDeleteCourse,
   onBack,
 }: Props) {
@@ -39,6 +49,15 @@ export function CourseEditorScreen({
   const [pendingResize, setPendingResize] = useState<{ count: number; removedConfigured: number } | null>(null);
   const [countError, setCountError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [duplicates, setDuplicates] = useState<SharedCourseSummary[] | null>(null);
+  const [publishBusy, setPublishBusy] = useState(false);
+  const [publishError, setPublishError] = useState('');
+  const [publishNotice, setPublishNotice] = useState('');
+
+  const isForeignSharedCourse =
+    course.origin === 'shared' &&
+    Boolean(course.creatorId) &&
+    (!session || course.creatorId !== session.user.id);
 
   const readiness = courseReadiness(course);
   const activeIdx = Math.min(selectedHoleIdx, Math.max(0, course.holes.length - 1));
@@ -541,6 +560,82 @@ export function CourseEditorScreen({
           disabled={locked}
           onPress={() => onSaveCourse(course, false)}
         />
+        {cloudConfigured && onPublishCourse && (
+          <View style={styles.overrideBlock}>
+            <Text style={styles.subLabel}>Share with everyone (online)</Text>
+            {isForeignSharedCourse ? (
+              <Text style={sharedStyles.caption}>
+                Only the original creator can publish edits to this shared course. Use Shared Courses to send a correction report instead.
+              </Text>
+            ) : !session ? (
+              <Text style={sharedStyles.caption}>
+                Sign in under Shared Courses to publish. Local drafts stay saved offline on this device.
+              </Text>
+            ) : (
+              <>
+                {onCheckDuplicates && (
+                  <Action
+                    label={publishBusy ? 'Checking…' : 'Check similar shared courses'}
+                    variant="secondary"
+                    disabled={locked || publishBusy || !course.name.trim()}
+                    onPress={async () => {
+                      setPublishBusy(true);
+                      setPublishError('');
+                      try {
+                        const matches = await onCheckDuplicates(course);
+                        setDuplicates(matches.filter((m) => m.id !== course.id));
+                      } catch (error) {
+                        setPublishError((error as Error).message);
+                      } finally {
+                        setPublishBusy(false);
+                      }
+                    }}
+                  />
+                )}
+                {duplicates !== null && (
+                  <Text style={sharedStyles.caption}>
+                    {duplicates.length === 0
+                      ? 'No similar shared courses found.'
+                      : `Advisory match: ${duplicates.map((m) => `${m.name}${m.city ? ` (${m.city})` : ''}`).join(', ')}. You may still publish a distinct course.`}
+                  </Text>
+                )}
+                <Action
+                  label={
+                    publishBusy
+                      ? 'Publishing…'
+                      : course.origin === 'shared'
+                        ? 'Publish course update'
+                        : 'Publish shared course'
+                  }
+                  variant="amber"
+                  disabled={locked || publishBusy || !readiness.isComplete}
+                  onPress={async () => {
+                    setPublishBusy(true);
+                    setPublishError('');
+                    setPublishNotice('');
+                    try {
+                      const published = await onPublishCourse(course);
+                      setCourse(published);
+                      setPublishNotice(`Published Rev ${published.revision} to shared courses.`);
+                    } catch (error) {
+                      setPublishError(
+                        `${(error as Error).message} Your local draft is preserved — retry when ready.`,
+                      );
+                    } finally {
+                      setPublishBusy(false);
+                    }
+                  }}
+                />
+              </>
+            )}
+            {!!publishNotice && <Text style={sharedStyles.caption}>{publishNotice}</Text>}
+            {!!publishError && (
+              <Text accessibilityRole="alert" style={sharedStyles.error}>
+                {publishError}
+              </Text>
+            )}
+          </View>
+        )}
         <Action label="Back to home" variant="secondary" disabled={locked} onPress={onBack} />
         {!isNew && onDeleteCourse && !confirmDelete && (
           <Action

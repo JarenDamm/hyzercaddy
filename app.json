@@ -14,7 +14,8 @@
       "allowBackup": false
     },
     "plugins": [
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-secure-store"
     ],
     "updates": {
       "enabled": false

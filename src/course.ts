@@ -25,6 +25,9 @@ export type Course = {
   locationNote: string;
   revision: number;
   sample?: true;
+  origin?: 'local' | 'shared';
+  creatorId?: string | null;
+  downloadedAt?: string | null;
   intendedHoleCount: number;
   holes: CourseHole[];
   createdAt: string;
@@ -295,6 +298,11 @@ export function decodeCourse(json: string): Course {
     !Number.isSafeInteger(raw.revision) ||
     (raw.revision as number) < 1 ||
     (raw.sample !== undefined && raw.sample !== true) ||
+    (raw.origin !== undefined && raw.origin !== 'local' && raw.origin !== 'shared') ||
+    (raw.creatorId !== undefined && raw.creatorId !== null && typeof raw.creatorId !== 'string') ||
+    (raw.downloadedAt !== undefined &&
+      raw.downloadedAt !== null &&
+      (typeof raw.downloadedAt !== 'string' || !Number.isFinite(Date.parse(raw.downloadedAt)))) ||
     !Number.isSafeInteger(raw.intendedHoleCount) ||
     (raw.intendedHoleCount as number) < 1 ||
     !Array.isArray(raw.holes) ||
