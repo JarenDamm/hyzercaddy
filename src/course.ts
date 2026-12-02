@@ -1,0 +1,345 @@
+export type Position = {
+  id: string;
+  label: string;
+};
+
+export type CourseHole = {
+  id: string;
+  number: number;
+  label: string;
+  defaultPar: number;
+  tees: Position[];
+  baskets: Position[];
+  movableBaskets: boolean;
+  parOverrides: Record<string, number>;
+  notes: string;
+};
+
+export type Course = {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  city: string;
+  region: string;
+  country: string;
+  locationNote: string;
+  revision: number;
+  sample?: true;
+  intendedHoleCount: number;
+  holes: CourseHole[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CourseReadiness = {
+  readyCount: number;
+  intendedCount: number;
+  isComplete: boolean;
+  incompleteHoleNumbers: number[];
+  missingName: boolean;
+};
+
+export function comboKey(teeId: string, basketId: string): string {
+  return `${teeId}:${basketId}`;
+}
+
+export function resolveCombinationPar(hole: Pick<CourseHole, 'defaultPar' | 'parOverrides'>, teeId: string, basketId: string): number {
+  const override = hole.parOverrides[comboKey(teeId, basketId)];
+  return typeof override === 'number' && Number.isSafeInteger(override) && override >= 1
+    ? override
+    : hole.defaultPar;
+}
+
+export function isHoleReady(hole: CourseHole): boolean {
+  return (
+    Number.isSafeInteger(hole.defaultPar) &&
+    hole.defaultPar >= 1 &&
+    hole.tees.length >= 1 &&
+    hole.tees.every((tee) => tee.label.trim().length > 0) &&
+    hole.baskets.length >= 1 &&
+    hole.baskets.every((basket) => basket.label.trim().length > 0)
+  );
+}
+
+export function hasHoleContent(hole: CourseHole): boolean {
+  return (
+    hole.label.trim().length > 0 ||
+    hole.notes.trim().length > 0 ||
+    hole.tees.some((tee) => tee.label.trim().length > 0) ||
+    hole.baskets.some((basket) => basket.label.trim().length > 0) ||
+    Object.keys(hole.parOverrides).length > 0 ||
+    hole.defaultPar !== 3 ||
+    hole.movableBaskets
+  );
+}
+
+export function courseReadiness(course: Course): CourseReadiness {
+  const incompleteHoleNumbers: number[] = [];
+  let readyCount = 0;
+  for (let i = 0; i < course.intendedHoleCount; i++) {
+    const hole = course.holes[i];
+    if (hole && isHoleReady(hole)) {
+      readyCount++;
+    } else {
+      incompleteHoleNumbers.push(i + 1);
+    }
+  }
+  const missingName = course.name.trim().length === 0;
+  const isComplete =
+    !missingName &&
+    course.intendedHoleCount >= 1 &&
+    course.holes.length === course.intendedHoleCount &&
+    readyCount === course.intendedHoleCount;
+  return {
+    readyCount,
+    intendedCount: course.intendedHoleCount,
+    isComplete,
+    incompleteHoleNumbers,
+    missingName,
+  };
+}
+
+export function createBlankHole(number: number, newId: () => string): CourseHole {
+  return {
+    id: newId(),
+    number,
+    label: '',
+    defaultPar: 3,
+    tees: [],
+    baskets: [],
+    movableBaskets: false,
+    parOverrides: {},
+    notes: '',
+  };
+}
+
+export function createCourseDraft(
+  name: string,
+  intendedHoleCount: number,
+  newId: () => string,
+  now = new Date(),
+): Course {
+  if (!Number.isSafeInteger(intendedHoleCount) || intendedHoleCount < 1 || intendedHoleCount > 99) {
+    throw new Error('Hole count must be a whole number between 1 and 99.');
+  }
+  const timestamp = now.toISOString();
+  const holes: CourseHole[] = [];
+  for (let i = 1; i <= intendedHoleCount; i++) {
+    holes.push(createBlankHole(i, newId));
+  }
+  return {
+    schemaVersion: 1,
+    id: newId(),
+    name: name.trim(),
+    city: '',
+    region: '',
+    country: '',
+    locationNote: '',
+    revision: 1,
+    intendedHoleCount,
+    holes,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+export function countRemovedConfiguredHoles(course: Course, nextCount: number): number {
+  if (nextCount >= course.holes.length) return 0;
+  return course.holes.slice(nextCount).filter(hasHoleContent).length;
+}
+
+export function resizeCourseHoles(
+  course: Course,
+  nextCount: number,
+  newId: () => string,
+  now = new Date(),
+): Course {
+  if (!Number.isSafeInteger(nextCount) || nextCount < 1 || nextCount > 99) {
+    throw new Error('Hole count must be a whole number between 1 and 99.');
+  }
+  const existing = course.holes.slice(0, nextCount).map((hole, idx) => ({
+    ...hole,
+    number: idx + 1,
+  }));
+  while (existing.length < nextCount) {
+    existing.push(createBlankHole(existing.length + 1, newId));
+  }
+  return {
+    ...course,
+    intendedHoleCount: nextCount,
+    holes: existing,
+    updatedAt: now.toISOString(),
+  };
+}
+
+export function pruneInvalidParOverrides(hole: CourseHole): CourseHole {
+  const teeIds = new Set(hole.tees.map((t) => t.id));
+  const basketIds = new Set(hole.baskets.map((b) => b.id));
+  const cleaned: Record<string, number> = {};
+  for (const [key, par] of Object.entries(hole.parOverrides)) {
+    const [teeId, basketId] = key.split(':');
+    if (teeId && basketId && teeIds.has(teeId) && basketIds.has(basketId) && Number.isSafeInteger(par) && par >= 1) {
+      cleaned[key] = par;
+    }
+  }
+  return { ...hole, parOverrides: cleaned };
+}
+
+export function cloneCourse(course: Course): Course {
+  return {
+    ...course,
+    holes: course.holes.map((hole) => ({
+      ...hole,
+      tees: hole.tees.map((t) => ({ ...t })),
+      baskets: hole.baskets.map((b) => ({ ...b })),
+      parOverrides: { ...hole.parOverrides },
+    })),
+  };
+}
+
+// Bundled fictional sample course with multiple tees, basket positions, par override, and notes
+// so players can immediately try both fixed layouts and per-hole randomization offline.
+export const sampleCourse: Course = {
+  schemaVersion: 1,
+  id: 'e4ee87c5-7581-455e-a728-17b2a0a8f64a',
+  name: 'Practice Pines',
+  city: 'Sample Park',
+  region: '',
+  country: '',
+  locationNote: 'Bundled 3-hole practice course with multiple tees and baskets.',
+  revision: 1,
+  sample: true,
+  intendedHoleCount: 3,
+  createdAt: '2026-09-16T00:00:00.000Z',
+  updatedAt: '2026-09-16T00:00:00.000Z',
+  holes: [
+    {
+      id: 'ac2c6e03-d874-4244-8efb-4a80b4b495b1',
+      number: 1,
+      label: 'Pine tunnel',
+      defaultPar: 3,
+      tees: [
+        { id: 'fb418395-da76-48ac-aadc-3f0940058421', label: 'Short' },
+        { id: 'fb418395-da76-48ac-aadc-3f0940058431', label: 'Long' },
+      ],
+      baskets: [
+        { id: 'dc3cd704-bd6e-4721-a58d-780c32162701', label: 'Short' },
+        { id: 'dc3cd704-bd6e-4721-a58d-780c32162711', label: 'Long' },
+      ],
+      movableBaskets: false,
+      parOverrides: {
+        'fb418395-da76-48ac-aadc-3f0940058431:dc3cd704-bd6e-4721-a58d-780c32162711': 4,
+      },
+      notes: 'Mando left of the marked pine off the tee.',
+    },
+    {
+      id: 'ac2c6e03-d874-4244-8efb-4a80b4b495b2',
+      number: 2,
+      label: 'Meadow bend',
+      defaultPar: 4,
+      tees: [
+        { id: 'fb418395-da76-48ac-aadc-3f0940058422', label: 'Long' },
+        { id: 'fb418395-da76-48ac-aadc-3f0940058432', label: 'Short' },
+      ],
+      baskets: [
+        { id: 'dc3cd704-bd6e-4721-a58d-780c32162702', label: 'Middle' },
+        { id: 'dc3cd704-bd6e-4721-a58d-780c32162712', label: 'Short' },
+        { id: 'dc3cd704-bd6e-4721-a58d-780c32162722', label: 'Long' },
+      ],
+      movableBaskets: true,
+      parOverrides: {
+        'fb418395-da76-48ac-aadc-3f0940058432:dc3cd704-bd6e-4721-a58d-780c32162712': 3,
+      },
+      notes: 'Watch for walkers on the paved path right of the fairway (OB).',
+    },
+    {
+      id: 'ac2c6e03-d874-4244-8efb-4a80b4b495b3',
+      number: 3,
+      label: 'Home basket',
+      defaultPar: 3,
+      tees: [
+        { id: 'fb418395-da76-48ac-aadc-3f0940058423', label: 'Short' },
+        { id: 'fb418395-da76-48ac-aadc-3f0940058433', label: 'Long' },
+      ],
+      baskets: [
+        { id: 'dc3cd704-bd6e-4721-a58d-780c32162703', label: 'Long' },
+        { id: 'dc3cd704-bd6e-4721-a58d-780c32162713', label: 'Short' },
+      ],
+      movableBaskets: false,
+      parOverrides: {},
+      notes: '',
+    },
+  ],
+};
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidPosition(value: unknown): value is Position {
+  return isObject(value) && typeof value.id === 'string' && value.id.length > 0 && typeof value.label === 'string';
+}
+
+export function decodeCourse(json: string): Course {
+  const raw: unknown = JSON.parse(json);
+  if (
+    !isObject(raw) ||
+    raw.schemaVersion !== 1 ||
+    typeof raw.id !== 'string' ||
+    !raw.id ||
+    typeof raw.name !== 'string' ||
+    typeof raw.city !== 'string' ||
+    typeof raw.region !== 'string' ||
+    typeof raw.country !== 'string' ||
+    typeof raw.locationNote !== 'string' ||
+    !Number.isSafeInteger(raw.revision) ||
+    (raw.revision as number) < 1 ||
+    (raw.sample !== undefined && raw.sample !== true) ||
+    !Number.isSafeInteger(raw.intendedHoleCount) ||
+    (raw.intendedHoleCount as number) < 1 ||
+    !Array.isArray(raw.holes) ||
+    typeof raw.createdAt !== 'string' ||
+    !Number.isFinite(Date.parse(raw.createdAt)) ||
+    typeof raw.updatedAt !== 'string' ||
+    !Number.isFinite(Date.parse(raw.updatedAt))
+  ) {
+    throw new Error('The saved course cannot be read by this version of HyzerCaddy.');
+  }
+
+  const holeIds = new Set<string>();
+  for (const hole of raw.holes) {
+    if (
+      !isObject(hole) ||
+      typeof hole.id !== 'string' ||
+      !hole.id ||
+      holeIds.has(hole.id) ||
+      !Number.isSafeInteger(hole.number) ||
+      (hole.number as number) < 1 ||
+      typeof hole.label !== 'string' ||
+      !Number.isSafeInteger(hole.defaultPar) ||
+      (hole.defaultPar as number) < 1 ||
+      !Array.isArray(hole.tees) ||
+      !hole.tees.every(isValidPosition) ||
+      !Array.isArray(hole.baskets) ||
+      !hole.baskets.every(isValidPosition) ||
+      typeof hole.movableBaskets !== 'boolean' ||
+      !isObject(hole.parOverrides) ||
+      typeof hole.notes !== 'string'
+    ) {
+      throw new Error('The saved course contains invalid hole data.');
+    }
+    holeIds.add(hole.id);
+    const teeIds = new Set((hole.tees as Position[]).map((t) => t.id));
+    const basketIds = new Set((hole.baskets as Position[]).map((b) => b.id));
+    if (teeIds.size !== hole.tees.length || basketIds.size !== hole.baskets.length) {
+      throw new Error('The saved course contains duplicate tee or basket IDs.');
+    }
+    for (const par of Object.values(hole.parOverrides)) {
+      if (!Number.isSafeInteger(par) || (par as number) < 1) {
+        throw new Error('The saved course contains an invalid par override.');
+      }
+    }
+  }
+
+  return raw as Course;
+}

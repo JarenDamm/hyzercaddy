@@ -1,13 +1,16 @@
 import { openDatabaseAsync } from 'expo-sqlite';
-import { sqliteRoundStore, type RoundStore } from './storage';
+import { sqliteAppStore, type AppStore } from './storage';
 
-let store: Promise<RoundStore> | undefined;
-export function openRoundStore(): Promise<RoundStore> {
+let store: Promise<AppStore> | undefined;
+
+export function openAppStore(): Promise<AppStore> {
   if (!store) {
-    store = openDatabaseAsync('hyzercaddy.db').then(sqliteRoundStore).catch((error) => {
-      store = undefined;
-      throw error;
-    });
+    store = openDatabaseAsync('hyzercaddy.db')
+      .then(sqliteAppStore)
+      .catch((error) => {
+        store = undefined;
+        throw error;
+      });
   }
   return store;
 }

@@ -1,56 +1,137 @@
+import {
+  courseReadiness,
+  resolveCombinationPar,
+  sampleCourse,
+  type Course,
+  type Position,
+} from './course.ts';
+
+export type { Position };
+export { sampleCourse };
+
 export type Score = number | 'skipped' | null;
 export type Player = { id: string; name: string };
-export type Position = { id: string; label: string };
+export type RoundMode = 'fixed' | 'random';
+export type RoundStatus = 'active' | 'finished';
+
 export type RoundHole = {
   id: string;
+  number: number;
   label: string;
-  tee: Position;
-  basket: Position;
+  notes: string;
+  defaultPar: number;
+  parOverrides: Record<string, number>;
+  tees: Position[];
+  baskets: Position[];
+  movableBaskets: boolean;
+  availableBasketIds: string[];
+  tee: Position | null;
+  basket: Position | null;
   par: number;
+  parAdjusted: boolean;
+  groupSkipped: boolean;
   scores: Record<string, Score>;
 };
+
 export type Round = {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: string;
+  status: RoundStatus;
+  mode: RoundMode;
   createdAt: string;
-  course: { id: string; name: string; revision: number; sample: true };
+  finishedAt: string | null;
+  course: { id: string; name: string; revision: number; sample?: true };
   players: Player[];
   holes: RoundHole[];
   currentHole: number;
 };
 
-export const sampleCourse = {
-  id: 'e4ee87c5-7581-455e-a728-17b2a0a8f64a',
-  name: 'Practice Pines',
-  revision: 1,
-  sample: true as const,
+export type CreateRoundOptions = {
+  course: Course;
+  names: string[];
+  mode: RoundMode;
+  newId: () => string;
+  now?: Date;
 };
 
-const sampleHoles = [
-  { id: 'ac2c6e03-d874-4244-8efb-4a80b4b495b1', label: 'Pine tunnel', par: 3,
-    tee: { id: 'fb418395-da76-48ac-aadc-3f0940058421', label: 'Short' },
-    basket: { id: 'dc3cd704-bd6e-4721-a58d-780c32162701', label: 'Short' } },
-  { id: 'ac2c6e03-d874-4244-8efb-4a80b4b495b2', label: 'Meadow bend', par: 4,
-    tee: { id: 'fb418395-da76-48ac-aadc-3f0940058422', label: 'Long' },
-    basket: { id: 'dc3cd704-bd6e-4721-a58d-780c32162702', label: 'Middle' } },
-  { id: 'ac2c6e03-d874-4244-8efb-4a80b4b495b3', label: 'Home basket', par: 3,
-    tee: { id: 'fb418395-da76-48ac-aadc-3f0940058423', label: 'Short' },
-    basket: { id: 'dc3cd704-bd6e-4721-a58d-780c32162703', label: 'Long' } },
-];
-
-export function createRound(names: string[], newId: () => string, now = new Date()): Round {
+export function createRoundFromCourse({
+  course,
+  names,
+  mode,
+  newId,
+  now = new Date(),
+}: CreateRoundOptions): Round {
+  const readiness = courseReadiness(course);
+  if (!readiness.isComplete) {
+    throw new Error('This course must have all holes configured before starting a round.');
+  }
   if (!names.length || names.some((name) => !name.trim())) {
     throw new Error('Enter a name for every player.');
   }
   const players = names.map((name) => ({ id: newId(), name: name.trim() }));
-  return {
-    schemaVersion: 1, id: newId(), createdAt: now.toISOString(),
-    course: { ...sampleCourse }, players, currentHole: 0,
-    holes: sampleHoles.map((hole) => ({
-      ...hole, tee: { ...hole.tee }, basket: { ...hole.basket },
+  const holes: RoundHole[] = course.holes.map((hole) => {
+    const tees = hole.tees.map((t) => ({ ...t }));
+    const baskets = hole.baskets.map((b) => ({ ...b }));
+    const availableBasketIds = baskets.map((b) => b.id);
+    const fixedTee = mode === 'fixed' ? { ...tees[0]! } : null;
+    const fixedBasket = mode === 'fixed' ? { ...baskets[0]! } : null;
+    const initialPar =
+      fixedTee && fixedBasket
+        ? resolveCombinationPar(hole, fixedTee.id, fixedBasket.id)
+        : hole.defaultPar;
+
+    return {
+      id: hole.id,
+      number: hole.number,
+      label: hole.label.trim() || `Hole ${hole.number}`,
+      notes: hole.notes,
+      defaultPar: hole.defaultPar,
+      parOverrides: { ...hole.parOverrides },
+      tees,
+      baskets,
+      movableBaskets: hole.movableBaskets,
+      availableBasketIds,
+      tee: fixedTee,
+      basket: fixedBasket,
+      par: initialPar,
+      parAdjusted: false,
+      groupSkipped: false,
       scores: Object.fromEntries(players.map((player) => [player.id, null])),
-    })),
+    };
+  });
+
+  return {
+    schemaVersion: 2,
+    id: newId(),
+    status: 'active',
+    mode,
+    createdAt: now.toISOString(),
+    finishedAt: null,
+    course: {
+      id: course.id,
+      name: course.name,
+      revision: course.revision,
+      ...(course.sample ? { sample: true as const } : {}),
+    },
+    players,
+    holes,
+    currentHole: 0,
   };
+}
+
+// Preserves the original helper signature for quick fixed sample rounds and existing tests.
+export function createRound(names: string[], newId: () => string, now = new Date()): Round {
+  return createRoundFromCourse({
+    course: sampleCourse,
+    names,
+    mode: 'fixed',
+    newId,
+    now,
+  });
+}
+
+export function hasRecordedScores(hole: RoundHole): boolean {
+  return Object.values(hole.scores).some((score) => typeof score === 'number');
 }
 
 export function parseStrokes(input: string): number {
@@ -62,20 +143,181 @@ export function parseStrokes(input: string): number {
   return strokes;
 }
 
+export function setHoleAvailableBaskets(
+  round: Round,
+  holeIndex: number,
+  availableBasketIds: string[],
+): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (hasRecordedScores(hole)) {
+    throw new Error('Clear recorded scores on this hole before changing basket availability.');
+  }
+  const validIds = new Set(hole.baskets.map((b) => b.id));
+  const uniqueIds = Array.from(new Set(availableBasketIds.filter((id) => validIds.has(id))));
+  const selectedStillAvailable = hole.basket ? uniqueIds.includes(hole.basket.id) : false;
+
+  return {
+    ...round,
+    holes: round.holes.map((item, idx) =>
+      idx === holeIndex
+        ? {
+            ...item,
+            availableBasketIds: uniqueIds,
+            // If the previously drawn basket was marked empty (before any scores), clear selection so scorekeeper draws/skips explicitly.
+            tee: selectedStillAvailable ? item.tee : null,
+            basket: selectedStillAvailable ? item.basket : null,
+            groupSkipped: uniqueIds.length === 0 ? item.groupSkipped : false,
+          }
+        : item,
+    ),
+  };
+}
+
+// Uniformly draws one (tee, available basket) combination with equal odds, independent of prior holes.
+// Rejects drawing/rerolling if any player already has a recorded numeric score on the hole.
+export function drawHoleSelection(
+  round: Round,
+  holeIndex: number,
+  rng: () => number = Math.random,
+): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (round.status !== 'active') throw new Error('Finished rounds cannot be modified.');
+  if (hasRecordedScores(hole)) {
+    throw new Error('Clear recorded scores on this hole before rerolling.');
+  }
+  const availableBaskets = hole.baskets.filter((b) => hole.availableBasketIds.includes(b.id));
+  if (hole.tees.length === 0 || availableBaskets.length === 0) {
+    throw new Error('No installed basket is available on this hole. Mark it skipped for the group.');
+  }
+
+  const combinations: { tee: Position; basket: Position }[] = [];
+  for (const tee of hole.tees) {
+    for (const basket of availableBaskets) {
+      combinations.push({ tee, basket });
+    }
+  }
+
+  const raw = rng();
+  const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+  const choice = combinations[Math.floor(clamped * combinations.length)]!;
+  const resolvedPar = resolveCombinationPar(hole, choice.tee.id, choice.basket.id);
+
+  // If the hole was previously group-skipped and is now drawn, reset player skips back to unplayed.
+  const nextScores = hole.groupSkipped
+    ? Object.fromEntries(round.players.map((p) => [p.id, null as Score]))
+    : hole.scores;
+
+  return {
+    ...round,
+    holes: round.holes.map((item, idx) =>
+      idx === holeIndex
+        ? {
+            ...item,
+            tee: { ...choice.tee },
+            basket: { ...choice.basket },
+            par: resolvedPar,
+            parAdjusted: false,
+            groupSkipped: false,
+            scores: nextScores,
+          }
+        : item,
+    ),
+  };
+}
+
+export function skipHoleForGroup(round: Round, holeIndex: number): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (round.status !== 'active') throw new Error('Finished rounds cannot be modified.');
+  if (hasRecordedScores(hole)) {
+    throw new Error('Clear recorded scores on this hole before skipping it for the group.');
+  }
+  return {
+    ...round,
+    holes: round.holes.map((item, idx) =>
+      idx === holeIndex
+        ? {
+            ...item,
+            tee: null,
+            basket: null,
+            groupSkipped: true,
+            scores: Object.fromEntries(round.players.map((p) => [p.id, 'skipped' as Score])),
+          }
+        : item,
+    ),
+  };
+}
+
+export function unskipHoleForGroup(round: Round, holeIndex: number): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (round.status !== 'active') throw new Error('Finished rounds cannot be modified.');
+  return {
+    ...round,
+    holes: round.holes.map((item, idx) =>
+      idx === holeIndex
+        ? {
+            ...item,
+            groupSkipped: false,
+            scores: Object.fromEntries(round.players.map((p) => [p.id, null as Score])),
+          }
+        : item,
+    ),
+  };
+}
+
+export function setHolePar(round: Round, holeIndex: number, par: number): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (round.status !== 'active') throw new Error('Finished rounds cannot be modified.');
+  if (!Number.isSafeInteger(par) || par < 1 || par > 20) {
+    throw new Error('Par must be a positive whole number.');
+  }
+  return {
+    ...round,
+    holes: round.holes.map((item, idx) =>
+      idx === holeIndex ? { ...item, par, parAdjusted: true } : item,
+    ),
+  };
+}
+
 export function setScore(round: Round, holeIndex: number, playerId: string, score: Score): Round {
-  if (!round.holes[holeIndex] || !round.players.some((player) => player.id === playerId)) {
+  const hole = round.holes[holeIndex];
+  if (!hole || !round.players.some((player) => player.id === playerId)) {
     throw new Error('This player or hole is not part of the round.');
+  }
+  if (round.status !== 'active') {
+    throw new Error('Finished rounds cannot be modified.');
   }
   if (score !== null && score !== 'skipped' && (!Number.isSafeInteger(score) || score < 1)) {
     throw new Error('Strokes must be a positive whole number.');
   }
-  return { ...round, holes: round.holes.map((hole, index) => index === holeIndex
-    ? { ...hole, scores: { ...hole.scores, [playerId]: score } } : hole) };
+  if (typeof score === 'number' && (!hole.tee || !hole.basket)) {
+    throw new Error('Randomize or select a tee and basket before entering strokes.');
+  }
+  return {
+    ...round,
+    holes: round.holes.map((item, index) =>
+      index === holeIndex
+        ? { ...item, groupSkipped: false, scores: { ...item.scores, [playerId]: score } }
+        : item,
+    ),
+  };
 }
 
 export function moveToHole(round: Round, index: number): Round {
   if (!Number.isInteger(index) || !round.holes[index]) throw new Error('Unknown hole.');
   return { ...round, currentHole: index };
+}
+
+export function finishRound(round: Round, now = new Date()): Round {
+  return {
+    ...round,
+    status: 'finished',
+    finishedAt: now.toISOString(),
+  };
 }
 
 export function totals(round: Round, playerId: string) {
@@ -85,44 +327,216 @@ export function totals(round: Round, playerId: string) {
   let skipped = 0;
   for (const hole of round.holes) {
     const score = hole.scores[playerId];
-    if (typeof score === 'number') { strokes += score; par += hole.par; played++; }
+    if (typeof score === 'number') {
+      strokes += score;
+      par += hole.par;
+      played++;
+    }
     if (score === 'skipped') skipped++;
   }
   return { strokes, relative: strokes - par, played, skipped };
 }
 
+export function isRoundComplete(round: Round): boolean {
+  return round.players.every((player) => totals(round, player.id).played === round.holes.length);
+}
+
+export function formatRelativePar(relative: number): string {
+  return relative === 0 ? 'E' : relative > 0 ? `+${relative}` : `${relative}`;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNamed(value: unknown, field: 'name' | 'label'): boolean {
+  return (
+    isObject(value) &&
+    typeof value.id === 'string' &&
+    value.id.length > 0 &&
+    typeof value[field] === 'string' &&
+    (value[field] as string).trim().length > 0
+  );
+}
+
+function validateScores(scores: unknown, playerIds: string[]): boolean {
+  if (!isObject(scores)) return false;
+  return (
+    Object.keys(scores).length === playerIds.length &&
+    playerIds.every((id) => {
+      const score = scores[id];
+      return (
+        Object.hasOwn(scores, id) &&
+        (score === null || score === 'skipped' || (Number.isSafeInteger(score) && (score as number) > 0))
+      );
+    })
+  );
+}
+
+function decodeV1Round(round: Record<string, unknown>): Round {
+  if (
+    typeof round.id !== 'string' ||
+    !round.id ||
+    typeof round.createdAt !== 'string' ||
+    !Number.isFinite(Date.parse(round.createdAt)) ||
+    !isNamed(round.course, 'name') ||
+    !isObject(round.course) ||
+    round.course.sample !== true ||
+    !Number.isInteger(round.course.revision) ||
+    (round.course.revision as number) < 1 ||
+    !Array.isArray(round.players) ||
+    !round.players.length ||
+    !round.players.every((player) => isNamed(player, 'name')) ||
+    !Array.isArray(round.holes) ||
+    !round.holes.length ||
+    !Number.isInteger(round.currentHole) ||
+    (round.currentHole as number) < 0 ||
+    (round.currentHole as number) >= round.holes.length
+  ) {
+    throw new Error('The saved round cannot be read by this version of HyzerCaddy.');
+  }
+
+  const players = round.players as Player[];
+  const playerIds = players.map((p) => p.id);
+  if (new Set(playerIds).size !== playerIds.length) {
+    throw new Error('The saved scorecard is incomplete or invalid.');
+  }
+
+  const holeIds = new Set<string>();
+  const upgradedHoles: RoundHole[] = [];
+  for (let i = 0; i < round.holes.length; i++) {
+    const hole = round.holes[i];
+    if (
+      !isObject(hole) ||
+      !isNamed(hole, 'label') ||
+      !isNamed(hole.tee, 'label') ||
+      !isNamed(hole.basket, 'label') ||
+      !Number.isSafeInteger(hole.par) ||
+      (hole.par as number) < 1 ||
+      !validateScores(hole.scores, playerIds)
+    ) {
+      throw new Error('The saved scorecard is incomplete or invalid.');
+    }
+    const id = hole.id as string;
+    if (holeIds.has(id)) throw new Error('The saved scorecard is incomplete or invalid.');
+    holeIds.add(id);
+
+    const tee = hole.tee as Position;
+    const basket = hole.basket as Position;
+    upgradedHoles.push({
+      id,
+      number: i + 1,
+      label: hole.label as string,
+      notes: '',
+      defaultPar: hole.par as number,
+      parOverrides: {},
+      tees: [{ ...tee }],
+      baskets: [{ ...basket }],
+      movableBaskets: false,
+      availableBasketIds: [basket.id],
+      tee: { ...tee },
+      basket: { ...basket },
+      par: hole.par as number,
+      parAdjusted: false,
+      groupSkipped: false,
+      scores: { ...(hole.scores as Record<string, Score>) },
+    });
+  }
+
+  return {
+    schemaVersion: 2,
+    id: round.id,
+    status: 'active',
+    mode: 'fixed',
+    createdAt: round.createdAt,
+    finishedAt: null,
+    course: {
+      id: round.course.id as string,
+      name: round.course.name as string,
+      revision: round.course.revision as number,
+      sample: true,
+    },
+    players: players.map((p) => ({ ...p })),
+    holes: upgradedHoles,
+    currentHole: round.currentHole as number,
+  };
+}
+
 // Fail visibly on incompatible/corrupt data; never silently replace a saved round.
 export function decodeRound(json: string): Round {
   const round: unknown = JSON.parse(json);
-  const object = (value: unknown): value is Record<string, unknown> =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-  const named = (value: unknown, field: 'name' | 'label') =>
-    object(value) && typeof value.id === 'string' && value.id.length > 0 &&
-    typeof value[field] === 'string' && (value[field] as string).trim().length > 0;
-  if (!object(round) || round.schemaVersion !== 1 || typeof round.id !== 'string' || !round.id ||
-      typeof round.createdAt !== 'string' || !Number.isFinite(Date.parse(round.createdAt)) ||
-      !named(round.course, 'name') || !object(round.course) || round.course.sample !== true ||
-      !Number.isInteger(round.course.revision) || (round.course.revision as number) < 1 ||
-      !Array.isArray(round.players) || !round.players.length ||
-      !round.players.every((player) => named(player, 'name')) ||
-      !Array.isArray(round.holes) || !round.holes.length ||
-      !Number.isInteger(round.currentHole) || (round.currentHole as number) < 0 ||
-      (round.currentHole as number) >= round.holes.length) {
+  if (!isObject(round)) {
     throw new Error('The saved round cannot be read by this version of HyzerCaddy.');
   }
-  const playerIds = round.players.map((player) => player.id as string);
-  if (new Set(playerIds).size !== playerIds.length || !round.holes.every((hole) => {
-    if (!named(hole, 'label') || !object(hole) || !named(hole.tee, 'label') ||
-        !named(hole.basket, 'label') || !Number.isSafeInteger(hole.par) ||
-        (hole.par as number) < 1 || !object(hole.scores)) return false;
-    const scores = hole.scores;
-    return Object.keys(scores).length === playerIds.length && playerIds.every((id) => {
-      const score = scores[id];
-      return Object.hasOwn(scores, id) && (score === null || score === 'skipped' ||
-        (Number.isSafeInteger(score) && (score as number) > 0));
-    });
-  }) || new Set(round.holes.map((hole) => hole.id)).size !== round.holes.length) {
+  if (round.schemaVersion === 1) {
+    return decodeV1Round(round);
+  }
+  if (
+    round.schemaVersion !== 2 ||
+    typeof round.id !== 'string' ||
+    !round.id ||
+    (round.status !== 'active' && round.status !== 'finished') ||
+    (round.mode !== 'fixed' && round.mode !== 'random') ||
+    typeof round.createdAt !== 'string' ||
+    !Number.isFinite(Date.parse(round.createdAt)) ||
+    (round.finishedAt !== null &&
+      (typeof round.finishedAt !== 'string' || !Number.isFinite(Date.parse(round.finishedAt)))) ||
+    !isNamed(round.course, 'name') ||
+    !isObject(round.course) ||
+    (round.course.sample !== undefined && round.course.sample !== true) ||
+    !Number.isInteger(round.course.revision) ||
+    (round.course.revision as number) < 1 ||
+    !Array.isArray(round.players) ||
+    !round.players.length ||
+    !round.players.every((player) => isNamed(player, 'name')) ||
+    !Array.isArray(round.holes) ||
+    !round.holes.length ||
+    !Number.isInteger(round.currentHole) ||
+    (round.currentHole as number) < 0 ||
+    (round.currentHole as number) >= round.holes.length
+  ) {
+    throw new Error('The saved round cannot be read by this version of HyzerCaddy.');
+  }
+
+  const playerIds = (round.players as Player[]).map((p) => p.id);
+  if (new Set(playerIds).size !== playerIds.length) {
     throw new Error('The saved scorecard is incomplete or invalid.');
   }
+
+  const holeIds = new Set<string>();
+  for (const hole of round.holes) {
+    if (
+      !isObject(hole) ||
+      !isNamed(hole, 'label') ||
+      !Number.isSafeInteger(hole.number) ||
+      (hole.number as number) < 1 ||
+      typeof hole.notes !== 'string' ||
+      !Number.isSafeInteger(hole.defaultPar) ||
+      (hole.defaultPar as number) < 1 ||
+      !isObject(hole.parOverrides) ||
+      !Array.isArray(hole.tees) ||
+      !hole.tees.length ||
+      !hole.tees.every((t) => isNamed(t, 'label')) ||
+      !Array.isArray(hole.baskets) ||
+      !hole.baskets.length ||
+      !hole.baskets.every((b) => isNamed(b, 'label')) ||
+      typeof hole.movableBaskets !== 'boolean' ||
+      !Array.isArray(hole.availableBasketIds) ||
+      !hole.availableBasketIds.every((id) => typeof id === 'string') ||
+      (hole.tee !== null && !isNamed(hole.tee, 'label')) ||
+      (hole.basket !== null && !isNamed(hole.basket, 'label')) ||
+      !Number.isSafeInteger(hole.par) ||
+      (hole.par as number) < 1 ||
+      typeof hole.parAdjusted !== 'boolean' ||
+      typeof hole.groupSkipped !== 'boolean' ||
+      !validateScores(hole.scores, playerIds)
+    ) {
+      throw new Error('The saved scorecard is incomplete or invalid.');
+    }
+    const id = hole.id as string;
+    if (holeIds.has(id)) throw new Error('The saved scorecard is incomplete or invalid.');
+    holeIds.add(id);
+  }
+
   return round as Round;
 }
