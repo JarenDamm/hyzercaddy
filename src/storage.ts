@@ -1,7 +1,8 @@
 import { decodeCourse, type Course } from './course.ts';
+import { decodeLayout, type PredefinedLayout } from './layout.ts';
 import { decodeRound, type Round } from './round.ts';
 
-export const CURRENT_DB_VERSION = 2;
+export const CURRENT_DB_VERSION = 3;
 
 // The subset shared by Expo SQLite and the real SQLite integration-test adapter.
 export interface Database {
@@ -24,6 +25,9 @@ export interface AppStore {
   listCourses(): Promise<Course[]>;
   saveCourse(course: Course): Promise<void>;
   deleteCourse(courseId: string): Promise<void>;
+  listLayouts(): Promise<PredefinedLayout[]>;
+  saveLayout(layout: PredefinedLayout): Promise<void>;
+  deleteLayout(layoutId: string): Promise<void>;
 }
 
 const CREATE_V2_TABLES = `
@@ -42,6 +46,17 @@ const CREATE_V2_TABLES = `
   );
   CREATE INDEX IF NOT EXISTS idx_rounds_status_updated
     ON rounds (status, updated_at DESC);
+`;
+
+const CREATE_V3_LAYOUTS_TABLE = `
+  CREATE TABLE IF NOT EXISTS layouts (
+    id TEXT PRIMARY KEY,
+    course_id TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    snapshot TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_layouts_course_updated
+    ON layouts (course_id, updated_at DESC);
 `;
 
 export function sqliteAppStore(db: Database): AppStore {
@@ -67,6 +82,7 @@ export function sqliteAppStore(db: Database): AppStore {
       try {
         await db.execAsync(`BEGIN IMMEDIATE;
           ${CREATE_V2_TABLES}
+          ${CREATE_V3_LAYOUTS_TABLE}
           PRAGMA user_version = ${CURRENT_DB_VERSION};
           COMMIT;`);
       } catch (error) {
@@ -78,7 +94,7 @@ export function sqliteAppStore(db: Database): AppStore {
         throw error;
       }
     } else if (versionRow.user_version === 1) {
-      // Preserve any existing v1 active_round record when upgrading to schema v2.
+      // Preserve any existing v1 active_round record when upgrading directly to schema v3.
       const legacyRow = await db.getFirstAsync<{ snapshot: string }>(
         'SELECT snapshot FROM active_round WHERE slot = 1',
       );
@@ -86,7 +102,9 @@ export function sqliteAppStore(db: Database): AppStore {
       const migratedSnapshot = migratedRound ? JSON.stringify(migratedRound) : null;
 
       try {
-        await db.execAsync(`BEGIN IMMEDIATE; ${CREATE_V2_TABLES}`);
+        await db.execAsync(`BEGIN IMMEDIATE;
+          ${CREATE_V2_TABLES}
+          ${CREATE_V3_LAYOUTS_TABLE}`);
         if (migratedRound && migratedSnapshot) {
           await db.runAsync(
             `INSERT INTO rounds (id, status, created_at, updated_at, finished_at, snapshot)
@@ -101,6 +119,20 @@ export function sqliteAppStore(db: Database): AppStore {
         }
         await db.execAsync(`
           DROP TABLE active_round;
+          PRAGMA user_version = ${CURRENT_DB_VERSION};
+          COMMIT;`);
+      } catch (error) {
+        try {
+          await db.execAsync('ROLLBACK');
+        } catch {
+          /* Preserve the migration error. */
+        }
+        throw error;
+      }
+    } else if (versionRow.user_version === 2) {
+      try {
+        await db.execAsync(`BEGIN IMMEDIATE;
+          ${CREATE_V3_LAYOUTS_TABLE}
           PRAGMA user_version = ${CURRENT_DB_VERSION};
           COMMIT;`);
       } catch (error) {
@@ -127,7 +159,6 @@ export function sqliteAppStore(db: Database): AppStore {
       }),
 
     saveRound: (round) => {
-      // Capture synchronously before caller can mutate the object.
       const snapshot = JSON.stringify(round);
       const now = new Date().toISOString();
       return serial(async () => {
@@ -198,10 +229,44 @@ export function sqliteAppStore(db: Database): AppStore {
         await initialize();
         await db.runAsync('DELETE FROM courses WHERE id = ?', courseId);
       }),
+
+    listLayouts: () =>
+      serial(async () => {
+        await initialize();
+        const rows = await db.getAllAsync<{ snapshot: string }>(
+          'SELECT snapshot FROM layouts ORDER BY updated_at DESC',
+        );
+        return rows.map((row) => decodeLayout(row.snapshot));
+      }),
+
+    saveLayout: (layout) => {
+      const snapshot = JSON.stringify(layout);
+      return serial(async () => {
+        await initialize();
+        const validated = decodeLayout(snapshot);
+        await db.runAsync(
+          `INSERT INTO layouts (id, course_id, updated_at, snapshot)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             course_id = excluded.course_id,
+             updated_at = excluded.updated_at,
+             snapshot = excluded.snapshot`,
+          validated.id,
+          validated.courseId,
+          validated.updatedAt,
+          snapshot,
+        );
+      });
+    },
+
+    deleteLayout: (layoutId) =>
+      serial(async () => {
+        await initialize();
+        await db.runAsync('DELETE FROM layouts WHERE id = ?', layoutId);
+      }),
   };
 }
 
-// Backwards-compatible adapter for callers that only need single-round load/save.
 export function sqliteRoundStore(db: Database): RoundStore {
   const store = sqliteAppStore(db);
   return {

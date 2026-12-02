@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCourseDraft, sampleCourse } from '../src/course.ts';
+import { createLayoutFromCourse } from '../src/layout.ts';
 import {
   createRound,
   createRoundFromCourse,
@@ -40,13 +41,16 @@ test('real SQLite v2 persists courses, active round, and finished history throug
     let id = 0;
     const nextId = () => String(++id);
 
-    // Save a custom course.
+    // Save a custom course and a personal layout.
     const course = createCourseDraft('Pine Valley', 2, nextId);
     course.holes[0]!.tees = [{ id: nextId(), label: 'Short' }];
     course.holes[0]!.baskets = [{ id: nextId(), label: 'A' }];
     course.holes[1]!.tees = [{ id: nextId(), label: 'Long' }];
     course.holes[1]!.baskets = [{ id: nextId(), label: 'B' }];
     await store.saveCourse(course);
+
+    const layout = createLayoutFromCourse(course, 'Quick 2', 'first', nextId);
+    await store.saveLayout(layout);
 
     // Save concurrent active round updates on custom course.
     const round = createRoundFromCourse({
@@ -65,6 +69,7 @@ test('real SQLite v2 persists courses, active round, and finished history throug
     store = sqliteAppStore(adapter(db));
 
     assert.deepEqual(await store.listCourses(), [course]);
+    assert.deepEqual(await store.listLayouts(), [layout]);
     assert.deepEqual(await store.loadActiveRound(), last);
 
     // Trigger write failure preserves last committed record.
@@ -203,6 +208,48 @@ test('queued saves capture their input and invalid snapshots preserve the commit
     const valid = setScore(round, 0, round.players[0]!.id, 3);
     await store.saveRound(valid);
     assert.deepEqual(await store.loadActiveRound(), valid);
+  } finally {
+    db.close();
+  }
+});
+
+test('migrates a schema v2 database to v3 preserving existing courses and rounds while adding layouts', async () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    let id = 0;
+    const nextId = () => String(++id);
+    const existingRound = createRound(['Alex'], nextId);
+    db.exec(`
+      CREATE TABLE courses (id TEXT PRIMARY KEY, updated_at TEXT NOT NULL, snapshot TEXT NOT NULL);
+      CREATE TABLE rounds (
+        id TEXT PRIMARY KEY,
+        status TEXT NOT NULL CHECK (status IN ('active', 'finished')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        finished_at TEXT,
+        snapshot TEXT NOT NULL
+      );
+      PRAGMA user_version = 2;
+    `);
+    db.prepare(
+      'INSERT INTO rounds (id, status, created_at, updated_at, finished_at, snapshot) VALUES (?, ?, ?, ?, ?, ?)',
+    ).run(
+      existingRound.id,
+      existingRound.status,
+      existingRound.createdAt,
+      existingRound.createdAt,
+      null,
+      JSON.stringify(existingRound),
+    );
+
+    const store = sqliteAppStore(adapter(db));
+    const loaded = await store.loadActiveRound();
+    assert.deepEqual(loaded, existingRound);
+    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version, CURRENT_DB_VERSION);
+
+    const layout = createLayoutFromCourse(sampleCourse, 'Shorts', 'first', nextId);
+    await store.saveLayout(layout);
+    assert.deepEqual(await store.listLayouts(), [layout]);
   } finally {
     db.close();
   }

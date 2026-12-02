@@ -27,7 +27,12 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
       <>
         <View style={sharedStyles.hero}>
           <Text style={sharedStyles.heroTag}>
-            SAVED SCORECARD · {selected.mode === 'random' ? 'RANDOMIZED' : 'FIXED'}
+            SAVED SCORECARD ·{' '}
+            {selected.layout
+              ? selected.layout.name.toUpperCase()
+              : selected.mode === 'random'
+                ? 'RANDOMIZED'
+                : 'FIXED'}
           </Text>
           <Text style={sharedStyles.heroTitle}>{selected.course.name}</Text>
           <Text style={sharedStyles.heroBody}>
@@ -70,7 +75,11 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
                 {hole.groupSkipped
                   ? 'Skipped for group'
                   : hole.tee && hole.basket
-                    ? `${hole.tee.label} → ${hole.basket.label}`
+                    ? `${hole.tee.label} → ${hole.basket.label}${
+                        hole.substituted && hole.plannedBasket
+                          ? ` (substituted for ${hole.plannedBasket.label})`
+                          : ''
+                      }`
                     : 'Not drawn'}
               </Text>
               <View style={sharedStyles.wrapRow}>
@@ -131,7 +140,12 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
             >
               <View style={sharedStyles.rowBetween}>
                 <Text style={sharedStyles.eyebrow}>
-                  {round.mode === 'random' ? 'RANDOMIZED' : 'FIXED'} · {formatDate(round.finishedAt ?? round.createdAt)}
+                  {round.layout
+                    ? round.layout.name.toUpperCase()
+                    : round.mode === 'random'
+                      ? 'RANDOMIZED'
+                      : 'FIXED'}{' '}
+                  · {formatDate(round.finishedAt ?? round.createdAt)}
                 </Text>
                 <Text style={complete ? styles.completeBadge : styles.incompleteBadge}>
                   {complete ? 'COMPLETE' : 'INCOMPLETE'}

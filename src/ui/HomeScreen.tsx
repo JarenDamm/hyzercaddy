@@ -1,30 +1,37 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { courseReadiness, sampleCourse, type Course } from '../course';
+import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
 import type { Round } from '../round';
-import { Action, colors, sharedStyles } from './theme';
+import { Action, Chip, colors, sharedStyles } from './theme';
 
 type Props = {
   activeRound: Round | null;
   courses: Course[];
+  layouts: PredefinedLayout[];
   finishedCount: number;
   locked: boolean;
   onResumeRound: () => void;
   onStartRoundForCourse: (course: Course) => void;
   onCreateCourse: () => void;
   onEditCourse: (course: Course) => void;
+  onCreateLayout: (course: Course) => void;
+  onEditLayout: (course: Course, layout: PredefinedLayout) => void;
   onOpenHistory: () => void;
 };
 
 export function HomeScreen({
   activeRound,
   courses,
+  layouts,
   finishedCount,
   locked,
   onResumeRound,
   onStartRoundForCourse,
   onCreateCourse,
   onEditCourse,
+  onCreateLayout,
+  onEditLayout,
   onOpenHistory,
 }: Props) {
   const allCourses = [sampleCourse, ...courses];
@@ -34,13 +41,13 @@ export function HomeScreen({
       <Text style={sharedStyles.eyebrow}>OFFLINE DISC GOLF</Text>
       <Text style={sharedStyles.title}>More throwing.{'\n'}Less keeping track.</Text>
       <Text style={sharedStyles.body}>
-        Randomize tees and baskets per hole or play fixed layouts. Everything stays saved on your device.
+        Randomize tees and baskets per hole or play saved personal layouts. Everything stays on your device.
       </Text>
 
       {activeRound && (
         <View style={sharedStyles.hero}>
           <Text style={sharedStyles.heroTag}>
-            ACTIVE ROUND · {activeRound.mode === 'random' ? 'RANDOMIZED' : 'FIXED'}
+            ACTIVE ROUND · {activeRound.layout ? activeRound.layout.name.toUpperCase() : activeRound.mode === 'random' ? 'RANDOMIZED' : 'FIXED'}
           </Text>
           <Text style={sharedStyles.heroTitle}>{activeRound.course.name}</Text>
           <Text style={sharedStyles.heroBody}>
@@ -59,6 +66,8 @@ export function HomeScreen({
       {allCourses.map((course) => {
         const readiness = courseReadiness(course);
         const location = [course.city, course.region].filter(Boolean).join(', ');
+        const courseLayouts = layouts.filter((layout) => layout.courseId === course.id);
+
         return (
           <View key={course.id} style={sharedStyles.card}>
             <View style={sharedStyles.rowBetween}>
@@ -76,6 +85,31 @@ export function HomeScreen({
               <Text style={styles.holePill}>{course.intendedHoleCount} holes</Text>
             </View>
             {!!course.locationNote && <Text style={sharedStyles.caption}>{course.locationNote}</Text>}
+
+            {courseLayouts.length > 0 && (
+              <View style={styles.layoutList}>
+                <Text style={sharedStyles.caption}>Personal layouts:</Text>
+                <View style={sharedStyles.wrapRow}>
+                  {courseLayouts.map((layout) => {
+                    const inspection = inspectLayoutAgainstCourse(layout, course);
+                    return (
+                      <Chip
+                        key={layout.id}
+                        label={
+                          inspection.needsRepair
+                            ? `${layout.name} (Needs repair)`
+                            : `${layout.name} · ${layout.holes.length}h`
+                        }
+                        selected={inspection.needsRepair}
+                        disabled={locked}
+                        onPress={() => onEditLayout(course, layout)}
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+
             <View style={sharedStyles.row}>
               <View style={sharedStyles.flex}>
                 <Action
@@ -84,17 +118,25 @@ export function HomeScreen({
                   onPress={() => onStartRoundForCourse(course)}
                 />
               </View>
-              {!course.sample && (
+              {readiness.isComplete && (
                 <View style={sharedStyles.flex}>
                   <Action
-                    label="Edit course"
+                    label={`New layout for ${course.name}`}
                     variant="secondary"
                     disabled={locked}
-                    onPress={() => onEditCourse(course)}
+                    onPress={() => onCreateLayout(course)}
                   />
                 </View>
               )}
             </View>
+            {!course.sample && (
+              <Action
+                label={`Edit ${course.name || 'course'}`}
+                variant="secondary"
+                disabled={locked}
+                onPress={() => onEditCourse(course)}
+              />
+            )}
           </View>
         );
       })}
@@ -133,4 +175,5 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     overflow: 'hidden',
   },
+  layoutList: { gap: 6, paddingTop: 4 },
 });

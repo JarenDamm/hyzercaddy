@@ -5,11 +5,13 @@ import { StatusBar } from 'expo-status-bar';
 import { randomUUID } from 'expo-crypto';
 import { cloneCourse, createCourseDraft, type Course } from './src/course';
 import { openAppStore } from './src/deviceStore';
-import { createRoundFromCourse, type Round, type RoundMode } from './src/round';
+import { cloneLayout, createLayoutFromCourse, type PredefinedLayout } from './src/layout';
+import { createRoundFromCourse, createRoundFromLayout, type Round, type RoundMode } from './src/round';
 import type { AppStore } from './src/storage';
 import { CourseEditorScreen } from './src/ui/CourseEditorScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
 import { HomeScreen } from './src/ui/HomeScreen';
+import { LayoutEditorScreen } from './src/ui/LayoutEditorScreen';
 import { RoundSetupScreen } from './src/ui/RoundSetupScreen';
 import { ScorecardScreen } from './src/ui/ScorecardScreen';
 import { Action, colors, sharedStyles } from './src/ui/theme';
@@ -19,6 +21,7 @@ type Route =
   | { name: 'round' }
   | { name: 'setup'; course: Course }
   | { name: 'courseEditor'; course: Course; isNew: boolean }
+  | { name: 'layoutEditor'; course: Course; layout: PredefinedLayout; isNew: boolean }
   | { name: 'history' };
 
 type PendingWrite = {
@@ -44,6 +47,7 @@ export function ScorecardApp({
 
   const [activeRound, setActiveRound] = useState<Round | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
+  const [layouts, setLayouts] = useState<PredefinedLayout[]>([]);
   const [finishedRounds, setFinishedRounds] = useState<Round[]>([]);
   const [route, setRoute] = useState<Route>({ name: 'home' });
 
@@ -57,15 +61,17 @@ export function ScorecardApp({
     let live = true;
     openStore()
       .then(async (opened) => {
-        const [savedRound, savedCourses, savedHistory] = await Promise.all([
+        const [savedRound, savedCourses, savedLayouts, savedHistory] = await Promise.all([
           opened.loadActiveRound(),
           opened.listCourses(),
+          opened.listLayouts(),
           opened.listFinishedRounds(),
         ]);
         if (!live) return;
         storeRef.current = opened;
         setActiveRound(savedRound);
         setCourses(savedCourses);
+        setLayouts(savedLayouts);
         setFinishedRounds(savedHistory);
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
@@ -117,6 +123,11 @@ export function ScorecardApp({
     commitRound(nextRound, () => setRoute({ name: 'round' }));
   }
 
+  function handleStartLayoutRound(course: Course, names: string[], layout: PredefinedLayout) {
+    const nextRound = createRoundFromLayout({ course, layout, names, newId });
+    commitRound(nextRound, () => setRoute({ name: 'round' }));
+  }
+
   function handleSaveCourse(course: Course, done: boolean) {
     void executeWrite({
       message: '',
@@ -138,6 +149,28 @@ export function ScorecardApp({
       run: (store) => store.deleteCourse(courseId),
       apply: () => {
         setCourses((prev) => prev.filter((c) => c.id !== courseId));
+        setRoute({ name: 'home' });
+      },
+    });
+  }
+
+  function handleSaveLayout(layout: PredefinedLayout) {
+    void executeWrite({
+      message: '',
+      run: (store) => store.saveLayout(layout),
+      apply: () => {
+        setLayouts((prev) => [layout, ...prev.filter((l) => l.id !== layout.id)]);
+        setRoute({ name: 'home' });
+      },
+    });
+  }
+
+  function handleDeleteLayout(layoutId: string) {
+    void executeWrite({
+      message: '',
+      run: (store) => store.deleteLayout(layoutId),
+      apply: () => {
+        setLayouts((prev) => prev.filter((l) => l.id !== layoutId));
         setRoute({ name: 'home' });
       },
     });
@@ -218,6 +251,7 @@ export function ScorecardApp({
             <HomeScreen
               activeRound={activeRound}
               courses={courses}
+              layouts={layouts}
               finishedCount={finishedRounds.length}
               locked={locked}
               onResumeRound={() => setRoute({ name: 'round' })}
@@ -236,6 +270,22 @@ export function ScorecardApp({
                   isNew: false,
                 })
               }
+              onCreateLayout={(course) =>
+                setRoute({
+                  name: 'layoutEditor',
+                  course,
+                  layout: createLayoutFromCourse(course, '', 'first', newId),
+                  isNew: true,
+                })
+              }
+              onEditLayout={(course, layout) =>
+                setRoute({
+                  name: 'layoutEditor',
+                  course,
+                  layout: cloneLayout(layout),
+                  isNew: false,
+                })
+              }
               onOpenHistory={() => setRoute({ name: 'history' })}
             />
           )}
@@ -243,10 +293,20 @@ export function ScorecardApp({
           {route.name === 'setup' && (
             <RoundSetupScreen
               course={route.course}
+              layouts={layouts.filter((l) => l.courseId === route.course.id)}
               hasActiveRound={activeRound !== null}
               busy={busy}
               locked={locked}
-              onStart={(names, mode) => handleStartRound(route.course, names, mode)}
+              onStartMode={(names, mode) => handleStartRound(route.course, names, mode)}
+              onStartLayout={(names, layout) => handleStartLayoutRound(route.course, names, layout)}
+              onRepairLayout={(layout) =>
+                setRoute({
+                  name: 'layoutEditor',
+                  course: route.course,
+                  layout: cloneLayout(layout),
+                  isNew: false,
+                })
+              }
               onCancel={() => setRoute({ name: 'home' })}
             />
           )}
@@ -275,6 +335,21 @@ export function ScorecardApp({
               locked={locked}
               onSaveCourse={handleSaveCourse}
               onDeleteCourse={route.isNew ? undefined : handleDeleteCourse}
+              onBack={() => setRoute({ name: 'home' })}
+            />
+          )}
+
+          {route.name === 'layoutEditor' && (
+            <LayoutEditorScreen
+              key={route.layout.id}
+              course={route.course}
+              initialLayout={route.layout}
+              isNew={route.isNew}
+              newId={newId}
+              busy={busy}
+              locked={locked}
+              onSaveLayout={handleSaveLayout}
+              onDeleteLayout={route.isNew ? undefined : handleDeleteLayout}
               onBack={() => setRoute({ name: 'home' })}
             />
           )}
