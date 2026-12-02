@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { resolveCombinationPar } from '../course';
 import {
   drawHoleSelection,
   finishRound,
@@ -23,6 +24,7 @@ import {
   setHolePar,
   setScore,
   skipHoleForGroup,
+  substituteHoleBasket,
   totals,
   unskipHoleForGroup,
   type Round,
@@ -58,6 +60,7 @@ export function ScorecardScreen({
   const [editor, setEditor] = useState<Editor | null>(null);
   const [showParEditor, setShowParEditor] = useState(false);
   const [showAvailability, setShowAvailability] = useState(false);
+  const [subState, setSubState] = useState<{ basketId: string; par: number } | null>(null);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -67,6 +70,7 @@ export function ScorecardScreen({
   const scored = hasRecordedScores(hole);
   const hasSelection = hole.tee !== null && hole.basket !== null;
   const canRandomize = round.mode === 'random' && !scored;
+  const canSubstitute = round.mode === 'fixed' && !scored && hole.baskets.length > 1 && !hole.groupSkipped;
   const availableCount = hole.availableBasketIds.length;
   const editedPlayer = round.players.find((player) => player.id === editor?.playerId);
   const availabilityVisible =
@@ -125,7 +129,12 @@ export function ScorecardScreen({
       <View style={styles.roundHeader}>
         <View style={sharedStyles.flex}>
           <Text style={sharedStyles.eyebrow}>
-            {round.mode === 'random' ? 'RANDOMIZED' : 'FIXED'} · {round.course.name.toUpperCase()}
+            {round.layout
+              ? round.layout.name.toUpperCase()
+              : round.mode === 'random'
+                ? 'RANDOMIZED'
+                : 'FIXED'}{' '}
+            · {round.course.name.toUpperCase()}
           </Text>
           <Text style={sharedStyles.title}>
             Hole {round.currentHole + 1}
@@ -206,6 +215,11 @@ export function ScorecardScreen({
               </View>
             </View>
             <Text style={sharedStyles.heroBody}>Same selection for everyone.</Text>
+            {hole.substituted && hole.plannedBasket && (
+              <Text style={sharedStyles.heroTag}>
+                SUBSTITUTED FOR EMPTY {hole.plannedBasket.label.toUpperCase()} · SAVED LAYOUT UNCHANGED
+              </Text>
+            )}
             {round.mode === 'random' && (
               <View style={styles.heroActions}>
                 {canRandomize ? (
@@ -220,6 +234,24 @@ export function ScorecardScreen({
                     Selection locked while scores are recorded. Clear scores to reroll.
                   </Text>
                 )}
+              </View>
+            )}
+            {canSubstitute && (
+              <View style={styles.heroActions}>
+                <Action
+                  label={subState ? 'Close substitution' : hole.substituted ? 'Change substituted basket' : 'Basket empty? Substitute'}
+                  variant="amber"
+                  disabled={locked}
+                  onPress={() => {
+                    if (subState) {
+                      setSubState(null);
+                    } else {
+                      const alternate =
+                        hole.baskets.find((b) => b.id !== hole.basket?.id) ?? hole.baskets[0]!;
+                      setSubState({ basketId: alternate.id, par: hole.par });
+                    }
+                  }}
+                />
               </View>
             )}
           </>
@@ -254,6 +286,81 @@ export function ScorecardScreen({
         <View style={sharedStyles.noteBox}>
           <Text style={sharedStyles.noteTitle}>HOLE NOTES</Text>
           <Text style={sharedStyles.noteText}>{hole.notes}</Text>
+        </View>
+      )}
+
+      {subState && canSubstitute && hole.tee && (
+        <View style={sharedStyles.card}>
+          <Text style={sharedStyles.sectionTitle}>Substitute occupied basket</Text>
+          <Text style={sharedStyles.caption}>
+            Records the actual basket played for this round without changing your saved layout.
+          </Text>
+          <View style={sharedStyles.wrapRow}>
+            {hole.baskets.map((basket) => (
+              <Chip
+                key={basket.id}
+                label={`Substitute basket ${basket.label}`}
+                selected={subState.basketId === basket.id}
+                disabled={locked}
+                onPress={() => setSubState((current) => current && { ...current, basketId: basket.id })}
+              />
+            ))}
+          </View>
+          <View style={sharedStyles.rowBetween}>
+            <View style={sharedStyles.flex}>
+              <Text style={styles.availTitle}>Optional par adjustment</Text>
+              <Text style={sharedStyles.caption}>
+                Keeps current Par {hole.par} unless adjusted (combo default: Par{' '}
+                {resolveCombinationPar(hole, hole.tee.id, subState.basketId)}).
+              </Text>
+            </View>
+            <View style={sharedStyles.row}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Decrease substitution par"
+                disabled={locked || subState.par <= 1}
+                onPress={() =>
+                  setSubState((c) => c && { ...c, par: Math.max(1, c.par - 1) })
+                }
+                style={styles.stepBtn}
+              >
+                <Text style={styles.stepText}>−</Text>
+              </Pressable>
+              <Text style={styles.parEditValue}>{subState.par}</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Increase substitution par"
+                disabled={locked || subState.par >= 20}
+                onPress={() =>
+                  setSubState((c) => c && { ...c, par: Math.min(20, c.par + 1) })
+                }
+                style={styles.stepBtn}
+              >
+                <Text style={styles.stepText}>+</Text>
+              </Pressable>
+            </View>
+          </View>
+          <Action
+            label="Apply substitution"
+            disabled={locked}
+            onPress={() =>
+              safeUpdate(
+                () => substituteHoleBasket(round, round.currentHole, subState.basketId, subState.par),
+                () => setSubState(null),
+              )
+            }
+          />
+          <Action
+            label="Skip hole for group"
+            variant="secondary"
+            disabled={locked}
+            onPress={() =>
+              safeUpdate(
+                () => skipHoleForGroup(round, round.currentHole),
+                () => setSubState(null),
+              )
+            }
+          />
         </View>
       )}
 

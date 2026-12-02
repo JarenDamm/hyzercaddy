@@ -1,7 +1,8 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { ScorecardApp } from '../App';
-import type { Course } from '../src/course';
+import { sampleCourse, type Course } from '../src/course';
+import { createLayoutFromCourse, type PredefinedLayout } from '../src/layout';
 import { createRound, moveToHole, setScore, type Round } from '../src/round';
 import type { AppStore } from '../src/storage';
 
@@ -10,18 +11,26 @@ jest.mock('../src/deviceStore', () => ({ openAppStore: jest.fn() }));
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
 
-function memoryStore(initial?: { active?: Round | null; courses?: Course[]; finished?: Round[] }) {
+function memoryStore(initial?: {
+  active?: Round | null;
+  courses?: Course[];
+  layouts?: PredefinedLayout[];
+  finished?: Round[];
+}) {
   let active: Round | null = initial?.active ?? null;
   let courses: Course[] = initial?.courses ? [...initial.courses] : [];
+  let layouts: PredefinedLayout[] = initial?.layouts ? [...initial.layouts] : [];
   let finished: Round[] = initial?.finished ? [...initial.finished] : [];
 
   const store: AppStore & {
     getActive: () => Round | null;
     getCourses: () => Course[];
+    getLayouts: () => PredefinedLayout[];
     getFinished: () => Round[];
   } = {
     getActive: () => active,
     getCourses: () => courses,
+    getLayouts: () => layouts,
     getFinished: () => finished,
     loadActiveRound: jest.fn(async () => active),
     saveRound: jest.fn(async (round: Round) => {
@@ -42,6 +51,13 @@ function memoryStore(initial?: { active?: Round | null; courses?: Course[]; fini
     }),
     deleteCourse: jest.fn(async (id: string) => {
       courses = courses.filter((c) => c.id !== id);
+    }),
+    listLayouts: jest.fn(async () => layouts),
+    saveLayout: jest.fn(async (layout: PredefinedLayout) => {
+      layouts = [layout, ...layouts.filter((l) => l.id !== layout.id)];
+    }),
+    deleteLayout: jest.fn(async (id: string) => {
+      layouts = layouts.filter((l) => l.id !== id);
     }),
   };
 
@@ -238,4 +254,62 @@ test('retrying a load failure restores the existing round without writing', asyn
   expect(await screen.findByLabelText('Edit Alex score, hole 2, unplayed')).toBeVisible();
   expect(store.loadActiveRound).toHaveBeenCalledTimes(2);
   expect(store.saveRound).not.toHaveBeenCalled();
+});
+
+test('create a personal layout, start a round from it, and substitute an empty basket with par adjustment', async () => {
+  const store = memoryStore();
+  let id = 0;
+  const openStore = async () => store;
+
+  await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('New layout for Practice Pines'));
+  await fireEvent.changeText(await screen.findByLabelText('Layout name'), 'Shorts Quick');
+  await fireEvent.press(screen.getByLabelText('Save layout'));
+
+  // Start round using the saved personal layout.
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Shorts Quick'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Jordan');
+  await fireEvent.press(screen.getByLabelText('Start Shorts Quick'));
+
+  // Substitute empty Short basket with Long and adjust par from 3 -> 4.
+  await fireEvent.press(await screen.findByLabelText('Basket empty? Substitute'));
+  await fireEvent.press(screen.getByLabelText('Substitute basket Long'));
+  await fireEvent.press(screen.getByLabelText('Increase substitution par'));
+  await fireEvent.press(screen.getByLabelText('Apply substitution'));
+
+  expect(await screen.findByText(/SUBSTITUTED FOR EMPTY SHORT/i)).toBeVisible();
+  expect(screen.getByText('PAR 4')).toBeVisible();
+
+  // Score par (4) and finish round; confirm history displays the substitution.
+  await fireEvent.press(screen.getByLabelText('Quick par for Jordan, currently unplayed'));
+  await fireEvent.press(await screen.findByLabelText('Finish round'));
+  await fireEvent.press(await screen.findByLabelText('Confirm finish round'));
+  await fireEvent.press(await screen.findByLabelText('View saved scorecard for Practice Pines'));
+  expect(await screen.findByText(/Short → Long \(substituted for Short\)/)).toBeVisible();
+});
+
+test('broken layout blocks starting until repaired in the Layout Editor', async () => {
+  let id = 0;
+  const brokenLayout = createLayoutFromCourse(sampleCourse, 'Broken Layout', 'first', () => String(++id));
+  brokenLayout.holes[0]!.basketId = 'removed-basket-id';
+  const store = memoryStore({ layouts: [brokenLayout] });
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Broken Layout (Needs repair)'));
+  expect(await screen.findByLabelText('Repair layout')).toBeVisible();
+  expect(screen.getByLabelText('Start Broken Layout')).toBeDisabled();
+
+  // Open repair editor, choose a valid basket for Hole 1, and save.
+  await fireEvent.press(screen.getByLabelText('Repair layout'));
+  await fireEvent.press(await screen.findByLabelText('Hole 1 Basket Long'));
+  await fireEvent.press(screen.getByLabelText('Save layout'));
+
+  // Now the repaired layout starts cleanly.
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Broken Layout'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Start Broken Layout'));
+  expect(await screen.findByLabelText('Edit Alex score, hole 1, unplayed')).toBeVisible();
 });

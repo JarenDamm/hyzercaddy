@@ -1,38 +1,70 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Course } from '../course';
+import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
 import type { RoundMode } from '../round';
 import { Action, Chip, colors, sharedStyles } from './theme';
 
+type Selection =
+  | { kind: 'random' }
+  | { kind: 'fixed' }
+  | { kind: 'layout'; layout: PredefinedLayout };
+
 type Props = {
   course: Course;
+  layouts: PredefinedLayout[];
   hasActiveRound: boolean;
   busy: boolean;
   locked: boolean;
-  onStart: (names: string[], mode: RoundMode) => void;
+  onStartMode: (names: string[], mode: RoundMode) => void;
+  onStartLayout: (names: string[], layout: PredefinedLayout) => void;
+  onRepairLayout: (layout: PredefinedLayout) => void;
   onCancel: () => void;
 };
 
 export function RoundSetupScreen({
   course,
+  layouts,
   hasActiveRound,
   busy,
   locked,
-  onStart,
+  onStartMode,
+  onStartLayout,
+  onRepairLayout,
   onCancel,
 }: Props) {
-  const [mode, setMode] = useState<RoundMode>('random');
+  const [selection, setSelection] = useState<Selection>({ kind: 'random' });
   const [names, setNames] = useState(['']);
   const [formError, setFormError] = useState('');
+
+  const selectedLayoutInspection =
+    selection.kind === 'layout' ? inspectLayoutAgainstCourse(selection.layout, course) : null;
 
   function handleStart() {
     if (!names.length || names.some((n) => !n.trim())) {
       setFormError('Enter a name for every player.');
       return;
     }
+    if (selection.kind === 'layout') {
+      if (!selectedLayoutInspection?.canStart) {
+        setFormError('Repair this layout before starting a round.');
+        return;
+      }
+      setFormError('');
+      onStartLayout(names, selection.layout);
+      return;
+    }
     setFormError('');
-    onStart(names, mode);
+    onStartMode(names, selection.kind);
   }
+
+  const startLabel = busy
+    ? 'Saving round…'
+    : selection.kind === 'random'
+      ? 'Start randomized round'
+      : selection.kind === 'fixed'
+        ? 'Start fixed round'
+        : `Start ${selection.layout.name}`;
 
   return (
     <>
@@ -54,24 +86,53 @@ export function RoundSetupScreen({
       )}
 
       <View style={sharedStyles.card}>
-        <Text style={sharedStyles.sectionTitle}>Round mode</Text>
+        <Text style={sharedStyles.sectionTitle}>Round mode &amp; layouts</Text>
         <Text style={sharedStyles.caption}>
-          Randomize draws an equal-odds tee and available basket on each hole as you reach it.
+          Randomize draws an equal-odds tee and available basket per hole, or pick a saved personal layout.
         </Text>
         <View style={sharedStyles.wrapRow}>
           <Chip
             label="Randomize each hole"
-            selected={mode === 'random'}
+            selected={selection.kind === 'random'}
             disabled={locked}
-            onPress={() => setMode('random')}
+            onPress={() => setSelection({ kind: 'random' })}
           />
           <Chip
             label="Fixed layout"
-            selected={mode === 'fixed'}
+            selected={selection.kind === 'fixed'}
             disabled={locked}
-            onPress={() => setMode('fixed')}
+            onPress={() => setSelection({ kind: 'fixed' })}
           />
+          {layouts.map((layout) => {
+            const inspection = inspectLayoutAgainstCourse(layout, course);
+            const selected = selection.kind === 'layout' && selection.layout.id === layout.id;
+            return (
+              <Chip
+                key={layout.id}
+                label={inspection.needsRepair ? `${layout.name} (Needs repair)` : layout.name}
+                selected={selected}
+                disabled={locked}
+                onPress={() => setSelection({ kind: 'layout', layout })}
+              />
+            );
+          })}
         </View>
+
+        {selection.kind === 'layout' && selectedLayoutInspection && !selectedLayoutInspection.canStart && (
+          <View style={sharedStyles.errorBox}>
+            <Text style={sharedStyles.error}>
+              {selectedLayoutInspection.isEmpty
+                ? 'This layout has no holes and cannot start a round.'
+                : 'This layout references removed course tees, baskets, or holes and must be repaired first.'}
+            </Text>
+            <Action
+              label="Repair layout"
+              variant="amber"
+              disabled={locked}
+              onPress={() => onRepairLayout(selection.layout)}
+            />
+          </View>
+        )}
       </View>
 
       <View style={sharedStyles.card}>
@@ -116,8 +177,8 @@ export function RoundSetupScreen({
           </Text>
         )}
         <Action
-          label={busy ? 'Saving round…' : mode === 'random' ? 'Start randomized round' : 'Start fixed round'}
-          disabled={locked}
+          label={startLabel}
+          disabled={locked || (selection.kind === 'layout' && !selectedLayoutInspection?.canStart)}
           onPress={handleStart}
         />
         <Action label="Back to courses" variant="secondary" disabled={locked} onPress={onCancel} />

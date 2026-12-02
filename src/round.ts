@@ -5,6 +5,7 @@ import {
   type Course,
   type Position,
 } from './course.ts';
+import { inspectLayoutAgainstCourse, type PredefinedLayout } from './layout.ts';
 
 export type { Position };
 export { sampleCourse };
@@ -27,6 +28,8 @@ export type RoundHole = {
   availableBasketIds: string[];
   tee: Position | null;
   basket: Position | null;
+  plannedBasket: Position | null;
+  substituted: boolean;
   par: number;
   parAdjusted: boolean;
   groupSkipped: boolean;
@@ -41,6 +44,7 @@ export type Round = {
   createdAt: string;
   finishedAt: string | null;
   course: { id: string; name: string; revision: number; sample?: true };
+  layout: { id: string; name: string } | null;
   players: Player[];
   holes: RoundHole[];
   currentHole: number;
@@ -50,6 +54,14 @@ export type CreateRoundOptions = {
   course: Course;
   names: string[];
   mode: RoundMode;
+  newId: () => string;
+  now?: Date;
+};
+
+export type CreateRoundFromLayoutOptions = {
+  course: Course;
+  layout: PredefinedLayout;
+  names: string[];
   newId: () => string;
   now?: Date;
 };
@@ -93,6 +105,8 @@ export function createRoundFromCourse({
       availableBasketIds,
       tee: fixedTee,
       basket: fixedBasket,
+      plannedBasket: fixedBasket ? { ...fixedBasket } : null,
+      substituted: false,
       par: initialPar,
       parAdjusted: false,
       groupSkipped: false,
@@ -113,6 +127,83 @@ export function createRoundFromCourse({
       revision: course.revision,
       ...(course.sample ? { sample: true as const } : {}),
     },
+    layout: null,
+    players,
+    holes,
+    currentHole: 0,
+  };
+}
+
+export function createRoundFromLayout({
+  course,
+  layout,
+  names,
+  newId,
+  now = new Date(),
+}: CreateRoundFromLayoutOptions): Round {
+  if (layout.courseId !== course.id) {
+    throw new Error('This layout belongs to a different course.');
+  }
+  const inspection = inspectLayoutAgainstCourse(layout, course);
+  if (inspection.isEmpty) {
+    throw new Error('Add at least one hole to this layout before starting a round.');
+  }
+  if (inspection.needsRepair) {
+    throw new Error('This layout needs repair before starting a round.');
+  }
+  if (inspection.missingName) {
+    throw new Error('Enter a name for this layout before starting a round.');
+  }
+  if (!names.length || names.some((name) => !name.trim())) {
+    throw new Error('Enter a name for every player.');
+  }
+
+  const players = names.map((name) => ({ id: newId(), name: name.trim() }));
+  const holeMap = new Map(course.holes.map((hole) => [hole.id, hole]));
+  const holes: RoundHole[] = layout.holes.map((entry, idx) => {
+    const courseHole = holeMap.get(entry.holeId)!;
+    const tees = courseHole.tees.map((t) => ({ ...t }));
+    const baskets = courseHole.baskets.map((b) => ({ ...b }));
+    const selectedTee = tees.find((t) => t.id === entry.teeId)!;
+    const selectedBasket = baskets.find((b) => b.id === entry.basketId)!;
+    const initialPar = resolveCombinationPar(courseHole, selectedTee.id, selectedBasket.id);
+
+    return {
+      id: entry.id,
+      number: idx + 1,
+      label: courseHole.label.trim() || `Hole ${courseHole.number}`,
+      notes: courseHole.notes,
+      defaultPar: courseHole.defaultPar,
+      parOverrides: { ...courseHole.parOverrides },
+      tees,
+      baskets,
+      movableBaskets: courseHole.movableBaskets,
+      availableBasketIds: baskets.map((b) => b.id),
+      tee: { ...selectedTee },
+      basket: { ...selectedBasket },
+      plannedBasket: { ...selectedBasket },
+      substituted: false,
+      par: initialPar,
+      parAdjusted: false,
+      groupSkipped: false,
+      scores: Object.fromEntries(players.map((player) => [player.id, null])),
+    };
+  });
+
+  return {
+    schemaVersion: 2,
+    id: newId(),
+    status: 'active',
+    mode: 'fixed',
+    createdAt: now.toISOString(),
+    finishedAt: null,
+    course: {
+      id: course.id,
+      name: course.name,
+      revision: course.revision,
+      ...(course.sample ? { sample: true as const } : {}),
+    },
+    layout: { id: layout.id, name: layout.name.trim() },
     players,
     holes,
     currentHole: 0,
@@ -283,6 +374,56 @@ export function setHolePar(round: Round, holeIndex: number, par: number): Round 
   };
 }
 
+// Substitutes an occupied basket position when a predefined/fixed layout's target is empty.
+// Offers the existing actual par for optional adjustment rather than silently recomputing it.
+export function substituteHoleBasket(
+  round: Round,
+  holeIndex: number,
+  replacementBasketId: string,
+  adjustedPar?: number,
+): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (round.status !== 'active') throw new Error('Finished rounds cannot be modified.');
+  if (round.mode !== 'fixed') {
+    throw new Error('Target substitution applies to fixed and predefined layout rounds.');
+  }
+  if (hasRecordedScores(hole)) {
+    throw new Error('Clear recorded scores on this hole before substituting the basket position.');
+  }
+  const replacement = hole.baskets.find((b) => b.id === replacementBasketId);
+  if (!replacement) {
+    throw new Error('The selected replacement basket is not part of this hole.');
+  }
+  if (adjustedPar !== undefined && (!Number.isSafeInteger(adjustedPar) || adjustedPar < 1 || adjustedPar > 20)) {
+    throw new Error('Par must be a positive whole number.');
+  }
+
+  const original = hole.plannedBasket ?? hole.basket;
+  const nextPar = adjustedPar ?? hole.par;
+  const nextParAdjusted = adjustedPar !== undefined ? adjustedPar !== hole.par || hole.parAdjusted : hole.parAdjusted;
+
+  return {
+    ...round,
+    holes: round.holes.map((item, idx) =>
+      idx === holeIndex
+        ? {
+            ...item,
+            plannedBasket: original ? { ...original } : null,
+            basket: { ...replacement },
+            substituted: original ? replacement.id !== original.id : false,
+            par: nextPar,
+            parAdjusted: nextParAdjusted,
+            groupSkipped: false,
+            scores: item.groupSkipped
+              ? Object.fromEntries(round.players.map((p) => [p.id, null as Score]))
+              : item.scores,
+          }
+        : item,
+    ),
+  };
+}
+
 export function setScore(round: Round, holeIndex: number, playerId: string, score: Score): Round {
   const hole = round.holes[holeIndex];
   if (!hole || !round.players.some((player) => player.id === playerId)) {
@@ -436,6 +577,8 @@ function decodeV1Round(round: Record<string, unknown>): Round {
       availableBasketIds: [basket.id],
       tee: { ...tee },
       basket: { ...basket },
+      plannedBasket: { ...basket },
+      substituted: false,
       par: hole.par as number,
       parAdjusted: false,
       groupSkipped: false,
@@ -456,6 +599,7 @@ function decodeV1Round(round: Record<string, unknown>): Round {
       revision: round.course.revision as number,
       sample: true,
     },
+    layout: null,
     players: players.map((p) => ({ ...p })),
     holes: upgradedHoles,
     currentHole: round.currentHole as number,
@@ -486,6 +630,7 @@ export function decodeRound(json: string): Round {
     (round.course.sample !== undefined && round.course.sample !== true) ||
     !Number.isInteger(round.course.revision) ||
     (round.course.revision as number) < 1 ||
+    (round.layout !== undefined && round.layout !== null && !isNamed(round.layout, 'name')) ||
     !Array.isArray(round.players) ||
     !round.players.length ||
     !round.players.every((player) => isNamed(player, 'name')) ||
@@ -525,6 +670,8 @@ export function decodeRound(json: string): Round {
       !hole.availableBasketIds.every((id) => typeof id === 'string') ||
       (hole.tee !== null && !isNamed(hole.tee, 'label')) ||
       (hole.basket !== null && !isNamed(hole.basket, 'label')) ||
+      (hole.plannedBasket !== undefined && hole.plannedBasket !== null && !isNamed(hole.plannedBasket, 'label')) ||
+      (hole.substituted !== undefined && typeof hole.substituted !== 'boolean') ||
       !Number.isSafeInteger(hole.par) ||
       (hole.par as number) < 1 ||
       typeof hole.parAdjusted !== 'boolean' ||
@@ -538,5 +685,13 @@ export function decodeRound(json: string): Round {
     holeIds.add(id);
   }
 
-  return round as Round;
+  return {
+    ...(round as Round),
+    layout: (round.layout as { id: string; name: string } | null | undefined) ?? null,
+    holes: (round.holes as RoundHole[]).map((hole) => ({
+      ...hole,
+      plannedBasket: hole.plannedBasket ?? null,
+      substituted: hole.substituted ?? false,
+    })),
+  };
 }
