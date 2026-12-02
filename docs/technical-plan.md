@@ -13,6 +13,28 @@ Implementation plan for [issue #1](https://github.com/JarenDamm/hyzercaddy/issue
 
 Accepted: identify and search courses by name, city, state/region, and country, with an optional street address or distinguishing note. Show possible existing matches before course creation. Warn about similar courses but allow creation of a distinct course, including multiple courses within one park. Duplicate prevention is advisory; automatic merging is deferred because it affects course ownership and saved layout references.
 
+## Course creation decisions (September 17, 2026)
+
+These decisions describe planned behavior; the current sample scorecard does not implement course creation.
+
+- Ask for the intended hole count upfront, generate numbered entries, and allow count changes while drafting. Support variable course lengths rather than a fixed list such as 9 or 18. Show progress such as "6 of 12 holes ready"; require the complete intended set before publication.
+- Include optional free-text hole notes for mandos, OB descriptions, and cautions such as nearby walkers. Blank notes do not block publication. Include notes in course downloads and the round snapshot, display them on the hole's scorecard, and retain them through offline restart. This follows the existing rule that course updates do not rewrite saved round details.
+- Dedicated mando controls and automatic penalty handling remain deferred. Notes are informational; score entry continues to include penalties in total strokes.
+
+- Automatically save private course drafts locally and restore them after app closure or connectivity loss. Publishing requires internet; cross-device draft synchronization is deferred.
+
+### Planned creation flow
+
+1. Sign in, enter course name and location, and review possible existing matches using the agreed advisory duplicate check.
+2. Enter the intended hole count and create numbered entries. Changing that count must preserve existing entries; reducing it must make any removal of entered content explicit.
+3. Configure each hole's labeled tees and basket positions, default par, and permanent/movable basket setup. Offer optional hole notes and show readiness progress. Current occupied positions remain a round-time observation.
+4. Review the complete course, with missing required fields identified at the relevant hole. Notes are optional. A partially entered intended course cannot be published.
+5. Explicitly publish online, then confirm the saved shared course. Preserve the local draft on failure and offer retry.
+
+Implementation requirements derived from the accepted behavior: autosave must report storage failures rather than claim unsaved edits are safe. Publish the course and its children atomically with backend completeness and ownership checks. Reuse the draft's stable course identity on retry and reconcile an uncertain response before creating another record, so a dropped success response cannot create duplicate courses. These are planned mechanics, not implemented guarantees.
+
+Validation for this flow must cover a non-18-hole course; incomplete publication rejection; draft recovery after restart offline; blank and populated hole notes; publication failure/retry without data loss or duplicate creation; and note persistence in downloaded courses and saved rounds as those slices are implemented.
+
 ## Correction reports
 
 Accepted: reporting requires sign-in. A report contains a note tied to a course or hole and appears in the course creator's in-app inbox. The creator reviews reports and marks them resolved after making any needed correction through the creator-only edit flow. Reports do not directly modify course information. Guests must sign in to report, and creators see reports when opening the app; email notifications are deferred.
@@ -131,9 +153,11 @@ Consult [Expo development builds](https://docs.expo.dev/develop/development-buil
 
 ## Handoff and remaining prerequisites
 
+Supabase setup update (2026-09-17): the user signed in and supplied [project `byeiowzimnghawzsnrdq`](https://supabase.com/dashboard/project/byeiowzimnghawzsnrdq). The user then requested a direct Codex MCP connection scoped to this project. Its configuration is saved and OAuth login succeeded, verified by the CLI; tools are not yet exposed in the running Codex session. Project readiness, actual plan/region, database contents, and Auth configuration remain unverified. No schema or Auth changes have been applied by Codex.
+
 The product/provider decisions needed to plan implementation have been resolved. #2 is the first coding slice and can use bundled sample data before any Supabase or Resend provisioning. This plan does not claim that service setup or both-platform testing is complete.
 
 - **#2:** verify local tooling, implement the stated scripts, and establish an iOS execution environment/tester to satisfy its full acceptance criteria.
-- **#3:** obtain Supabase and Resend access, verify a sender domain, and configure/test OTP delivery. No domain or subscription purchase has been authorized.
+- **#3:** obtain Supabase and Resend access, verify a sender domain, and configure/test OTP delivery. The user confirmed on 2026-09-17 that they do not own a domain. No domain or subscription purchase has been authorized. For limited development testing, Supabase's default sender accepts only project-team email addresses and currently permits two messages per hour ([official SMTP documentation](https://supabase.com/docs/guides/auth/auth-smtp), checked 2026-09-17); this is not a public sign-in solution. Resend's test domain similarly restricts recipients to the Resend account's own email address ([official restriction](https://resend.com/docs/knowledge-base/403-error-resend-dev-domain)). Choosing a temporary testing route remains a proposal.
 - **#12:** complete Apple/store account, signing, account-management and store-declaration requirements for the actual implementation; obtain human release review before publication.
 - **Future:** manual tee/position override, UDisc import with supported access, shared layouts, collaborative scorecards, account backup/sync, GPS, and website remain outside these first-release slices.

@@ -1,6 +1,14 @@
 # Test HyzerCaddy on a Pixel 9
 
-This guide builds a standalone Android APK on Expo's cloud service and installs it directly on your phone. It does not publish to Google Play. You do not need Android Studio, a USB cable, or USB debugging for this route.
+This guide installs a standalone Android APK directly on your phone and checks offline scoring. It does not publish to Google Play. You do not need Android Studio, a USB cable, or USB debugging for this route.
+
+## Start here: use the existing preview
+
+The September 17 preview build completed successfully. Open [Download APK](https://expo.dev/artifacts/eas/Y6-J8d3kgWwBacBEXfCFzYDRcW9rD27rHFFBxhX_E94.apk) on your Pixel 9, then continue at **3. Install on your Pixel**. You can skip computer preparation and building when testing this artifact. See the [build record](android-preview-2026-09-17.md) for its source and build identifier.
+
+If already installed, continue at **4. Start a round with no connection**. If you already have a saved round, preserve it and use the recovery checks in section 6. Installation and device-test results are still unconfirmed; the completed build alone does not establish that those checks pass.
+
+Sections 1–2 are for creating a replacement build after source changes. No replacement is needed to test the existing preview.
 
 Native testing is still pending. Completing these steps supplies Android evidence for [issue #2](https://github.com/JarenDamm/hyzercaddy/issues/2); iOS requires separate testing.
 
@@ -11,12 +19,12 @@ Native testing is still pending. Completing these steps supplies Android evidenc
 3. Open the repository and verify your Node version:
 
    ```powershell
-   cd C:\Projects\course-randomizer
+   cd C:\Projects\hyzercaddy
    node --version
    git status --short
    ```
 
-   Node should report `v24.21.0`. The local folder still uses the old repository name; adjust the path if you have moved it. Preserve any unrelated local changes.
+   Node should report `v24.21.0`. The local folder rename to `hyzercaddy` is complete. Preserve any unrelated local changes.
 
 4. While PR #16 is unmerged, use its branch:
 
