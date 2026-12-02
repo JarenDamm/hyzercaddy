@@ -5,9 +5,24 @@
     "version": "0.1.0",
     "orientation": "default",
     "userInterfaceStyle": "light",
-    "ios": { "supportsTablet": true, "bundleIdentifier": "com.jarendamm.hyzercaddy" },
-    "android": { "package": "com.jarendamm.hyzercaddy", "allowBackup": false },
-    "plugins": ["expo-sqlite"],
-    "updates": { "enabled": false }
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.jarendamm.hyzercaddy"
+    },
+    "android": {
+      "package": "com.jarendamm.hyzercaddy",
+      "allowBackup": false
+    },
+    "plugins": [
+      "expo-sqlite"
+    ],
+    "updates": {
+      "enabled": false
+    },
+    "extra": {
+      "eas": {
+        "projectId": "2d903848-5473-4b0d-ad88-8d39bff22729"
+      }
+    }
   }
 }
