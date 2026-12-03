@@ -74,7 +74,12 @@ export function ScorecardApp({
   const [pending, setPending] = useState<PendingWrite | null>(null);
 
   const storeRef = useRef<AppStore | null>(null);
+  const scrollRef = useRef<ScrollView | null>(null);
   const writing = useRef(false);
+
+  function scrollToTop() {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }
 
   useEffect(() => {
     let live = true;
@@ -312,7 +317,11 @@ export function ScorecardApp({
         style={sharedStyles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView contentContainerStyle={sharedStyles.page} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={sharedStyles.page}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={sharedStyles.header}>
             <Text style={sharedStyles.brand}>
               HyzerCaddy<Text style={sharedStyles.brandDot}> ●</Text>
@@ -419,6 +428,7 @@ export function ScorecardApp({
               }
               onPublishCourse={handlePublishCourse}
               onDeleteCourse={route.isNew ? undefined : handleDeleteCourse}
+              onStepChange={scrollToTop}
               onBack={() => setRoute({ name: 'home' })}
             />
           )}

@@ -111,19 +111,30 @@ test('two guests randomize a hole, use inline + modal scoring, validate input, a
   expect(screen.getByText(/4 strokes/)).toBeVisible();
 });
 
-test('create a local course, finish a round, and review it in Round History', async () => {
+test('create a local course via 3-step wizard, finish a round, and review it in Round History', async () => {
   const store = memoryStore();
   let id = 0;
   const openStore = async () => store;
 
   await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} rng={() => 0} />);
   await fireEvent.press(await screen.findByLabelText('New course'));
+
+  // Step 1: Course info & hole count (no hole editor clutter shown here).
+  expect(screen.queryByLabelText('Preset: Short/Long')).toBeNull();
   await fireEvent.changeText(await screen.findByLabelText('Course name'), 'Willow Creek');
   await fireEvent.changeText(screen.getByLabelText('Custom hole count'), '2');
   await fireEvent.press(screen.getByLabelText('Set count'));
-  await fireEvent.press(screen.getByLabelText('Preset: Short/Long'));
+  await fireEvent.press(screen.getByLabelText('Next: Configure holes'));
+
+  // Step 2: Focused per-hole configuration (no course name clutter shown here).
+  expect(screen.queryByLabelText('Course name')).toBeNull();
+  await fireEvent.press(await screen.findByLabelText('Preset: Short/Long'));
   await fireEvent.press(screen.getByLabelText('Next hole'));
-  await fireEvent.press(screen.getByLabelText('Copy Hole 1'));
+  await fireEvent.press(await screen.findByLabelText('Copy Hole 1'));
+  await fireEvent.press(screen.getByLabelText('Review & save'));
+
+  // Step 3: Review checklist & Save course.
+  expect(await screen.findByText('Hole checklist')).toBeVisible();
   await fireEvent.press(screen.getByLabelText('Save course'));
 
   // Newly created course appears on Home as ready and playable.
