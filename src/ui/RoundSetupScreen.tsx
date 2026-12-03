@@ -2,13 +2,29 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Course } from '../course';
 import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
-import type { RoundMode } from '../round';
+import {
+  drawDoublesTeams,
+  formatSoloRuleLabel,
+  formatTeamName,
+  type DoublesTeamInput,
+  type RoundFormat,
+  type RoundMode,
+  type SoloRule,
+} from '../round';
 import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
 
 type Selection =
   | { kind: 'random' }
   | { kind: 'fixed' }
   | { kind: 'layout'; layout: PredefinedLayout };
+
+type TeamSetupMode = 'randomize' | 'manual';
+
+export type StartRoundPayload = {
+  names: string[];
+  format: RoundFormat;
+  teams?: DoublesTeamInput[];
+};
 
 type Props = {
   course: Course;
@@ -17,8 +33,9 @@ type Props = {
   hasActiveRound: boolean;
   busy: boolean;
   locked: boolean;
-  onStartMode: (names: string[], mode: RoundMode) => void;
-  onStartLayout: (names: string[], layout: PredefinedLayout) => void;
+  rng?: () => number;
+  onStartMode: (payload: StartRoundPayload, mode: RoundMode) => void;
+  onStartLayout: (payload: StartRoundPayload, layout: PredefinedLayout) => void;
   onRepairLayout: (layout: PredefinedLayout) => void;
   onCancel: () => void;
 };
@@ -30,6 +47,7 @@ export function RoundSetupScreen({
   hasActiveRound,
   busy,
   locked,
+  rng = Math.random,
   onStartMode,
   onStartLayout,
   onRepairLayout,
@@ -38,37 +56,192 @@ export function RoundSetupScreen({
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
 
+  const [format, setFormat] = useState<RoundFormat>('singles');
   const [selection, setSelection] = useState<Selection>({ kind: 'random' });
   const [names, setNames] = useState(['']);
+  const [teamMode, setTeamMode] = useState<TeamSetupMode>('randomize');
+  const [drawnTeams, setDrawnTeams] = useState<DoublesTeamInput[] | null>(null);
+  const [manualTeams, setManualTeams] = useState<DoublesTeamInput[]>([{ members: [] }, { members: [] }]);
+  const [activeTeamIndex, setActiveTeamIndex] = useState(0);
   const [formError, setFormError] = useState('');
 
   const selectedLayoutInspection =
     selection.kind === 'layout' ? inspectLayoutAgainstCourse(selection.layout, course) : null;
 
+  const roster = useMemo(() => names.map((n) => n.trim()).filter(Boolean), [names]);
+
+  function updateNames(updater: (current: string[]) => string[]) {
+    setNames((current) => {
+      const next = updater(current);
+      setDrawnTeams(null);
+      return next;
+    });
+    setFormError('');
+  }
+
+  function handleFormatChange(nextFormat: RoundFormat) {
+    setFormat(nextFormat);
+    setFormError('');
+    if (nextFormat === 'doubles' && names.length < 2) {
+      setNames((current) => [...current, '']);
+    }
+  }
+
+  function handleRandomizeTeams() {
+    try {
+      setFormError('');
+      const teams = drawDoublesTeams(roster, rng);
+      setDrawnTeams(teams);
+    } catch (error) {
+      setFormError((error as Error).message);
+    }
+  }
+
+  function setSoloRuleForTeam(list: 'drawn' | 'manual', teamIndex: number, rule: SoloRule) {
+    if (list === 'drawn') {
+      setDrawnTeams((current) =>
+        current
+          ? current.map((t, idx) => (idx === teamIndex ? { ...t, soloRule: rule } : t))
+          : null,
+      );
+    } else {
+      setManualTeams((current) =>
+        current.map((t, idx) => (idx === teamIndex ? { ...t, soloRule: rule } : t)),
+      );
+    }
+  }
+
+  // Track roster slots by index so duplicate names still work cleanly in manual team assignment.
+  const assignedCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const team of manualTeams) {
+      for (const m of team.members) {
+        counts.set(m, (counts.get(m) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [manualTeams]);
+
+  const unassignedRoster = useMemo(() => {
+    const remaining = new Map(assignedCounts);
+    const result: string[] = [];
+    for (const player of roster) {
+      const used = remaining.get(player) ?? 0;
+      if (used > 0) {
+        remaining.set(player, used - 1);
+      } else {
+        result.push(player);
+      }
+    }
+    return result;
+  }, [roster, assignedCounts]);
+
+  function assignPlayerToActiveTeam(playerName: string) {
+    setFormError('');
+    setManualTeams((current) => {
+      const targetIdx = Math.min(activeTeamIndex, current.length - 1);
+      const target = current[targetIdx];
+      if (!target || target.members.length >= 2) {
+        // Automatically find the next team with space, or create a new team.
+        const openIdx = current.findIndex((t) => t.members.length < 2);
+        if (openIdx >= 0) {
+          setActiveTeamIndex(openIdx);
+          return current.map((t, idx) =>
+            idx === openIdx
+              ? {
+                  ...t,
+                  members: [...t.members, playerName],
+                  soloRule: t.members.length === 0 ? 'mulligan' : undefined,
+                }
+              : t,
+          );
+        }
+        setActiveTeamIndex(current.length);
+        return [...current, { members: [playerName], soloRule: 'mulligan' }];
+      }
+      return current.map((t, idx) =>
+        idx === targetIdx
+          ? {
+              ...t,
+              members: [...t.members, playerName],
+              soloRule: t.members.length === 0 ? 'mulligan' : undefined,
+            }
+          : t,
+      );
+    });
+  }
+
+  function removeMemberFromManualTeam(teamIndex: number, memberIndex: number) {
+    setFormError('');
+    setManualTeams((current) =>
+      current.map((t, idx) => {
+        if (idx !== teamIndex) return t;
+        const nextMembers = t.members.filter((_, mIdx) => mIdx !== memberIndex);
+        return {
+          ...t,
+          members: nextMembers,
+          soloRule: nextMembers.length === 1 ? t.soloRule ?? 'mulligan' : undefined,
+        };
+      }),
+    );
+  }
+
   function handleStart() {
-    if (!names.length || names.some((n) => !n.trim())) {
-      setFormError('Enter a name for every player.');
+    if (selection.kind === 'layout' && !selectedLayoutInspection?.canStart) {
+      setFormError('Repair this layout before starting a round.');
       return;
     }
-    if (selection.kind === 'layout') {
-      if (!selectedLayoutInspection?.canStart) {
-        setFormError('Repair this layout before starting a round.');
+
+    let payload: StartRoundPayload;
+    if (format === 'singles') {
+      if (!names.length || names.some((n) => !n.trim())) {
+        setFormError('Enter a name for every player.');
         return;
       }
-      setFormError('');
-      onStartLayout(names, selection.layout);
-      return;
+      payload = { names, format: 'singles' };
+    } else {
+      if (roster.length < 2) {
+        setFormError('Enter at least 2 players for doubles.');
+        return;
+      }
+      if (teamMode === 'randomize') {
+        if (!drawnTeams || drawnTeams.length === 0) {
+          setFormError('Tap "Randomize teams" to draw teams before starting.');
+          return;
+        }
+        payload = { names: roster, format: 'doubles', teams: drawnTeams };
+      } else {
+        if (unassignedRoster.length > 0) {
+          setFormError('Assign every player in the roster to a team before starting.');
+          return;
+        }
+        const populated = manualTeams.filter((t) => t.members.length > 0);
+        if (populated.length === 0) {
+          setFormError('Create at least one team before starting.');
+          return;
+        }
+        payload = { names: roster, format: 'doubles', teams: populated };
+      }
     }
+
     setFormError('');
-    onStartMode(names, selection.kind);
+    if (selection.kind === 'layout') {
+      onStartLayout(payload, selection.layout);
+    } else {
+      onStartMode(payload, selection.kind);
+    }
   }
 
   const startLabel = busy
     ? 'Saving round…'
     : selection.kind === 'random'
-      ? 'Start randomized round'
+      ? format === 'doubles'
+        ? 'Start doubles randomized round'
+        : 'Start randomized round'
       : selection.kind === 'fixed'
-        ? 'Start fixed round'
+        ? format === 'doubles'
+          ? 'Start doubles fixed round'
+          : 'Start fixed round'
         : `Start ${selection.layout.name}`;
 
   return (
@@ -88,8 +261,20 @@ export function RoundSetupScreen({
         </View>
       )}
 
+      {/* Format & Mode Card */}
       <View style={shared.card}>
-        <Text style={shared.sectionTitle}>Mode</Text>
+        <Text style={shared.sectionTitle}>Format</Text>
+        <SegmentedControl<RoundFormat>
+          options={[
+            { value: 'singles', label: 'Singles' },
+            { value: 'doubles', label: 'Doubles' },
+          ]}
+          value={format}
+          disabled={locked}
+          onChange={handleFormatChange}
+        />
+
+        <Text style={[shared.sectionTitle, styles.sectionGap]}>Course mode</Text>
         <SegmentedControl<'random' | 'fixed'>
           options={[
             { value: 'random', label: 'Randomize each hole' },
@@ -139,8 +324,9 @@ export function RoundSetupScreen({
         )}
       </View>
 
+      {/* Roster Card */}
       <View style={shared.card}>
-        <Text style={shared.sectionTitle}>Players</Text>
+        <Text style={shared.sectionTitle}>{format === 'doubles' ? 'Doubles roster' : 'Players'}</Text>
         {recentPlayers.length > 0 && (
           <View style={styles.recentWrap}>
             <Text style={shared.caption}>Recent crew (tap to add):</Text>
@@ -155,8 +341,7 @@ export function RoundSetupScreen({
                     selected={alreadyAdded}
                     disabled={locked}
                     onPress={() => {
-                      setFormError('');
-                      setNames((current) => {
+                      updateNames((current) => {
                         if (alreadyAdded) {
                           const filtered = current.filter(
                             (n) => n.trim().toLowerCase() !== lower,
@@ -176,6 +361,7 @@ export function RoundSetupScreen({
             </View>
           </View>
         )}
+
         {names.map((name, index) => (
           <View style={styles.nameRow} key={index}>
             <TextInput
@@ -187,7 +373,7 @@ export function RoundSetupScreen({
               autoCapitalize="words"
               style={shared.input}
               onChangeText={(value) =>
-                setNames((current) => current.map((item, i) => (i === index ? value : item)))
+                updateNames((current) => current.map((item, i) => (i === index ? value : item)))
               }
             />
             {names.length > 1 && (
@@ -195,7 +381,7 @@ export function RoundSetupScreen({
                 accessibilityRole="button"
                 accessibilityLabel={`Remove player ${index + 1}`}
                 disabled={locked}
-                onPress={() => setNames((current) => current.filter((_, i) => i !== index))}
+                onPress={() => updateNames((current) => current.filter((_, i) => i !== index))}
                 style={styles.remove}
               >
                 <Text style={[styles.removeText, { color: colors.muted }]}>×</Text>
@@ -203,32 +389,218 @@ export function RoundSetupScreen({
             )}
           </View>
         ))}
+
         <Action
           label="Add player"
           variant="secondary"
           compact
           disabled={locked}
-          onPress={() => setNames((current) => [...current, ''])}
+          onPress={() => updateNames((current) => [...current, ''])}
         />
-        {!!formError && (
-          <Text accessibilityRole="alert" style={shared.error}>
-            {formError}
-          </Text>
-        )}
-        <Action
-          label={startLabel}
-          disabled={locked || (selection.kind === 'layout' && !selectedLayoutInspection?.canStart)}
-          onPress={handleStart}
-        />
-        <Action label="Back to courses" variant="ghost" compact disabled={locked} onPress={onCancel} />
       </View>
+
+      {/* Doubles Team Formation Card */}
+      {format === 'doubles' && (
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>Doubles teams</Text>
+          <SegmentedControl<TeamSetupMode>
+            options={[
+              { value: 'randomize', label: 'Randomize teams' },
+              { value: 'manual', label: 'Create teams' },
+            ]}
+            value={teamMode}
+            disabled={locked}
+            onChange={(next) => {
+              setTeamMode(next);
+              setFormError('');
+            }}
+          />
+
+          {teamMode === 'randomize' ? (
+            <>
+              <Text style={shared.caption}>
+                Randomly pairs your roster. With an odd count, the solo player is chosen randomly.
+              </Text>
+              <Action
+                label={drawnTeams ? 'Redraw teams' : 'Draw random teams'}
+                variant="amber"
+                disabled={locked || roster.length < 2}
+                onPress={handleRandomizeTeams}
+              />
+              {drawnTeams &&
+                drawnTeams.map((team, idx) => {
+                  const isSolo = team.members.length === 1;
+                  return (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.teamBox,
+                        { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                      ]}
+                    >
+                      <View style={shared.rowBetween}>
+                        <Text style={[styles.teamName, { color: colors.text }]}>
+                          Team {idx + 1}: {formatTeamName(team.members)}
+                        </Text>
+                        {isSolo && (
+                          <View style={[styles.soloBadge, { backgroundColor: colors.accentSoft }]}>
+                            <Text style={[styles.soloBadgeText, { color: colors.accentSoftText }]}>
+                              SOLO
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                      {isSolo && (
+                        <>
+                          <Text style={shared.caption}>
+                            Solo option (locked for round): {formatSoloRuleLabel(team.soloRule ?? 'mulligan')}
+                          </Text>
+                          <View style={shared.wrapRow}>
+                            <Chip
+                              label="1 mulligan / hole"
+                              selected={(team.soloRule ?? 'mulligan') === 'mulligan'}
+                              disabled={locked}
+                              onPress={() => setSoloRuleForTeam('drawn', idx, 'mulligan')}
+                            />
+                            <Chip
+                              label="2 throws / lie"
+                              selected={team.soloRule === 'two-throws'}
+                              disabled={locked}
+                              onPress={() => setSoloRuleForTeam('drawn', idx, 'two-throws')}
+                            />
+                          </View>
+                        </>
+                      )}
+                    </View>
+                  );
+                })}
+            </>
+          ) : (
+            <>
+              <Text style={shared.caption}>
+                Tap a team below, then tap players to assign them (1 or 2 players per team).
+              </Text>
+              {unassignedRoster.length > 0 ? (
+                <View style={styles.recentWrap}>
+                  <Text style={shared.caption}>Unassigned players:</Text>
+                  <View style={shared.wrapRow}>
+                    {unassignedRoster.map((playerName, pIdx) => (
+                      <Chip
+                        key={`${playerName}-${pIdx}`}
+                        label={`Assign ${playerName}`}
+                        disabled={locked}
+                        onPress={() => assignPlayerToActiveTeam(playerName)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : (
+                roster.length >= 2 && (
+                  <Text style={[styles.allAssigned, { color: colors.primary }]}>
+                    All {roster.length} players assigned.
+                  </Text>
+                )
+              )}
+
+              {manualTeams.map((team, idx) => {
+                const active = idx === activeTeamIndex;
+                const isSolo = team.members.length === 1;
+                return (
+                  <Pressable
+                    key={idx}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Select Team ${idx + 1}`}
+                    onPress={() => setActiveTeamIndex(idx)}
+                    style={[
+                      styles.teamBox,
+                      {
+                        backgroundColor: colors.surfaceAlt,
+                        borderColor: active ? colors.primary : colors.border,
+                        borderWidth: active ? 1.8 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={shared.rowBetween}>
+                      <Text style={[styles.teamName, { color: colors.text }]}>
+                        Team {idx + 1} {active ? '· Active' : ''}
+                      </Text>
+                      <Text style={shared.caption}>{team.members.length}/2</Text>
+                    </View>
+                    {team.members.length === 0 ? (
+                      <Text style={shared.caption}>Tap unassigned players above to add.</Text>
+                    ) : (
+                      <View style={shared.wrapRow}>
+                        {team.members.map((member, mIdx) => (
+                          <Chip
+                            key={`${member}-${mIdx}`}
+                            label={`${member} ×`}
+                            selected
+                            disabled={locked}
+                            onPress={() => removeMemberFromManualTeam(idx, mIdx)}
+                          />
+                        ))}
+                      </View>
+                    )}
+                    {isSolo && (
+                      <View style={shared.wrapRow}>
+                        <Chip
+                          label={`Team ${idx + 1}: 1 mulligan / hole`}
+                          selected={(team.soloRule ?? 'mulligan') === 'mulligan'}
+                          disabled={locked}
+                          onPress={() => setSoloRuleForTeam('manual', idx, 'mulligan')}
+                        />
+                        <Chip
+                          label={`Team ${idx + 1}: 2 throws / lie`}
+                          selected={team.soloRule === 'two-throws'}
+                          disabled={locked}
+                          onPress={() => setSoloRuleForTeam('manual', idx, 'two-throws')}
+                        />
+                      </View>
+                    )}
+                  </Pressable>
+                );
+              })}
+
+              <Action
+                label="Add team"
+                variant="secondary"
+                compact
+                disabled={locked}
+                onPress={() => {
+                  setManualTeams((current) => [...current, { members: [] }]);
+                  setActiveTeamIndex(manualTeams.length);
+                }}
+              />
+            </>
+          )}
+        </View>
+      )}
+
+      {!!formError && (
+        <Text accessibilityRole="alert" style={shared.error}>
+          {formError}
+        </Text>
+      )}
+
+      <Action
+        label={startLabel}
+        disabled={locked || (selection.kind === 'layout' && !selectedLayoutInspection?.canStart)}
+        onPress={handleStart}
+      />
+      <Action label="Back to courses" variant="ghost" compact disabled={locked} onPress={onCancel} />
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  sectionGap: { marginTop: 4 },
   recentWrap: { gap: 6 },
   nameRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   remove: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   removeText: { fontSize: 25 },
+  teamBox: { borderWidth: 1, borderRadius: 13, padding: 12, gap: 8 },
+  teamName: { fontSize: 15, fontWeight: '700' },
+  soloBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 },
+  soloBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  allAssigned: { fontSize: 13, fontWeight: '700' },
 });

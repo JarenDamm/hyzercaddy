@@ -11,7 +11,19 @@ export type { Position };
 export { sampleCourse };
 
 export type Score = number | 'skipped' | null;
-export type Player = { id: string; name: string };
+export type SoloRule = 'mulligan' | 'two-throws';
+export type RoundFormat = 'singles' | 'doubles';
+export type Player = {
+  id: string;
+  name: string;
+  members?: string[];
+  soloRule?: SoloRule;
+};
+export type DoublesTeamInput = {
+  members: string[];
+  name?: string;
+  soloRule?: SoloRule;
+};
 export type RoundMode = 'fixed' | 'random';
 export type RoundStatus = 'active' | 'finished';
 
@@ -42,6 +54,7 @@ export type Round = {
   id: string;
   status: RoundStatus;
   mode: RoundMode;
+  format: RoundFormat;
   createdAt: string;
   finishedAt: string | null;
   course: { id: string; name: string; revision: number; sample?: true };
@@ -55,6 +68,8 @@ export type CreateRoundOptions = {
   course: Course;
   names: string[];
   mode: RoundMode;
+  format?: RoundFormat;
+  teams?: DoublesTeamInput[];
   newId: () => string;
   now?: Date;
 };
@@ -63,14 +78,102 @@ export type CreateRoundFromLayoutOptions = {
   course: Course;
   layout: PredefinedLayout;
   names: string[];
+  format?: RoundFormat;
+  teams?: DoublesTeamInput[];
   newId: () => string;
   now?: Date;
 };
+
+export function formatTeamName(members: string[]): string {
+  return members.map((m) => m.trim()).filter(Boolean).join(' & ');
+}
+
+export function formatSoloRuleLabel(rule: SoloRule): string {
+  return rule === 'two-throws' ? '2 throws / lie' : '1 mulligan / hole';
+}
+
+// Randomly pairs a roster into 2-player doubles teams via Fisher-Yates shuffle.
+// For odd attendance, the solo player is selected randomly as part of the draw.
+export function drawDoublesTeams(
+  roster: string[],
+  rng: () => number = Math.random,
+): DoublesTeamInput[] {
+  const cleaned = roster.map((name) => name.trim()).filter(Boolean);
+  if (cleaned.length < 2) {
+    throw new Error('Enter at least 2 players to form doubles teams.');
+  }
+  const pool = [...cleaned];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const raw = rng();
+    const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+    const j = Math.floor(clamped * (i + 1));
+    const tmp = pool[i]!;
+    pool[i] = pool[j]!;
+    pool[j] = tmp;
+  }
+
+  const teams: DoublesTeamInput[] = [];
+  for (let i = 0; i < pool.length; i += 2) {
+    const first = pool[i]!;
+    const second = pool[i + 1];
+    if (second) {
+      teams.push({ members: [first, second] });
+    } else {
+      teams.push({ members: [first], soloRule: 'mulligan' });
+    }
+  }
+  return teams;
+}
+
+function buildRoundPlayers(
+  names: string[],
+  format: RoundFormat,
+  teams: DoublesTeamInput[] | undefined,
+  newId: () => string,
+): Player[] {
+  if (format === 'doubles') {
+    if (!teams || teams.length === 0) {
+      throw new Error('Create or randomize at least one doubles team before starting.');
+    }
+    return teams.map((team) => {
+      const members = team.members.map((m) => m.trim()).filter(Boolean);
+      if (members.length < 1 || members.length > 2) {
+        throw new Error('Each doubles team must have 1 or 2 players.');
+      }
+      const label = team.name?.trim() || formatTeamName(members);
+      return {
+        id: newId(),
+        name: label,
+        members,
+        ...(members.length === 1 ? { soloRule: team.soloRule ?? 'mulligan' } : {}),
+      };
+    });
+  }
+
+  if (!names.length || names.some((name) => !name.trim())) {
+    throw new Error('Enter a name for every player.');
+  }
+  return names.map((name) => ({ id: newId(), name: name.trim() }));
+}
+
+export function extractRosterNames(round: Round): string[] {
+  const names: string[] = [];
+  for (const player of round.players) {
+    if (player.members && player.members.length > 0) {
+      names.push(...player.members);
+    } else {
+      names.push(player.name);
+    }
+  }
+  return names;
+}
 
 export function createRoundFromCourse({
   course,
   names,
   mode,
+  format = 'singles',
+  teams,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -78,10 +181,7 @@ export function createRoundFromCourse({
   if (!readiness.isComplete) {
     throw new Error('This course must have all holes configured before starting a round.');
   }
-  if (!names.length || names.some((name) => !name.trim())) {
-    throw new Error('Enter a name for every player.');
-  }
-  const players = names.map((name) => ({ id: newId(), name: name.trim() }));
+  const players = buildRoundPlayers(names, format, teams, newId);
   const holes: RoundHole[] = course.holes.map((hole) => {
     const tees = hole.tees.map((t) => ({ ...t }));
     const baskets = hole.baskets.map((b) => ({ ...b }));
@@ -121,6 +221,7 @@ export function createRoundFromCourse({
     id: newId(),
     status: 'active',
     mode,
+    format,
     createdAt: now.toISOString(),
     finishedAt: null,
     course: {
@@ -140,6 +241,8 @@ export function createRoundFromLayout({
   course,
   layout,
   names,
+  format = 'singles',
+  teams,
   newId,
   now = new Date(),
 }: CreateRoundFromLayoutOptions): Round {
@@ -156,11 +259,7 @@ export function createRoundFromLayout({
   if (inspection.missingName) {
     throw new Error('Enter a name for this layout before starting a round.');
   }
-  if (!names.length || names.some((name) => !name.trim())) {
-    throw new Error('Enter a name for every player.');
-  }
-
-  const players = names.map((name) => ({ id: newId(), name: name.trim() }));
+  const players = buildRoundPlayers(names, format, teams, newId);
   const holeMap = new Map(course.holes.map((hole) => [hole.id, hole]));
   const holes: RoundHole[] = layout.holes.map((entry, idx) => {
     const courseHole = holeMap.get(entry.holeId)!;
@@ -198,6 +297,7 @@ export function createRoundFromLayout({
     id: newId(),
     status: 'active',
     mode: 'fixed',
+    format,
     createdAt: now.toISOString(),
     finishedAt: null,
     course: {
@@ -579,9 +679,10 @@ export function formatRoundSummary(round: Round): string {
     : round.mode === 'random'
       ? 'Randomized'
       : 'Fixed';
+  const formatLabel = round.format === 'doubles' ? 'Doubles · ' : '';
   const completeLabel = isRoundComplete(round) ? 'Complete' : 'Incomplete';
   const lines: string[] = [
-    `HyzerCaddy — ${round.course.name} (${modeLabel})`,
+    `HyzerCaddy — ${round.course.name} (${formatLabel}${modeLabel})`,
     `${completeLabel} · ${round.holes.length} holes`,
     '',
   ];
@@ -590,7 +691,11 @@ export function formatRoundSummary(round: Round): string {
     const t = totals(round, player.id);
     const scorePart = t.played ? `${t.strokes} (${formatRelativePar(t.relative)})` : 'No scores';
     const skipPart = t.skipped ? `, ${t.skipped} skipped` : '';
-    lines.push(`${player.name}: ${scorePart} · ${t.played} played${skipPart}`);
+    const soloPart =
+      round.format === 'doubles' && player.members?.length === 1 && player.soloRule
+        ? ` [Solo: ${formatSoloRuleLabel(player.soloRule)}]`
+        : '';
+    lines.push(`${player.name}${soloPart}: ${scorePart} · ${t.played} played${skipPart}`);
   }
 
   lines.push('');
@@ -720,6 +825,7 @@ function decodeV1Round(round: Record<string, unknown>): Round {
     id: round.id,
     status: 'active',
     mode: 'fixed',
+    format: 'singles',
     createdAt: round.createdAt,
     finishedAt: null,
     course: {
@@ -750,6 +856,7 @@ export function decodeRound(json: string): Round {
     !round.id ||
     (round.status !== 'active' && round.status !== 'finished') ||
     (round.mode !== 'fixed' && round.mode !== 'random') ||
+    (round.format !== undefined && round.format !== 'singles' && round.format !== 'doubles') ||
     typeof round.createdAt !== 'string' ||
     !Number.isFinite(Date.parse(round.createdAt)) ||
     (round.finishedAt !== null &&
@@ -817,6 +924,7 @@ export function decodeRound(json: string): Round {
 
   return {
     ...(round as Round),
+    format: (round.format as RoundFormat | undefined) ?? 'singles',
     layout: (round.layout as { id: string; name: string } | null | undefined) ?? null,
     holes: (round.holes as RoundHole[]).map((hole) => ({
       ...hole,

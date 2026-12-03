@@ -552,3 +552,48 @@ test('group can manually override the randomizer tee and basket before scoring',
   await fireEvent.press(screen.getByLabelText('Quick par for Alex, currently unplayed'));
   expect(screen.queryByLabelText('Pick manually')).toBeNull();
 });
+
+test('doubles setup supports randomizing odd rosters with solo rule choice and creating manual teams', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0.99} />);
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Doubles'));
+  await fireEvent.press(screen.getByLabelText('Fixed layout'));
+
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.changeText(screen.getByLabelText('Player 2 name'), 'Taylor');
+  await fireEvent.press(screen.getByLabelText('Add player'));
+  await fireEvent.changeText(screen.getByLabelText('Player 3 name'), 'Sam');
+
+  // Randomize teams (3 players -> 1 pair + 1 random solo).
+  await fireEvent.press(screen.getByLabelText('Draw random teams'));
+  await fireEvent.press(await screen.findByLabelText('2 throws / lie'));
+  await fireEvent.press(screen.getByLabelText('Start doubles fixed round'));
+
+  expect(await screen.findByText(/DOUBLES · FIXED/i)).toBeVisible();
+  expect(screen.getByText(/Solo \(2 throws \/ lie\)/)).toBeVisible();
+
+  // Finish round and verify individual roster names were saved to recent crew, then test manual team creation.
+  await fireEvent.press(screen.getByLabelText('Finish round'));
+  await fireEvent.press(await screen.findByLabelText('Confirm finish round'));
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Doubles'));
+  await fireEvent.press(screen.getByLabelText('Fixed layout'));
+
+  await fireEvent.press(await screen.findByLabelText('Quick add Alex'));
+  await fireEvent.press(screen.getByLabelText('Quick add Taylor'));
+  await fireEvent.press(screen.getByLabelText('Quick add Sam'));
+  await fireEvent.press(screen.getByLabelText('Create teams'));
+
+  await fireEvent.press(await screen.findByLabelText('Assign Alex'));
+  await fireEvent.press(screen.getByLabelText('Assign Taylor'));
+  await fireEvent.press(screen.getByLabelText('Select Team 2'));
+  await fireEvent.press(screen.getByLabelText('Assign Sam'));
+  await fireEvent.press(screen.getByLabelText('Start doubles fixed round'));
+
+  expect(await screen.findByText('Alex & Taylor')).toBeVisible();
+  expect(screen.getByText('Sam')).toBeVisible();
+});

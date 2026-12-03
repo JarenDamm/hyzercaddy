@@ -18,6 +18,7 @@ import {
   finishRound,
   formatRelativePar,
   formatRoundSummary,
+  formatSoloRuleLabel,
   hasRecordedScores,
   isRoundComplete,
   moveToHole,
@@ -165,6 +166,7 @@ export function ScorecardScreen({
       <View style={styles.roundHeader}>
         <View style={shared.flex}>
           <Text style={shared.eyebrow}>
+            {round.format === 'doubles' ? 'DOUBLES · ' : ''}
             {round.layout
               ? round.layout.name.toUpperCase()
               : round.mode === 'random'
@@ -715,6 +717,9 @@ export function ScorecardScreen({
               <Text style={[shared.caption, styles.tabular]}>
                 {total.played ? `${total.strokes} strokes · ${total.played} played` : 'No holes scored'}
                 {total.skipped ? ` · ${total.skipped} skipped` : ''}
+                {round.format === 'doubles' && player.members?.length === 1 && player.soloRule
+                  ? ` · Solo (${formatSoloRuleLabel(player.soloRule)})`
+                  : ''}
               </Text>
             </Pressable>
 
