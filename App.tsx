@@ -21,7 +21,14 @@ import {
   inspectLayoutAgainstCourse,
   type PredefinedLayout,
 } from './src/layout';
-import { createRoundFromCourse, createRoundFromLayout, type Round, type RoundMode } from './src/round';
+import {
+  createRoundFromCourse,
+  createRoundFromLayout,
+  mergeRecentPlayers,
+  parseRecentPlayers,
+  type Round,
+  type RoundMode,
+} from './src/round';
 import {
   deviceSessionStorage,
   type AuthSession,
@@ -90,6 +97,7 @@ function ScorecardShell({
   const [courses, setCourses] = useState<Course[]>([]);
   const [layouts, setLayouts] = useState<PredefinedLayout[]>([]);
   const [finishedRounds, setFinishedRounds] = useState<Round[]>([]);
+  const [recentPlayers, setRecentPlayers] = useState<string[]>([]);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [refreshNotice, setRefreshNotice] = useState('');
   const [route, setRoute] = useState<Route>({ name: 'home' });
@@ -109,15 +117,23 @@ function ScorecardShell({
     let live = true;
     openStore()
       .then(async (opened) => {
-        const [savedRound, savedCourses, savedLayouts, savedHistory, savedSession, savedTheme] =
-          await Promise.all([
-            opened.loadActiveRound(),
-            opened.listCourses(),
-            opened.listLayouts(),
-            opened.listFinishedRounds(),
-            sessionStorage.load().catch(() => null),
-            opened.getPreference('theme').catch(() => null),
-          ]);
+        const [
+          savedRound,
+          savedCourses,
+          savedLayouts,
+          savedHistory,
+          savedSession,
+          savedTheme,
+          savedRecentPlayers,
+        ] = await Promise.all([
+          opened.loadActiveRound(),
+          opened.listCourses(),
+          opened.listLayouts(),
+          opened.listFinishedRounds(),
+          sessionStorage.load().catch(() => null),
+          opened.getPreference('theme').catch(() => null),
+          opened.getPreference('recent_players').catch(() => null),
+        ]);
         if (!live) return;
         storeRef.current = opened;
         setActiveRound(savedRound);
@@ -126,6 +142,7 @@ function ScorecardShell({
         setFinishedRounds(savedHistory);
         setSession(savedSession);
         onLoadedTheme(parseThemePreference(savedTheme));
+        setRecentPlayers(parseRecentPlayers(savedRecentPlayers));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
       })
@@ -180,9 +197,20 @@ function ScorecardShell({
     });
   }
 
+  function rememberPlayers(names: string[]) {
+    const merged = mergeRecentPlayers(recentPlayers, names);
+    setRecentPlayers(merged);
+    if (storeRef.current) {
+      void storeRef.current
+        .setPreference('recent_players', JSON.stringify(merged))
+        .catch(() => undefined);
+    }
+  }
+
   function handleStartRound(course: Course, names: string[], mode: RoundMode) {
     const nextRound = createRoundFromCourse({ course, names, mode, newId });
     commitRound(nextRound, () => {
+      rememberPlayers(names);
       setRoute({ name: 'round' });
       scrollToTop();
     });
@@ -191,6 +219,7 @@ function ScorecardShell({
   function handleStartLayoutRound(course: Course, names: string[], layout: PredefinedLayout) {
     const nextRound = createRoundFromLayout({ course, layout, names, newId });
     commitRound(nextRound, () => {
+      rememberPlayers(names);
       setRoute({ name: 'round' });
       scrollToTop();
     });
@@ -454,6 +483,7 @@ function ScorecardShell({
             <RoundSetupScreen
               course={route.course}
               layouts={layouts.filter((l) => l.courseId === route.course.id)}
+              recentPlayers={recentPlayers}
               hasActiveRound={activeRound !== null}
               busy={busy}
               locked={locked}

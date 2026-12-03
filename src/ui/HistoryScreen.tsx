@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { formatRelativePar, isRoundComplete, totals, type Round } from '../round';
+import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { formatRelativePar, formatRoundSummary, isRoundComplete, totals, type Round } from '../round';
 import { Action, makeSharedStyles, relativeTone, useTheme } from './theme';
 
 type Props = {
@@ -112,6 +112,12 @@ export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
           ))}
         </View>
 
+        <Action
+          label="Share scorecard"
+          onPress={() => {
+            void Share.share({ message: formatRoundSummary(selected) }).catch(() => undefined);
+          }}
+        />
         <Action label="Back to history" variant="secondary" compact onPress={() => setSelectedId(null)} />
         <Action
           label="Delete saved scorecard"

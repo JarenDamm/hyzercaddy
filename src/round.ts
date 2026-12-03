@@ -486,6 +486,76 @@ export function formatRelativePar(relative: number): string {
   return relative === 0 ? 'E' : relative > 0 ? `+${relative}` : `${relative}`;
 }
 
+export function mergeRecentPlayers(existing: string[], added: string[], limit = 16): string[] {
+  const seen = new Set<string>();
+  const merged: string[] = [];
+  for (const raw of [...added, ...existing]) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push(trimmed);
+    if (merged.length >= limit) break;
+  }
+  return merged;
+}
+
+export function parseRecentPlayers(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return mergeRecentPlayers(
+      [],
+      parsed.filter((item): item is string => typeof item === 'string'),
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function formatRoundSummary(round: Round): string {
+  const modeLabel = round.layout
+    ? round.layout.name
+    : round.mode === 'random'
+      ? 'Randomized'
+      : 'Fixed';
+  const completeLabel = isRoundComplete(round) ? 'Complete' : 'Incomplete';
+  const lines: string[] = [
+    `HyzerCaddy — ${round.course.name} (${modeLabel})`,
+    `${completeLabel} · ${round.holes.length} holes`,
+    '',
+  ];
+
+  for (const player of round.players) {
+    const t = totals(round, player.id);
+    const scorePart = t.played ? `${t.strokes} (${formatRelativePar(t.relative)})` : 'No scores';
+    const skipPart = t.skipped ? `, ${t.skipped} skipped` : '';
+    lines.push(`${player.name}: ${scorePart} · ${t.played} played${skipPart}`);
+  }
+
+  lines.push('');
+  for (const hole of round.holes) {
+    const target = hole.groupSkipped
+      ? 'Skipped'
+      : hole.tee && hole.basket
+        ? `${hole.tee.label} → ${hole.basket.label}${
+            hole.substituted && hole.plannedBasket ? ` (sub for ${hole.plannedBasket.label})` : ''
+          }`
+        : 'Undrawn';
+    const playerScores = round.players
+      .map((player) => {
+        const s = hole.scores[player.id];
+        return `${player.name} ${typeof s === 'number' ? s : s === 'skipped' ? 'Skip' : '—'}`;
+      })
+      .join(', ');
+    lines.push(`H${hole.number} (Par ${hole.par} · ${target}): ${playerScores}`);
+  }
+
+  return lines.join('\n');
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

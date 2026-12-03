@@ -1,4 +1,5 @@
 import React from 'react';
+import { Share } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { ScorecardApp } from '../App';
 import type { CloudClient, CourseReport } from '../src/cloud';
@@ -491,4 +492,36 @@ test('dark mode theme toggle persists preference across app restart', async () =
   await screen.unmount();
   await render(<ScorecardApp openStore={openStore} />);
   expect(await screen.findByLabelText('Switch theme, currently dark')).toBeVisible();
+});
+
+test('full scorecard grid jumps directly to any hole, shares summary, and remembers recent players', async () => {
+  const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  const store = memoryStore();
+  let id = 0;
+  const openStore = async () => store;
+
+  await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(screen.getByLabelText('Fixed layout'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  // Open full scorecard grid, share summary, and jump straight to Hole 3.
+  await fireEvent.press(await screen.findByLabelText('Full grid'));
+  await fireEvent.press(await screen.findByLabelText('Share scorecard'));
+  expect(shareSpy).toHaveBeenCalledWith(
+    expect.objectContaining({ message: expect.stringContaining('HyzerCaddy — Practice Pines') }),
+  );
+  await fireEvent.press(screen.getByLabelText('Jump to hole 3'));
+  await waitFor(() => expect(store.getActive()?.currentHole).toBe(2));
+
+  // Finish round, start a new round, and confirm Alex appears as a 1-tap recent player chip.
+  await fireEvent.press(screen.getByLabelText('Finish round'));
+  await fireEvent.press(await screen.findByLabelText('Confirm finish round'));
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Quick add Alex'));
+  expect(screen.getByLabelText('Player 1 name')).toHaveProp('value', 'Alex');
+
+  shareSpy.mockRestore();
 });
