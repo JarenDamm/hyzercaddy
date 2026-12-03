@@ -97,7 +97,7 @@ A disc golf scorecard app for playing predefined layouts or randomizing tee and 
 
 - A hole with no installed basket can be marked unavailable and skipped for the group. It remains visible as skipped and contributes neither strokes nor par to totals; play continues to the next hole.
 - Rerolls are explicit and allowed before any player's score is recorded on a hole; each draw has equal odds and may repeat the previous selection. Revisiting a hole or reopening the app does not reroll. Scores must be explicitly cleared before rerolling a scored hole.
-- General manual tee and basket position overrides are deferred. "Pin" in this discussion means basket position. The already-agreed substitution for an unavailable predefined-layout target remains in the first release.
+- 2026-12-03: Promoted manual tee and basket position overrides from deferred into v1 based on real Pixel 9 course testing. Before any player's score is recorded on a hole, the scorekeeper can manually pick any tee and basket position (overriding the randomizer or fixed selection for that round) with auto-matched combination par and optional round-only par adjustment, without modifying course defaults or saved layouts. Scores must still be explicitly cleared before changing a scored hole. "Pin" refers to basket position. The layout-specific empty-basket substitution remains supported as well.
 
 ## Future league management
 

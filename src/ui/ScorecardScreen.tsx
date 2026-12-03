@@ -23,6 +23,7 @@ import {
   moveToHole,
   parseStrokes,
   setHoleAvailableBaskets,
+  setHoleManualSelection,
   setHolePar,
   setScore,
   skipHoleForGroup,
@@ -75,6 +76,7 @@ export function ScorecardScreen({
   const [showParEditor, setShowParEditor] = useState(false);
   const [showAvailability, setShowAvailability] = useState(false);
   const [subState, setSubState] = useState<{ basketId: string; par: number } | null>(null);
+  const [manualState, setManualState] = useState<{ teeId: string; basketId: string; par: number } | null>(null);
   const [showGrid, setShowGrid] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -85,8 +87,25 @@ export function ScorecardScreen({
   const scored = hasRecordedScores(hole);
   const hasSelection = hole.tee !== null && hole.basket !== null;
   const canRandomize = round.mode === 'random' && !scored;
+  const canPickManually =
+    !scored && !hole.groupSkipped && (hole.tees.length > 1 || hole.baskets.length > 1);
   const canSubstitute =
     round.mode === 'fixed' && !scored && hole.baskets.length > 1 && !hole.groupSkipped;
+
+  function openManualPicker() {
+    if (manualState) {
+      setManualState(null);
+      return;
+    }
+    const teeId = hole!.tee?.id ?? hole!.tees[0]!.id;
+    const basketId =
+      hole!.basket?.id ??
+      hole!.baskets.find((b) => hole!.availableBasketIds.includes(b.id))?.id ??
+      hole!.baskets[0]!.id;
+    const par = resolveCombinationPar(hole!, teeId, basketId);
+    setSubState(null);
+    setManualState({ teeId, basketId, par });
+  }
   const availableCount = hole.availableBasketIds.length;
   const editedPlayer = round.players.find((player) => player.id === editor?.playerId);
   const availabilityVisible =
@@ -228,7 +247,17 @@ export function ScorecardScreen({
           </>
         ) : hasSelection ? (
           <>
-            <View style={[styles.targetPanel, { borderColor: colors.heroBorder }]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Target ${hole.tee!.label} to ${hole.basket!.label}${canPickManually ? ', tap to pick manually' : ''}`}
+              disabled={locked || !canPickManually}
+              onPress={openManualPicker}
+              style={({ pressed }) => [
+                styles.targetPanel,
+                { borderColor: colors.heroBorder },
+                pressed && canPickManually && shared.dim,
+              ]}
+            >
               <View style={shared.flex}>
                 <Text style={shared.heroTag}>TEE</Text>
                 <Text style={[styles.selection, { color: colors.heroText }]}>{hole.tee!.label}</Text>
@@ -238,7 +267,11 @@ export function ScorecardScreen({
                 <Text style={shared.heroTag}>BASKET</Text>
                 <Text style={[styles.selection, { color: colors.heroText }]}>{hole.basket!.label}</Text>
               </View>
-            </View>
+            </Pressable>
+
+            {hole.manualOverride && (
+              <Text style={shared.heroTag}>MANUAL SELECTION · OVERRIDES RANDOMIZER</Text>
+            )}
 
             {hole.substituted && hole.plannedBasket && (
               <Text style={shared.heroTag}>
@@ -248,40 +281,76 @@ export function ScorecardScreen({
 
             {round.mode === 'random' && (
               canRandomize ? (
-                <Action
-                  label="Reroll hole"
-                  variant="amber"
-                  compact
-                  disabled={locked || availableCount === 0}
-                  onPress={() => safeUpdate(() => drawHoleSelection(round, round.currentHole, rng))}
-                />
+                <View style={shared.row}>
+                  <View style={shared.flex}>
+                    <Action
+                      label="Reroll hole"
+                      variant="amber"
+                      compact
+                      disabled={locked || availableCount === 0}
+                      onPress={() =>
+                        safeUpdate(
+                          () => drawHoleSelection(round, round.currentHole, rng),
+                          () => setManualState(null),
+                        )
+                      }
+                    />
+                  </View>
+                  {canPickManually && (
+                    <View style={shared.flex}>
+                      <Action
+                        label={manualState ? 'Close picker' : 'Pick manually'}
+                        variant="secondary"
+                        compact
+                        disabled={locked}
+                        onPress={openManualPicker}
+                      />
+                    </View>
+                  )}
+                </View>
               ) : (
-                <Text style={shared.heroBody}>Clear recorded scores to reroll this hole.</Text>
+                <Text style={shared.heroBody}>Clear recorded scores to change or reroll this hole.</Text>
               )
             )}
 
-            {canSubstitute && (
-              <Action
-                label={
-                  subState
-                    ? 'Close substitution'
-                    : hole.substituted
-                      ? 'Change substituted basket'
-                      : 'Basket empty? Substitute'
-                }
-                variant="amber"
-                compact
-                disabled={locked}
-                onPress={() => {
-                  if (subState) {
-                    setSubState(null);
-                  } else {
-                    const alternate =
-                      hole.baskets.find((b) => b.id !== hole.basket?.id) ?? hole.baskets[0]!;
-                    setSubState({ basketId: alternate.id, par: hole.par });
-                  }
-                }}
-              />
+            {round.mode === 'fixed' && (canSubstitute || canPickManually) && (
+              <View style={shared.row}>
+                {canSubstitute && (
+                  <View style={shared.flex}>
+                    <Action
+                      label={
+                        subState
+                          ? 'Close substitution'
+                          : hole.substituted
+                            ? 'Change substituted basket'
+                            : 'Basket empty? Substitute'
+                      }
+                      variant="amber"
+                      compact
+                      disabled={locked}
+                      onPress={() => {
+                        setManualState(null);
+                        if (subState) {
+                          setSubState(null);
+                        } else {
+                          const alternate =
+                            hole.baskets.find((b) => b.id !== hole.basket?.id) ?? hole.baskets[0]!;
+                          setSubState({ basketId: alternate.id, par: hole.par });
+                        }
+                      }}
+                    />
+                  </View>
+                )}
+                {canPickManually && (
+                  <Action
+                    label={manualState ? 'Close picker' : 'Pick manually'}
+                    variant="secondary"
+                    compact
+                    disabled={locked}
+                    onPress={openManualPicker}
+                  />
+                )}
+              </View>
             )}
           </>
         ) : (
@@ -292,12 +361,29 @@ export function ScorecardScreen({
                 : 'No baskets are marked installed on this hole.'}
             </Text>
             {availableCount > 0 ? (
-              <Action
-                label="Randomize hole"
-                variant="amber"
-                disabled={locked}
-                onPress={() => safeUpdate(() => drawHoleSelection(round, round.currentHole, rng))}
-              />
+              <View style={shared.row}>
+                <View style={shared.flex}>
+                  <Action
+                    label="Randomize hole"
+                    variant="amber"
+                    disabled={locked}
+                    onPress={() =>
+                      safeUpdate(
+                        () => drawHoleSelection(round, round.currentHole, rng),
+                        () => setManualState(null),
+                      )
+                    }
+                  />
+                </View>
+                {canPickManually && (
+                  <Action
+                    label={manualState ? 'Close picker' : 'Pick manually'}
+                    variant="secondary"
+                    disabled={locked}
+                    onPress={openManualPicker}
+                  />
+                )}
+              </View>
             ) : (
               <Action
                 label="Skip hole for group"
@@ -309,6 +395,125 @@ export function ScorecardScreen({
           </>
         )}
       </View>
+
+      {manualState && canPickManually && (
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>Manual tee &amp; basket selection</Text>
+          <Text style={shared.caption}>
+            Choose any tee and basket for this hole. Does not change course defaults or saved layouts.
+          </Text>
+
+          <Text style={[styles.availTitle, { color: colors.text }]}>Tee</Text>
+          <View style={shared.wrapRow}>
+            {hole.tees.map((tee) => (
+              <Chip
+                key={tee.id}
+                label={`Manual tee ${tee.label}`}
+                selected={manualState.teeId === tee.id}
+                disabled={locked}
+                onPress={() =>
+                  setManualState((current) => {
+                    if (!current) return null;
+                    return {
+                      ...current,
+                      teeId: tee.id,
+                      par: resolveCombinationPar(hole, tee.id, current.basketId),
+                    };
+                  })
+                }
+              />
+            ))}
+          </View>
+
+          <Text style={[styles.availTitle, { color: colors.text }]}>Basket</Text>
+          <View style={shared.wrapRow}>
+            {hole.baskets.map((basket) => (
+              <Chip
+                key={basket.id}
+                label={`Manual basket ${basket.label}`}
+                selected={manualState.basketId === basket.id}
+                disabled={locked}
+                onPress={() =>
+                  setManualState((current) => {
+                    if (!current) return null;
+                    return {
+                      ...current,
+                      basketId: basket.id,
+                      par: resolveCombinationPar(hole, current.teeId, basket.id),
+                    };
+                  })
+                }
+              />
+            ))}
+          </View>
+
+          <View style={shared.rowBetween}>
+            <View style={shared.flex}>
+              <Text style={[styles.availTitle, { color: colors.text }]}>Par</Text>
+              <Text style={shared.caption}>
+                Auto-matched to combo default (Par{' '}
+                {resolveCombinationPar(hole, manualState.teeId, manualState.basketId)}).
+              </Text>
+            </View>
+            <View style={shared.row}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Decrease manual par"
+                disabled={locked || manualState.par <= 1}
+                onPress={() =>
+                  setManualState((c) => c && { ...c, par: Math.max(1, c.par - 1) })
+                }
+                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }]}
+              >
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>−</Text>
+              </Pressable>
+              <Text style={[styles.parEditValue, styles.tabular, { color: colors.text }]}>
+                {manualState.par}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Increase manual par"
+                disabled={locked || manualState.par >= 20}
+                onPress={() =>
+                  setManualState((c) => c && { ...c, par: Math.min(20, c.par + 1) })
+                }
+                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }]}
+              >
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>+</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={shared.row}>
+            <View style={shared.flex}>
+              <Action
+                label="Apply manual selection"
+                disabled={locked}
+                onPress={() =>
+                  safeUpdate(
+                    () =>
+                      setHoleManualSelection(
+                        round,
+                        round.currentHole,
+                        manualState.teeId,
+                        manualState.basketId,
+                        manualState.par,
+                      ),
+                    () => setManualState(null),
+                  )
+                }
+              />
+            </View>
+            <Action
+              label="Cancel"
+              variant="ghost"
+              compact
+              disabled={locked}
+              onPress={() => setManualState(null)}
+            />
+          </View>
+        </View>
+      )}
 
       {!!hole.notes.trim() && (
         <View style={shared.noteBox}>
@@ -585,14 +790,30 @@ export function ScorecardScreen({
             label="Previous hole"
             variant="secondary"
             disabled={locked || round.currentHole === 0}
-            onPress={() => safeUpdate(() => moveToHole(round, round.currentHole - 1))}
+            onPress={() =>
+              safeUpdate(
+                () => moveToHole(round, round.currentHole - 1),
+                () => {
+                  setManualState(null);
+                  setSubState(null);
+                },
+              )
+            }
           />
         </View>
         <View style={shared.flex}>
           <Action
             label="Next hole"
             disabled={locked || round.currentHole === round.holes.length - 1}
-            onPress={() => safeUpdate(() => moveToHole(round, round.currentHole + 1))}
+            onPress={() =>
+              safeUpdate(
+                () => moveToHole(round, round.currentHole + 1),
+                () => {
+                  setManualState(null);
+                  setSubState(null);
+                },
+              )
+            }
           />
         </View>
       </View>

@@ -12,6 +12,7 @@ import {
   parseStrokes,
   sampleCourse,
   setHoleAvailableBaskets,
+  setHoleManualSelection,
   setHolePar,
   setScore,
   skipHoleForGroup,
@@ -188,4 +189,35 @@ test('merges recent players case-insensitively and formats shareable round summa
   expect(summary).toContain('HyzerCaddy — Practice Pines (Fixed)');
   expect(summary).toContain('Alex:');
   expect(summary).toContain('H1 (Par 3 · Short → Short):');
+});
+
+test('manual tee/basket override updates par, locks after scoring, and clears flag on reroll', () => {
+  const round = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Alex'],
+    mode: 'random',
+    newId: () => String(++id),
+  });
+  const drawn = drawHoleSelection(round, 0, () => 0); // Short -> Short (Par 3)
+  expect(drawn.holes[0]!.tee!.label).toBe('Short');
+  expect(drawn.holes[0]!.par).toBe(3);
+
+  const longTee = drawn.holes[0]!.tees[1]!;
+  const longBasket = drawn.holes[0]!.baskets[1]!;
+  const overridden = setHoleManualSelection(drawn, 0, longTee.id, longBasket.id);
+  expect(overridden.holes[0]!.tee!.label).toBe('Long');
+  expect(overridden.holes[0]!.basket!.label).toBe('Long');
+  expect(overridden.holes[0]!.par).toBe(4); // Combo override Par 4 auto-applied!
+  expect(overridden.holes[0]!.manualOverride).toBe(true);
+  expect(overridden.holes[0]!.parAdjusted).toBe(false);
+
+  // Blocked once any score is recorded.
+  const scored = setScore(overridden, 0, overridden.players[0]!.id, 4);
+  expect(() => setHoleManualSelection(scored, 0, drawn.holes[0]!.tees[0]!.id, longBasket.id)).toThrow(
+    /Clear recorded scores/,
+  );
+
+  // Rerolling before scores clears manualOverride.
+  const rerolled = drawHoleSelection(overridden, 0, () => 0);
+  expect(rerolled.holes[0]!.manualOverride).toBe(false);
 });
