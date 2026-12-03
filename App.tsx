@@ -1,5 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { randomUUID } from 'expo-crypto';
@@ -19,6 +28,7 @@ import {
   type SessionStorage,
 } from './src/secureSession';
 import type { AppStore } from './src/storage';
+import { BottomTabBar, type TabName } from './src/ui/BottomTabBar';
 import { CloudScreen } from './src/ui/CloudScreen';
 import { CourseEditorScreen } from './src/ui/CourseEditorScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
@@ -26,7 +36,13 @@ import { HomeScreen } from './src/ui/HomeScreen';
 import { LayoutEditorScreen } from './src/ui/LayoutEditorScreen';
 import { RoundSetupScreen } from './src/ui/RoundSetupScreen';
 import { ScorecardScreen } from './src/ui/ScorecardScreen';
-import { Action, colors, sharedStyles } from './src/ui/theme';
+import {
+  Action,
+  makeSharedStyles,
+  ThemeProvider,
+  useTheme,
+  type ThemePreference,
+} from './src/ui/theme';
 
 type Route =
   | { name: 'home' }
@@ -51,13 +67,21 @@ type Props = {
   rng?: () => number;
 };
 
-export function ScorecardApp({
+function parseThemePreference(raw: string | null): ThemePreference {
+  return raw === 'dark' || raw === 'light' || raw === 'system' ? raw : 'system';
+}
+
+function ScorecardShell({
   openStore = openAppStore,
   cloudClient = defaultCloudClient,
   sessionStorage = deviceSessionStorage,
   newId = randomUUID,
   rng = Math.random,
-}: Props) {
+  onLoadedTheme,
+}: Props & { onLoadedTheme: (pref: ThemePreference) => void }) {
+  const { colors, preference, cyclePreference } = useTheme();
+  const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -74,19 +98,25 @@ export function ScorecardApp({
   const [pending, setPending] = useState<PendingWrite | null>(null);
 
   const storeRef = useRef<AppStore | null>(null);
+  const scrollRef = useRef<ScrollView | null>(null);
   const writing = useRef(false);
+
+  function scrollToTop() {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }
 
   useEffect(() => {
     let live = true;
     openStore()
       .then(async (opened) => {
-        const [savedRound, savedCourses, savedLayouts, savedHistory, savedSession] =
+        const [savedRound, savedCourses, savedLayouts, savedHistory, savedSession, savedTheme] =
           await Promise.all([
             opened.loadActiveRound(),
             opened.listCourses(),
             opened.listLayouts(),
             opened.listFinishedRounds(),
             sessionStorage.load().catch(() => null),
+            opened.getPreference('theme').catch(() => null),
           ]);
         if (!live) return;
         storeRef.current = opened;
@@ -95,6 +125,7 @@ export function ScorecardApp({
         setLayouts(savedLayouts);
         setFinishedRounds(savedHistory);
         setSession(savedSession);
+        onLoadedTheme(parseThemePreference(savedTheme));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
       })
@@ -105,7 +136,7 @@ export function ScorecardApp({
     return () => {
       live = false;
     };
-  }, [openStore, sessionStorage, loadAttempt]);
+  }, [openStore, sessionStorage, loadAttempt, onLoadedTheme]);
 
   async function executeWrite(write: PendingWrite) {
     if (writing.current || !storeRef.current) return;
@@ -121,6 +152,15 @@ export function ScorecardApp({
     } finally {
       writing.current = false;
       setBusy(false);
+    }
+  }
+
+  function handleCycleTheme() {
+    const next: ThemePreference =
+      preference === 'system' ? 'dark' : preference === 'dark' ? 'light' : 'system';
+    cyclePreference();
+    if (storeRef.current) {
+      void storeRef.current.setPreference('theme', next).catch(() => undefined);
     }
   }
 
@@ -142,12 +182,18 @@ export function ScorecardApp({
 
   function handleStartRound(course: Course, names: string[], mode: RoundMode) {
     const nextRound = createRoundFromCourse({ course, names, mode, newId });
-    commitRound(nextRound, () => setRoute({ name: 'round' }));
+    commitRound(nextRound, () => {
+      setRoute({ name: 'round' });
+      scrollToTop();
+    });
   }
 
   function handleStartLayoutRound(course: Course, names: string[], layout: PredefinedLayout) {
     const nextRound = createRoundFromLayout({ course, layout, names, newId });
-    commitRound(nextRound, () => setRoute({ name: 'round' }));
+    commitRound(nextRound, () => {
+      setRoute({ name: 'round' });
+      scrollToTop();
+    });
   }
 
   function handleSaveCourse(course: Course, done: boolean) {
@@ -158,6 +204,7 @@ export function ScorecardApp({
         setCourses((prev) => [course, ...prev.filter((c) => c.id !== course.id)]);
         if (done) {
           setRoute({ name: 'home' });
+          scrollToTop();
         } else {
           setRoute({ name: 'courseEditor', course, isNew: false });
         }
@@ -172,6 +219,7 @@ export function ScorecardApp({
       apply: () => {
         setCourses((prev) => prev.filter((c) => c.id !== courseId));
         setRoute({ name: 'home' });
+        scrollToTop();
       },
     });
   }
@@ -183,6 +231,7 @@ export function ScorecardApp({
       apply: () => {
         setLayouts((prev) => [layout, ...prev.filter((l) => l.id !== layout.id)]);
         setRoute({ name: 'home' });
+        scrollToTop();
       },
     });
   }
@@ -194,6 +243,7 @@ export function ScorecardApp({
       apply: () => {
         setLayouts((prev) => prev.filter((l) => l.id !== layoutId));
         setRoute({ name: 'home' });
+        scrollToTop();
       },
     });
   }
@@ -222,7 +272,6 @@ export function ScorecardApp({
   ): Promise<{ course: Course; layoutsNeedingRepair: number }> {
     const store = storeRef.current;
     if (!store) throw new Error('Local storage is not ready yet.');
-    // Validate complete revision before atomically replacing local copy.
     const downloaded = await cloudClient.downloadSharedCourse(courseId);
     await store.saveCourse(downloaded);
     setCourses((prev) => [downloaded, ...prev.filter((c) => c.id !== downloaded.id)]);
@@ -250,7 +299,6 @@ export function ScorecardApp({
     if (!session) throw new Error('Sign in before publishing a shared course.');
     const store = storeRef.current;
     if (!store) throw new Error('Local storage is not ready yet.');
-    // Save local draft first so edits survive even if publish fails or loses connectivity.
     await store.saveCourse(course);
     setCourses((prev) => [course, ...prev.filter((c) => c.id !== course.id)]);
     const published = await cloudClient.publishSharedCourse(session, course);
@@ -260,16 +308,22 @@ export function ScorecardApp({
   }
 
   const locked = busy || pending !== null;
+  const showBottomTabs =
+    route.name === 'home' ||
+    route.name === 'round' ||
+    route.name === 'history' ||
+    route.name === 'cloud';
 
   const saveProblem = pending ? (
-    <View style={sharedStyles.errorBox} accessibilityLiveRegion="assertive">
-      <Text style={sharedStyles.error}>
+    <View style={shared.errorBox} accessibilityLiveRegion="assertive">
+      <Text style={shared.error}>
         Not saved ({pending.message}). Your last saved data is unchanged. Retry to keep this change.
       </Text>
       <Action label="Retry save" disabled={busy} onPress={() => void executeWrite(pending)} />
       <Action
         label="Discard unsaved change"
         variant="secondary"
+        compact
         disabled={busy}
         onPress={() => setPending(null)}
       />
@@ -278,12 +332,13 @@ export function ScorecardApp({
 
   if (!loaded) {
     return (
-      <SafeAreaView style={sharedStyles.safe}>
-        <View style={sharedStyles.center}>
-          <Text style={sharedStyles.brand}>HyzerCaddy</Text>
+      <SafeAreaView style={shared.safe}>
+        <StatusBar style={colors.isDark ? 'light' : 'dark'} />
+        <View style={shared.center}>
+          <Text style={shared.brand}>HyzerCaddy</Text>
           {loadError ? (
             <>
-              <Text style={sharedStyles.error}>
+              <Text style={shared.error}>
                 Could not open your saved scorecard ({loadError}). No saved data has been replaced.
               </Text>
               <Action
@@ -296,8 +351,8 @@ export function ScorecardApp({
             </>
           ) : (
             <>
-              <ActivityIndicator color={colors.forest} />
-              <Text style={sharedStyles.body}>Opening your scorecard…</Text>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={shared.body}>Opening your scorecard…</Text>
             </>
           )}
         </View>
@@ -305,66 +360,93 @@ export function ScorecardApp({
     );
   }
 
+  const themeBadge =
+    preference === 'dark' ? '☾ Dark' : preference === 'light' ? '☀ Light' : '◐ Auto';
+
   return (
-    <SafeAreaView style={sharedStyles.safe}>
-      <StatusBar style="dark" />
+    <SafeAreaView style={shared.safe} edges={['top', 'left', 'right', 'bottom']}>
+      <StatusBar style={colors.isDark ? 'light' : 'dark'} />
+
+      {/* Crisp Fixed Top Bar */}
+      <View style={shared.header}>
+        <Text style={shared.brand}>
+          HyzerCaddy<Text style={shared.brandDot}> ●</Text>
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Switch theme, currently ${preference}`}
+          onPress={handleCycleTheme}
+          style={({ pressed }) => [
+            styles.themeBtn,
+            { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            pressed && shared.dim,
+          ]}
+        >
+          <Text style={[styles.themeBtnText, { color: colors.text }]}>{themeBadge}</Text>
+        </Pressable>
+      </View>
+
       <KeyboardAvoidingView
-        style={sharedStyles.flex}
+        style={shared.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView contentContainerStyle={sharedStyles.page} keyboardShouldPersistTaps="handled">
-          <View style={sharedStyles.header}>
-            <Text style={sharedStyles.brand}>
-              HyzerCaddy<Text style={sharedStyles.brandDot}> ●</Text>
-            </Text>
-            <Text style={sharedStyles.badge}>OFFLINE PLAY</Text>
-          </View>
-
+        <ScrollView
+          ref={scrollRef}
+          contentContainerStyle={shared.page}
+          keyboardShouldPersistTaps="handled"
+        >
           {route.name === 'home' && (
             <HomeScreen
               activeRound={activeRound}
               courses={courses}
               layouts={layouts}
-              finishedCount={finishedRounds.length}
               session={session}
               cloudConfigured={cloudClient.configured}
               refreshNotice={refreshNotice}
               locked={locked}
-              onResumeRound={() => setRoute({ name: 'round' })}
-              onStartRoundForCourse={(course) => setRoute({ name: 'setup', course })}
-              onCreateCourse={() =>
+              onResumeRound={() => {
+                setRoute({ name: 'round' });
+                scrollToTop();
+              }}
+              onStartRoundForCourse={(course) => {
+                setRoute({ name: 'setup', course });
+                scrollToTop();
+              }}
+              onCreateCourse={() => {
                 setRoute({
                   name: 'courseEditor',
                   course: createCourseDraft('', 9, newId),
                   isNew: true,
-                })
-              }
-              onEditCourse={(course) =>
+                });
+                scrollToTop();
+              }}
+              onEditCourse={(course) => {
                 setRoute({
                   name: 'courseEditor',
                   course: cloneCourse(course),
                   isNew: false,
-                })
-              }
+                });
+                scrollToTop();
+              }}
               onRefreshSharedCourse={(courseId) => void handleRefreshFromHome(courseId)}
-              onCreateLayout={(course) =>
+              onCreateLayout={(course) => {
                 setRoute({
                   name: 'layoutEditor',
                   course,
                   layout: createLayoutFromCourse(course, '', 'first', newId),
                   isNew: true,
-                })
-              }
-              onEditLayout={(course, layout) =>
+                });
+                scrollToTop();
+              }}
+              onEditLayout={(course, layout) => {
                 setRoute({
                   name: 'layoutEditor',
                   course,
                   layout: cloneLayout(layout),
                   isNew: false,
-                })
-              }
-              onOpenCloud={() => setRoute({ name: 'cloud' })}
-              onOpenHistory={() => setRoute({ name: 'history' })}
+                });
+                scrollToTop();
+              }}
             />
           )}
 
@@ -377,15 +459,19 @@ export function ScorecardApp({
               locked={locked}
               onStartMode={(names, mode) => handleStartRound(route.course, names, mode)}
               onStartLayout={(names, layout) => handleStartLayoutRound(route.course, names, layout)}
-              onRepairLayout={(layout) =>
+              onRepairLayout={(layout) => {
                 setRoute({
                   name: 'layoutEditor',
                   course: route.course,
                   layout: cloneLayout(layout),
                   isNew: false,
-                })
-              }
-              onCancel={() => setRoute({ name: 'home' })}
+                });
+                scrollToTop();
+              }}
+              onCancel={() => {
+                setRoute({ name: 'home' });
+                scrollToTop();
+              }}
             />
           )}
 
@@ -398,8 +484,14 @@ export function ScorecardApp({
               saveProblem={saveProblem}
               rng={rng}
               onCommitRound={commitRound}
-              onFinishSuccess={() => setRoute({ name: 'history' })}
-              onBackHome={() => setRoute({ name: 'home' })}
+              onFinishSuccess={() => {
+                setRoute({ name: 'history' });
+                scrollToTop();
+              }}
+              onBackHome={() => {
+                setRoute({ name: 'home' });
+                scrollToTop();
+              }}
             />
           )}
 
@@ -419,7 +511,11 @@ export function ScorecardApp({
               }
               onPublishCourse={handlePublishCourse}
               onDeleteCourse={route.isNew ? undefined : handleDeleteCourse}
-              onBack={() => setRoute({ name: 'home' })}
+              onStepChange={scrollToTop}
+              onBack={() => {
+                setRoute({ name: 'home' });
+                scrollToTop();
+              }}
             />
           )}
 
@@ -434,7 +530,10 @@ export function ScorecardApp({
               locked={locked}
               onSaveLayout={handleSaveLayout}
               onDeleteLayout={route.isNew ? undefined : handleDeleteLayout}
-              onBack={() => setRoute({ name: 'home' })}
+              onBack={() => {
+                setRoute({ name: 'home' });
+                scrollToTop();
+              }}
             />
           )}
 
@@ -446,7 +545,6 @@ export function ScorecardApp({
               locked={locked}
               onSessionChange={handleSessionChange}
               onDownloadCourse={handleDownloadCourse}
-              onBack={() => setRoute({ name: 'home' })}
             />
           )}
 
@@ -455,16 +553,44 @@ export function ScorecardApp({
               rounds={finishedRounds}
               locked={locked}
               onDeleteRound={handleDeleteRound}
-              onBack={() => setRoute({ name: 'home' })}
             />
           )}
 
           {route.name !== 'round' && saveProblem}
-
-          <Text style={sharedStyles.footer}>YOUR ROUND. YOUR PACE.</Text>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {showBottomTabs && (
+        <BottomTabBar
+          activeTab={route.name as TabName}
+          hasActiveRound={activeRound !== null}
+          finishedCount={finishedRounds.length}
+          signedIn={session !== null}
+          disabled={locked}
+          onSelect={(tab) => {
+            setRoute(
+              tab === 'home'
+                ? { name: 'home' }
+                : tab === 'round'
+                  ? { name: 'round' }
+                  : tab === 'history'
+                    ? { name: 'history' }
+                    : { name: 'cloud' },
+            );
+            scrollToTop();
+          }}
+        />
+      )}
     </SafeAreaView>
+  );
+}
+
+export function ScorecardApp(props: Props) {
+  const [preference, setPreference] = useState<ThemePreference>('system');
+  return (
+    <ThemeProvider preference={preference} setPreference={setPreference}>
+      <ScorecardShell {...props} onLoadedTheme={setPreference} />
+    </ThemeProvider>
   );
 }
 
@@ -475,3 +601,13 @@ export default function App() {
     </SafeAreaProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  themeBtn: {
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  themeBtnText: { fontSize: 12, fontWeight: '700' },
+});

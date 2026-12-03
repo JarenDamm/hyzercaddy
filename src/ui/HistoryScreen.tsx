@@ -1,13 +1,12 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatRelativePar, isRoundComplete, totals, type Round } from '../round';
-import { Action, colors, sharedStyles } from './theme';
+import { Action, makeSharedStyles, relativeTone, useTheme } from './theme';
 
 type Props = {
   rounds: Round[];
   locked: boolean;
   onDeleteRound: (roundId: string) => void;
-  onBack: () => void;
 };
 
 function formatDate(iso: string | null): string {
@@ -17,7 +16,9 @@ function formatDate(iso: string | null): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) {
+export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
+  const { colors } = useTheme();
+  const shared = useMemo(() => makeSharedStyles(colors), [colors]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = rounds.find((r) => r.id === selectedId) ?? null;
 
@@ -25,8 +26,8 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
     const complete = isRoundComplete(selected);
     return (
       <>
-        <View style={sharedStyles.hero}>
-          <Text style={sharedStyles.heroTag}>
+        <View style={shared.hero}>
+          <Text style={shared.heroTag}>
             SAVED SCORECARD ·{' '}
             {selected.layout
               ? selected.layout.name.toUpperCase()
@@ -34,44 +35,52 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
                 ? 'RANDOMIZED'
                 : 'FIXED'}
           </Text>
-          <Text style={sharedStyles.heroTitle}>{selected.course.name}</Text>
-          <Text style={sharedStyles.heroBody}>
+          <Text style={shared.heroTitle}>{selected.course.name}</Text>
+          <Text style={shared.heroBody}>
             {formatDate(selected.finishedAt ?? selected.createdAt)} ·{' '}
             {complete ? 'Complete round' : 'Incomplete round'}
           </Text>
         </View>
 
-        <View style={sharedStyles.card}>
-          <Text style={sharedStyles.sectionTitle}>Final totals</Text>
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>Final totals</Text>
           {selected.players.map((player) => {
             const total = totals(selected, player.id);
+            const relColors = relativeTone(colors, total.relative);
             return (
-              <View key={player.id} style={styles.summaryRow}>
-                <View style={sharedStyles.flex}>
-                  <Text style={styles.playerName}>{player.name}</Text>
-                  <Text style={sharedStyles.caption}>
+              <View key={player.id} style={[styles.summaryRow, { borderBottomColor: colors.border }]}>
+                <View style={shared.flex}>
+                  <Text style={[styles.playerName, { color: colors.text }]}>{player.name}</Text>
+                  <Text style={shared.caption}>
                     {total.played} played{total.skipped ? ` · ${total.skipped} skipped` : ''}
                   </Text>
                 </View>
-                <Text style={styles.totalValue}>
-                  {total.played ? `${total.strokes} (${formatRelativePar(total.relative)})` : '—'}
-                </Text>
+                <View style={[styles.totalPill, { backgroundColor: total.played ? relColors.bg : colors.surfaceAlt }]}>
+                  <Text
+                    style={[
+                      styles.totalValue,
+                      { color: total.played ? relColors.text : colors.muted },
+                    ]}
+                  >
+                    {total.played ? `${total.strokes} (${formatRelativePar(total.relative)})` : '—'}
+                  </Text>
+                </View>
               </View>
             );
           })}
         </View>
 
-        <View style={sharedStyles.card}>
-          <Text style={sharedStyles.sectionTitle}>Hole-by-hole</Text>
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>Hole-by-hole</Text>
           {selected.holes.map((hole) => (
-            <View key={hole.id} style={styles.holeRow}>
-              <View style={sharedStyles.rowBetween}>
-                <Text style={styles.holeHeading}>
+            <View key={hole.id} style={[styles.holeRow, { borderBottomColor: colors.border }]}>
+              <View style={shared.rowBetween}>
+                <Text style={[styles.holeHeading, { color: colors.text }]}>
                   Hole {hole.number} · {hole.label}
                 </Text>
-                <Text style={sharedStyles.caption}>Par {hole.par}</Text>
+                <Text style={shared.caption}>Par {hole.par}</Text>
               </View>
-              <Text style={sharedStyles.caption}>
+              <Text style={shared.caption}>
                 {hole.groupSkipped
                   ? 'Skipped for group'
                   : hole.tee && hole.basket
@@ -82,15 +91,20 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
                       }`
                     : 'Not drawn'}
               </Text>
-              <View style={sharedStyles.wrapRow}>
+              <View style={shared.wrapRow}>
                 {selected.players.map((player) => {
                   const score = hole.scores[player.id];
                   const label =
                     typeof score === 'number' ? String(score) : score === 'skipped' ? 'Skip' : '—';
                   return (
-                    <Text key={player.id} style={styles.holeScorePill}>
-                      {player.name}: {label}
-                    </Text>
+                    <View
+                      key={player.id}
+                      style={[styles.holeScorePill, { backgroundColor: colors.surfaceAlt }]}
+                    >
+                      <Text style={[styles.holeScoreText, { color: colors.text }]}>
+                        {player.name}: {label}
+                      </Text>
+                    </View>
                   );
                 })}
               </View>
@@ -98,10 +112,11 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
           ))}
         </View>
 
-        <Action label="Back to history" variant="secondary" onPress={() => setSelectedId(null)} />
+        <Action label="Back to history" variant="secondary" compact onPress={() => setSelectedId(null)} />
         <Action
           label="Delete saved scorecard"
           variant="danger"
+          compact
           disabled={locked}
           onPress={() => {
             onDeleteRound(selected.id);
@@ -114,17 +129,13 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
 
   return (
     <>
-      <Text style={sharedStyles.eyebrow}>OFFLINE ARCHIVE</Text>
-      <Text style={sharedStyles.title}>Round history</Text>
-      <Text style={sharedStyles.body}>
-        Completed scorecards keep their exact course snapshot, tees, baskets, and pars.
-      </Text>
+      <Text style={shared.title}>Round history</Text>
 
       {rounds.length === 0 ? (
-        <View style={sharedStyles.card}>
-          <Text style={sharedStyles.sectionTitle}>No finished rounds yet</Text>
-          <Text style={sharedStyles.body}>
-            Finish an active round from its scorecard to archive it here.
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>No finished rounds yet</Text>
+          <Text style={shared.body}>
+            Finish an active round from its scorecard to archive it here offline.
           </Text>
         </View>
       ) : (
@@ -136,10 +147,10 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
               accessibilityRole="button"
               accessibilityLabel={`View saved scorecard for ${round.course.name}`}
               onPress={() => setSelectedId(round.id)}
-              style={({ pressed }) => [sharedStyles.card, pressed && sharedStyles.dim]}
+              style={({ pressed }) => [shared.card, pressed && shared.dim]}
             >
-              <View style={sharedStyles.rowBetween}>
-                <Text style={sharedStyles.eyebrow}>
+              <View style={shared.rowBetween}>
+                <Text style={shared.eyebrow}>
                   {round.layout
                     ? round.layout.name.toUpperCase()
                     : round.mode === 'random'
@@ -147,12 +158,24 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
                       : 'FIXED'}{' '}
                   · {formatDate(round.finishedAt ?? round.createdAt)}
                 </Text>
-                <Text style={complete ? styles.completeBadge : styles.incompleteBadge}>
-                  {complete ? 'COMPLETE' : 'INCOMPLETE'}
-                </Text>
+                <View
+                  style={[
+                    styles.badge,
+                    { backgroundColor: complete ? colors.birdieBg : colors.accentSoft },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.badgeText,
+                      { color: complete ? colors.birdieText : colors.accentSoftText },
+                    ]}
+                  >
+                    {complete ? 'COMPLETE' : 'INCOMPLETE'}
+                  </Text>
+                </View>
               </View>
-              <Text style={styles.courseName}>{round.course.name}</Text>
-              <Text style={sharedStyles.caption}>
+              <Text style={[styles.courseName, { color: colors.text }]}>{round.course.name}</Text>
+              <Text style={shared.caption}>
                 {round.players
                   .map((p) => {
                     const t = totals(round, p.id);
@@ -164,59 +187,26 @@ export function HistoryScreen({ rounds, locked, onDeleteRound, onBack }: Props) 
           );
         })
       )}
-
-      <Action label="Back to home" variant="secondary" onPress={onBack} />
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  courseName: { fontSize: 19, fontWeight: '700', color: colors.forest },
-  completeBadge: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.forest,
-    backgroundColor: colors.sage,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
-  incompleteBadge: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.amberInk,
-    backgroundColor: colors.amberSoft,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
+  courseName: { fontSize: 18, fontWeight: '800' },
+  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 },
+  badgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 6,
+    paddingVertical: 8,
     borderBottomWidth: 1,
-    borderBottomColor: colors.cream,
   },
-  playerName: { fontSize: 16, fontWeight: '700', color: colors.ink },
-  totalValue: { fontSize: 18, fontWeight: '800', color: colors.forest },
-  holeRow: {
-    gap: 4,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.cream,
-  },
-  holeHeading: { fontSize: 14, fontWeight: '700', color: colors.ink },
-  holeScorePill: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.forest,
-    backgroundColor: colors.cream,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
+  playerName: { fontSize: 15, fontWeight: '700' },
+  totalPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9 },
+  totalValue: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  holeRow: { gap: 4, paddingVertical: 10, borderBottomWidth: 1 },
+  holeHeading: { fontSize: 14, fontWeight: '700' },
+  holeScorePill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
+  holeScoreText: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });

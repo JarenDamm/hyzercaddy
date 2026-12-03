@@ -28,6 +28,7 @@ function memoryStore(initial?: {
   let courses: Course[] = initial?.courses ? [...initial.courses] : [];
   let layouts: PredefinedLayout[] = initial?.layouts ? [...initial.layouts] : [];
   let finished: Round[] = initial?.finished ? [...initial.finished] : [];
+  const prefs = new Map<string, string>();
 
   const store: AppStore & {
     getActive: () => Round | null;
@@ -65,6 +66,10 @@ function memoryStore(initial?: {
     }),
     deleteLayout: jest.fn(async (id: string) => {
       layouts = layouts.filter((l) => l.id !== id);
+    }),
+    getPreference: jest.fn(async (key: string) => prefs.get(key) ?? null),
+    setPreference: jest.fn(async (key: string, value: string) => {
+      prefs.set(key, value);
     }),
   };
 
@@ -111,19 +116,30 @@ test('two guests randomize a hole, use inline + modal scoring, validate input, a
   expect(screen.getByText(/4 strokes/)).toBeVisible();
 });
 
-test('create a local course, finish a round, and review it in Round History', async () => {
+test('create a local course via 3-step wizard, finish a round, and review it in Round History', async () => {
   const store = memoryStore();
   let id = 0;
   const openStore = async () => store;
 
   await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} rng={() => 0} />);
-  await fireEvent.press(await screen.findByLabelText('New course'));
+  await fireEvent.press(await screen.findByLabelText('+ New course'));
+
+  // Step 1: Course info & hole count (no hole editor clutter shown here).
+  expect(screen.queryByLabelText('Preset: Short/Long')).toBeNull();
   await fireEvent.changeText(await screen.findByLabelText('Course name'), 'Willow Creek');
   await fireEvent.changeText(screen.getByLabelText('Custom hole count'), '2');
   await fireEvent.press(screen.getByLabelText('Set count'));
-  await fireEvent.press(screen.getByLabelText('Preset: Short/Long'));
+  await fireEvent.press(screen.getByLabelText('Next: Configure holes'));
+
+  // Step 2: Focused per-hole configuration (no course name clutter shown here).
+  expect(screen.queryByLabelText('Course name')).toBeNull();
+  await fireEvent.press(await screen.findByLabelText('Preset: Short/Long'));
   await fireEvent.press(screen.getByLabelText('Next hole'));
-  await fireEvent.press(screen.getByLabelText('Copy Hole 1'));
+  await fireEvent.press(await screen.findByLabelText('Copy Hole 1'));
+  await fireEvent.press(screen.getByLabelText('Review & save'));
+
+  // Step 3: Review checklist & Save course.
+  expect(await screen.findByText('Hole checklist')).toBeVisible();
   await fireEvent.press(screen.getByLabelText('Save course'));
 
   // Newly created course appears on Home as ready and playable.
@@ -460,4 +476,19 @@ test('cloud OTP sign-in, shared course download/refresh flags broken layout, rep
   expect(savedSession).toBeNull();
   expect(store.getCourses()).toHaveLength(1);
   expect(store.getLayouts()).toHaveLength(1);
+});
+
+test('dark mode theme toggle persists preference across app restart', async () => {
+  const store = memoryStore();
+  const openStore = async () => store;
+
+  await render(<ScorecardApp openStore={openStore} />);
+  const toggle = await screen.findByLabelText('Switch theme, currently system');
+  await fireEvent.press(toggle);
+  expect(await screen.findByLabelText('Switch theme, currently dark')).toBeVisible();
+  expect(store.setPreference).toHaveBeenCalledWith('theme', 'dark');
+
+  await screen.unmount();
+  await render(<ScorecardApp openStore={openStore} />);
+  expect(await screen.findByLabelText('Switch theme, currently dark')).toBeVisible();
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { resolveCombinationPar, type Course } from '../course';
 import {
@@ -7,7 +7,7 @@ import {
   type LayoutHoleEntry,
   type PredefinedLayout,
 } from '../layout';
-import { Action, Chip, colors, sharedStyles } from './theme';
+import { Action, Chip, makeSharedStyles, useTheme } from './theme';
 
 type Props = {
   course: Course;
@@ -32,6 +32,9 @@ export function LayoutEditorScreen({
   onDeleteLayout,
   onBack,
 }: Props) {
+  const { colors } = useTheme();
+  const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+
   const [layout, setLayout] = useState<PredefinedLayout>(initialLayout);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -91,23 +94,23 @@ export function LayoutEditorScreen({
 
   return (
     <>
-      <View style={sharedStyles.hero}>
-        <Text style={sharedStyles.heroTag}>
+      <View style={shared.hero}>
+        <Text style={shared.heroTag}>
           {inspection.needsRepair
             ? 'REPAIR PERSONAL LAYOUT'
             : isNew
               ? 'NEW PERSONAL LAYOUT'
               : 'EDIT PERSONAL LAYOUT'}
         </Text>
-        <Text style={sharedStyles.heroTitle}>{layout.name.trim() || 'Untitled layout'}</Text>
-        <Text style={sharedStyles.heroBody}>
+        <Text style={shared.heroTitle}>{layout.name.trim() || 'Untitled layout'}</Text>
+        <Text style={shared.heroBody}>
           {course.name} · {layout.holes.length} {layout.holes.length === 1 ? 'hole' : 'holes'}
         </Text>
       </View>
 
       {inspection.needsRepair && (
-        <View style={sharedStyles.errorBox} accessibilityLiveRegion="polite">
-          <Text style={sharedStyles.error}>
+        <View style={shared.errorBox} accessibilityLiveRegion="polite">
+          <Text style={shared.error}>
             This layout references {inspection.brokenEntries.length} removed{' '}
             {inspection.brokenEntries.length === 1 ? 'item' : 'items'} from {course.name}. Select a
             replacement tee/basket or remove affected holes before starting a round.
@@ -115,18 +118,18 @@ export function LayoutEditorScreen({
         </View>
       )}
 
-      <View style={sharedStyles.card}>
-        <Text style={sharedStyles.sectionTitle}>Layout name</Text>
+      <View style={shared.card}>
+        <Text style={shared.sectionTitle}>Layout name</Text>
         <TextInput
           accessibilityLabel="Layout name"
           placeholder="e.g. Shorts to Shorts, Quick 9"
           placeholderTextColor={colors.muted}
           value={layout.name}
           editable={!locked}
-          style={sharedStyles.input}
+          style={shared.input}
           onChangeText={(name) => updateLayout((current) => ({ ...current, name }))}
         />
-        <View style={sharedStyles.wrapRow}>
+        <View style={shared.wrapRow}>
           <Chip
             label="All first tees & baskets"
             disabled={locked}
@@ -141,9 +144,9 @@ export function LayoutEditorScreen({
       </View>
 
       {layout.holes.length === 0 ? (
-        <View style={sharedStyles.card}>
-          <Text style={sharedStyles.sectionTitle}>No holes in this layout</Text>
-          <Text style={sharedStyles.body}>
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>No holes in this layout</Text>
+          <Text style={shared.body}>
             An empty layout cannot start a round. Add holes below or choose a quick preset above.
           </Text>
         </View>
@@ -154,13 +157,14 @@ export function LayoutEditorScreen({
 
           if (!hole) {
             return (
-              <View key={entry.id} style={[sharedStyles.card, styles.brokenCard]}>
-                <Text style={sharedStyles.error}>
+              <View key={entry.id} style={[shared.card, { borderColor: colors.danger }]}>
+                <Text style={shared.error}>
                   Entry {idx + 1}: This hole was removed from {course.name}.
                 </Text>
                 <Action
                   label={`Remove missing hole ${idx + 1}`}
                   variant="danger"
+                  compact
                   disabled={locked}
                   onPress={() => removeEntry(entry.id)}
                 />
@@ -174,25 +178,32 @@ export function LayoutEditorScreen({
               : hole.defaultPar;
 
           return (
-            <View key={entry.id} style={[sharedStyles.card, broken && styles.brokenCard]}>
-              <View style={sharedStyles.rowBetween}>
-                <View style={sharedStyles.flex}>
-                  <Text style={sharedStyles.eyebrow}>
+            <View
+              key={entry.id}
+              style={[shared.card, broken && { borderColor: colors.danger }]}
+            >
+              <View style={shared.rowBetween}>
+                <View style={shared.flex}>
+                  <Text style={shared.eyebrow}>
                     HOLE {hole.number}
                     {broken ? ' · NEEDS REPAIR' : ''}
                   </Text>
-                  <Text style={styles.holeTitle}>{hole.label.trim() || `Hole ${hole.number}`}</Text>
+                  <Text style={[styles.holeTitle, { color: colors.text }]}>
+                    {hole.label.trim() || `Hole ${hole.number}`}
+                  </Text>
                 </View>
-                <Text style={styles.parChip}>Par {resolvedPar}</Text>
+                <View style={[styles.parChip, { backgroundColor: colors.accent }]}>
+                  <Text style={[styles.parChipText, { color: colors.accentText }]}>
+                    Par {resolvedPar}
+                  </Text>
+                </View>
               </View>
 
               {broken?.missingTee && (
-                <Text style={sharedStyles.error}>
-                  Previous tee was removed. Pick a replacement tee below.
-                </Text>
+                <Text style={shared.error}>Previous tee was removed. Pick a replacement below.</Text>
               )}
-              <Text style={styles.subLabel}>Tee</Text>
-              <View style={sharedStyles.wrapRow}>
+              <Text style={[styles.subLabel, { color: colors.muted }]}>Tee</Text>
+              <View style={shared.wrapRow}>
                 {hole.tees.map((tee) => (
                   <Chip
                     key={tee.id}
@@ -205,12 +216,12 @@ export function LayoutEditorScreen({
               </View>
 
               {broken?.missingBasket && (
-                <Text style={sharedStyles.error}>
-                  Previous basket position was removed. Pick a replacement basket below.
+                <Text style={shared.error}>
+                  Previous basket position was removed. Pick a replacement below.
                 </Text>
               )}
-              <Text style={styles.subLabel}>Basket position</Text>
-              <View style={sharedStyles.wrapRow}>
+              <Text style={[styles.subLabel, { color: colors.muted }]}>Basket position</Text>
+              <View style={shared.wrapRow}>
                 {hole.baskets.map((basket) => (
                   <Chip
                     key={basket.id}
@@ -224,7 +235,8 @@ export function LayoutEditorScreen({
 
               <Action
                 label={`Remove Hole ${hole.number} from layout`}
-                variant="secondary"
+                variant="ghost"
+                compact
                 disabled={locked}
                 onPress={() => removeEntry(entry.id)}
               />
@@ -234,9 +246,9 @@ export function LayoutEditorScreen({
       )}
 
       {excludedHoles.length > 0 && (
-        <View style={sharedStyles.card}>
-          <Text style={sharedStyles.sectionTitle}>Add holes back</Text>
-          <View style={sharedStyles.wrapRow}>
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>Add holes back</Text>
+          <View style={shared.wrapRow}>
             {excludedHoles.map((hole) => (
               <Chip
                 key={hole.id}
@@ -249,9 +261,9 @@ export function LayoutEditorScreen({
         </View>
       )}
 
-      <View style={sharedStyles.card}>
+      <View style={shared.card}>
         {!inspection.canStart && (
-          <Text style={sharedStyles.caption}>
+          <Text style={shared.caption}>
             {inspection.missingName ? 'Enter a layout name. ' : ''}
             {inspection.isEmpty ? 'Add at least one hole. ' : ''}
             {inspection.needsRepair ? 'Repair all highlighted holes before starting a round.' : ''}
@@ -262,33 +274,36 @@ export function LayoutEditorScreen({
           disabled={locked || inspection.missingName}
           onPress={() => onSaveLayout(layout)}
         />
-        <Action label="Back to home" variant="secondary" disabled={locked} onPress={onBack} />
+        <Action label="Back to home" variant="ghost" compact disabled={locked} onPress={onBack} />
         {!isNew && onDeleteLayout && !confirmDelete && (
           <Action
             label="Delete layout"
             variant="danger"
+            compact
             disabled={locked}
             onPress={() => setConfirmDelete(true)}
           />
         )}
         {confirmDelete && onDeleteLayout && (
-          <View style={sharedStyles.errorBox}>
-            <Text style={sharedStyles.error}>
-              Delete “{layout.name || 'Untitled layout'}”? Existing saved rounds keep their own snapshots.
+          <View style={shared.errorBox}>
+            <Text style={shared.error}>
+              Delete “{layout.name || 'Untitled layout'}”? Existing saved rounds keep their snapshots.
             </Text>
-            <View style={sharedStyles.row}>
-              <View style={sharedStyles.flex}>
+            <View style={shared.row}>
+              <View style={shared.flex}>
                 <Action
                   label="Confirm delete layout"
                   variant="danger"
+                  compact
                   disabled={locked}
                   onPress={() => onDeleteLayout(layout.id)}
                 />
               </View>
-              <View style={sharedStyles.flex}>
+              <View style={shared.flex}>
                 <Action
                   label="Cancel"
                   variant="secondary"
+                  compact
                   disabled={locked}
                   onPress={() => setConfirmDelete(false)}
                 />
@@ -302,17 +317,8 @@ export function LayoutEditorScreen({
 }
 
 const styles = StyleSheet.create({
-  brokenCard: { borderWidth: 1.5, borderColor: colors.danger },
-  holeTitle: { fontSize: 18, fontWeight: '700', color: colors.forest },
-  parChip: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: colors.forest,
-    backgroundColor: colors.amber,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-    overflow: 'hidden',
-  },
-  subLabel: { fontSize: 13, fontWeight: '700', color: colors.muted },
+  holeTitle: { fontSize: 17, fontWeight: '700' },
+  parChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 9 },
+  parChipText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  subLabel: { fontSize: 12, fontWeight: '700' },
 });
