@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 export type AuthSession = {
@@ -120,4 +121,18 @@ export function createSecureSessionStorage(
   };
 }
 
-export const deviceSessionStorage = createSecureSessionStorage();
+const webStorageBackend: KeyValueSecureBackend = {
+  async getItemAsync(key: string) {
+    return typeof localStorage === 'undefined' ? null : localStorage.getItem(key);
+  },
+  async setItemAsync(key: string, value: string) {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, value);
+  },
+  async deleteItemAsync(key: string) {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+  },
+};
+
+export const deviceSessionStorage = createSecureSessionStorage(
+  Platform.OS === 'web' ? webStorageBackend : SecureStore,
+);
