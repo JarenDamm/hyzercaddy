@@ -2,7 +2,9 @@ import {
   createRound,
   createRoundFromCourse,
   decodeRound,
+  drawDoublesTeams,
   drawHoleSelection,
+  extractRosterNames,
   finishRound,
   formatRoundSummary,
   isRoundComplete,
@@ -220,4 +222,33 @@ test('manual tee/basket override updates par, locks after scoring, and clears fl
   // Rerolling before scores clears manualOverride.
   const rerolled = drawHoleSelection(overridden, 0, () => 0);
   expect(rerolled.holes[0]!.manualOverride).toBe(false);
+});
+
+test('draws doubles teams randomly with random solo on odd rosters and formats doubles rounds', () => {
+  expect(() => drawDoublesTeams(['Alex'])).toThrow(/at least 2/i);
+
+  const evenTeams = drawDoublesTeams(['Alex', 'Taylor', 'Sam', 'Jordan'], () => 0);
+  expect(evenTeams).toHaveLength(2);
+  expect(evenTeams.flatMap((t) => t.members).sort()).toEqual(['Alex', 'Jordan', 'Sam', 'Taylor']);
+
+  const oddTeams = drawDoublesTeams(['Alex', 'Taylor', 'Sam'], () => 0.99);
+  expect(oddTeams).toHaveLength(2);
+  expect(oddTeams[0]!.members).toHaveLength(2);
+  expect(oddTeams[1]!.members).toHaveLength(1);
+  expect(oddTeams[1]!.soloRule).toBe('mulligan');
+
+  const round = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Alex', 'Taylor', 'Sam'],
+    mode: 'fixed',
+    format: 'doubles',
+    teams: [oddTeams[0]!, { ...oddTeams[1]!, soloRule: 'two-throws' }],
+    newId: () => String(++id),
+  });
+  expect(round.format).toBe('doubles');
+  expect(round.players).toHaveLength(2);
+  expect(extractRosterNames(round).sort()).toEqual(['Alex', 'Sam', 'Taylor']);
+  expect(decodeRound(JSON.stringify(round))).toEqual(round);
+  expect(formatRoundSummary(round)).toContain('Doubles · Fixed');
+  expect(formatRoundSummary(round)).toContain('2 throws / lie');
 });

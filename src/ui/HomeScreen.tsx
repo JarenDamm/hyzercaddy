@@ -49,7 +49,7 @@ export function HomeScreen({
         <View style={shared.hero}>
           <View style={shared.rowBetween}>
             <Text style={shared.heroTag}>
-              ACTIVE ·{' '}
+              ACTIVE · {activeRound.format === 'doubles' ? 'DOUBLES · ' : ''}
               {activeRound.layout
                 ? activeRound.layout.name.toUpperCase()
                 : activeRound.mode === 'random'

@@ -24,6 +24,7 @@ import {
 import {
   createRoundFromCourse,
   createRoundFromLayout,
+  extractRosterNames,
   mergeRecentPlayers,
   parseRecentPlayers,
   type Round,
@@ -41,7 +42,7 @@ import { CourseEditorScreen } from './src/ui/CourseEditorScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
 import { HomeScreen } from './src/ui/HomeScreen';
 import { LayoutEditorScreen } from './src/ui/LayoutEditorScreen';
-import { RoundSetupScreen } from './src/ui/RoundSetupScreen';
+import { RoundSetupScreen, type StartRoundPayload } from './src/ui/RoundSetupScreen';
 import { ScorecardScreen } from './src/ui/ScorecardScreen';
 import {
   Action,
@@ -209,19 +210,37 @@ function ScorecardShell({
     }
   }
 
-  function handleStartRound(course: Course, names: string[], mode: RoundMode) {
-    const nextRound = createRoundFromCourse({ course, names, mode, newId });
+  function handleStartRound(course: Course, payload: StartRoundPayload, mode: RoundMode) {
+    const nextRound = createRoundFromCourse({
+      course,
+      names: payload.names,
+      format: payload.format,
+      teams: payload.teams,
+      mode,
+      newId,
+    });
     commitRound(nextRound, () => {
-      rememberPlayers(names);
+      rememberPlayers(extractRosterNames(nextRound));
       setRoute({ name: 'round' });
       scrollToTop();
     });
   }
 
-  function handleStartLayoutRound(course: Course, names: string[], layout: PredefinedLayout) {
-    const nextRound = createRoundFromLayout({ course, layout, names, newId });
+  function handleStartLayoutRound(
+    course: Course,
+    payload: StartRoundPayload,
+    layout: PredefinedLayout,
+  ) {
+    const nextRound = createRoundFromLayout({
+      course,
+      layout,
+      names: payload.names,
+      format: payload.format,
+      teams: payload.teams,
+      newId,
+    });
     commitRound(nextRound, () => {
-      rememberPlayers(names);
+      rememberPlayers(extractRosterNames(nextRound));
       setRoute({ name: 'round' });
       scrollToTop();
     });
@@ -493,8 +512,9 @@ function ScorecardShell({
               hasActiveRound={activeRound !== null}
               busy={busy}
               locked={locked}
-              onStartMode={(names, mode) => handleStartRound(route.course, names, mode)}
-              onStartLayout={(names, layout) => handleStartLayoutRound(route.course, names, layout)}
+              rng={rng}
+              onStartMode={(payload, mode) => handleStartRound(route.course, payload, mode)}
+              onStartLayout={(payload, layout) => handleStartLayoutRound(route.course, payload, layout)}
               onRepairLayout={(layout) => {
                 setRoute({
                   name: 'layoutEditor',

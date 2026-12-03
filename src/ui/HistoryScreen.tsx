@@ -28,7 +28,7 @@ export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
       <>
         <View style={shared.hero}>
           <Text style={shared.heroTag}>
-            SAVED SCORECARD ·{' '}
+            SAVED SCORECARD · {selected.format === 'doubles' ? 'DOUBLES · ' : ''}
             {selected.layout
               ? selected.layout.name.toUpperCase()
               : selected.mode === 'random'
@@ -157,6 +157,7 @@ export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
             >
               <View style={shared.rowBetween}>
                 <Text style={shared.eyebrow}>
+                  {round.format === 'doubles' ? 'DOUBLES · ' : ''}
                   {round.layout
                     ? round.layout.name.toUpperCase()
                     : round.mode === 'random'
