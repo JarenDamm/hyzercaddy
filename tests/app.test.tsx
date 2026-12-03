@@ -525,3 +525,30 @@ test('full scorecard grid jumps directly to any hole, shares summary, and rememb
 
   shareSpy.mockRestore();
 });
+
+test('group can manually override the randomizer tee and basket before scoring', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0} />);
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.changeText(await screen.findByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Start randomized round'));
+
+  // Randomize Hole 1 -> draws Short -> Short (Par 3).
+  await fireEvent.press(await screen.findByLabelText('Randomize hole'));
+  expect(await screen.findByText('PAR 3')).toBeVisible();
+
+  // Group decides to play Long tee to Long basket instead.
+  await fireEvent.press(screen.getByLabelText('Pick manually'));
+  await fireEvent.press(await screen.findByLabelText('Manual tee Long'));
+  await fireEvent.press(screen.getByLabelText('Manual basket Long'));
+  await fireEvent.press(screen.getByLabelText('Apply manual selection'));
+
+  expect(await screen.findByText(/MANUAL SELECTION/i)).toBeVisible();
+  expect(screen.getByText('PAR 4')).toBeVisible();
+
+  // Scoring locks manual override until cleared.
+  await fireEvent.press(screen.getByLabelText('Quick par for Alex, currently unplayed'));
+  expect(screen.queryByLabelText('Pick manually')).toBeNull();
+});

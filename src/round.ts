@@ -30,6 +30,7 @@ export type RoundHole = {
   basket: Position | null;
   plannedBasket: Position | null;
   substituted: boolean;
+  manualOverride: boolean;
   par: number;
   parAdjusted: boolean;
   groupSkipped: boolean;
@@ -107,6 +108,7 @@ export function createRoundFromCourse({
       basket: fixedBasket,
       plannedBasket: fixedBasket ? { ...fixedBasket } : null,
       substituted: false,
+      manualOverride: false,
       par: initialPar,
       parAdjusted: false,
       groupSkipped: false,
@@ -183,6 +185,7 @@ export function createRoundFromLayout({
       basket: { ...selectedBasket },
       plannedBasket: { ...selectedBasket },
       substituted: false,
+      manualOverride: false,
       par: initialPar,
       parAdjusted: false,
       groupSkipped: false,
@@ -308,6 +311,7 @@ export function drawHoleSelection(
             ...item,
             tee: { ...choice.tee },
             basket: { ...choice.basket },
+            manualOverride: false,
             par: resolvedPar,
             parAdjusted: false,
             groupSkipped: false,
@@ -333,6 +337,7 @@ export function skipHoleForGroup(round: Round, holeIndex: number): Round {
             ...item,
             tee: null,
             basket: null,
+            manualOverride: false,
             groupSkipped: true,
             scores: Object.fromEntries(round.players.map((p) => [p.id, 'skipped' as Score])),
           }
@@ -353,6 +358,59 @@ export function unskipHoleForGroup(round: Round, holeIndex: number): Round {
             ...item,
             groupSkipped: false,
             scores: Object.fromEntries(round.players.map((p) => [p.id, null as Score])),
+          }
+        : item,
+    ),
+  };
+}
+
+export function setHoleManualSelection(
+  round: Round,
+  holeIndex: number,
+  teeId: string,
+  basketId: string,
+  adjustedPar?: number,
+): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (round.status !== 'active') throw new Error('Finished rounds cannot be modified.');
+  if (hasRecordedScores(hole)) {
+    throw new Error('Clear recorded scores on this hole before changing the tee or basket.');
+  }
+  const tee = hole.tees.find((t) => t.id === teeId);
+  const basket = hole.baskets.find((b) => b.id === basketId);
+  if (!tee || !basket) {
+    throw new Error('The selected tee or basket is not part of this hole.');
+  }
+  if (
+    adjustedPar !== undefined &&
+    (!Number.isSafeInteger(adjustedPar) || adjustedPar < 1 || adjustedPar > 20)
+  ) {
+    throw new Error('Par must be a positive whole number.');
+  }
+
+  const comboPar = resolveCombinationPar(hole, tee.id, basket.id);
+  const nextPar = adjustedPar ?? comboPar;
+  const nextAvailable = hole.availableBasketIds.includes(basket.id)
+    ? hole.availableBasketIds
+    : [...hole.availableBasketIds, basket.id];
+
+  return {
+    ...round,
+    holes: round.holes.map((item, idx) =>
+      idx === holeIndex
+        ? {
+            ...item,
+            tee: { ...tee },
+            basket: { ...basket },
+            availableBasketIds: nextAvailable,
+            manualOverride: true,
+            par: nextPar,
+            parAdjusted: nextPar !== comboPar,
+            groupSkipped: false,
+            scores: item.groupSkipped
+              ? Object.fromEntries(round.players.map((p) => [p.id, null as Score]))
+              : item.scores,
           }
         : item,
     ),
@@ -649,6 +707,7 @@ function decodeV1Round(round: Record<string, unknown>): Round {
       basket: { ...basket },
       plannedBasket: { ...basket },
       substituted: false,
+      manualOverride: false,
       par: hole.par as number,
       parAdjusted: false,
       groupSkipped: false,
@@ -742,6 +801,7 @@ export function decodeRound(json: string): Round {
       (hole.basket !== null && !isNamed(hole.basket, 'label')) ||
       (hole.plannedBasket !== undefined && hole.plannedBasket !== null && !isNamed(hole.plannedBasket, 'label')) ||
       (hole.substituted !== undefined && typeof hole.substituted !== 'boolean') ||
+      (hole.manualOverride !== undefined && typeof hole.manualOverride !== 'boolean') ||
       !Number.isSafeInteger(hole.par) ||
       (hole.par as number) < 1 ||
       typeof hole.parAdjusted !== 'boolean' ||
@@ -762,6 +822,7 @@ export function decodeRound(json: string): Round {
       ...hole,
       plannedBasket: hole.plannedBasket ?? null,
       substituted: hole.substituted ?? false,
+      manualOverride: hole.manualOverride ?? false,
     })),
   };
 }
