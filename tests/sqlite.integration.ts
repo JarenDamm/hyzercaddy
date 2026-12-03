@@ -250,6 +250,11 @@ test('migrates a schema v2 database to v3 preserving existing courses and rounds
     const layout = createLayoutFromCourse(sampleCourse, 'Shorts', 'first', nextId);
     await store.saveLayout(layout);
     assert.deepEqual(await store.listLayouts(), [layout]);
+
+    // Verify v4 app_prefs persists theme choice too.
+    assert.equal(await store.getPreference('theme'), null);
+    await store.setPreference('theme', 'dark');
+    assert.equal(await store.getPreference('theme'), 'dark');
   } finally {
     db.close();
   }

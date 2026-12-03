@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -30,7 +30,14 @@ import {
   type Round,
   type Score,
 } from '../round';
-import { Action, Chip, colors, sharedStyles } from './theme';
+import {
+  Action,
+  Chip,
+  makeSharedStyles,
+  relativeTone,
+  scoreTone,
+  useTheme,
+} from './theme';
 
 type Editor = { playerId: string; holeIndex: number; text: string; error?: string };
 
@@ -55,8 +62,10 @@ export function ScorecardScreen({
   rng = Math.random,
   onCommitRound,
   onFinishSuccess,
-  onBackHome,
 }: Props) {
+  const { colors } = useTheme();
+  const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+
   const [editor, setEditor] = useState<Editor | null>(null);
   const [showParEditor, setShowParEditor] = useState(false);
   const [showAvailability, setShowAvailability] = useState(false);
@@ -70,7 +79,8 @@ export function ScorecardScreen({
   const scored = hasRecordedScores(hole);
   const hasSelection = hole.tee !== null && hole.basket !== null;
   const canRandomize = round.mode === 'random' && !scored;
-  const canSubstitute = round.mode === 'fixed' && !scored && hole.baskets.length > 1 && !hole.groupSkipped;
+  const canSubstitute =
+    round.mode === 'fixed' && !scored && hole.baskets.length > 1 && !hole.groupSkipped;
   const availableCount = hole.availableBasketIds.length;
   const editedPlayer = round.players.find((player) => player.id === editor?.playerId);
   const availabilityVisible =
@@ -126,9 +136,10 @@ export function ScorecardScreen({
 
   return (
     <>
+      {/* Sleek Hole Header */}
       <View style={styles.roundHeader}>
-        <View style={sharedStyles.flex}>
-          <Text style={sharedStyles.eyebrow}>
+        <View style={shared.flex}>
+          <Text style={shared.eyebrow}>
             {round.layout
               ? round.layout.name.toUpperCase()
               : round.mode === 'random'
@@ -136,9 +147,9 @@ export function ScorecardScreen({
                 : 'FIXED'}{' '}
             · {round.course.name.toUpperCase()}
           </Text>
-          <Text style={sharedStyles.title}>
+          <Text style={[shared.title, styles.tabular]}>
             Hole {round.currentHole + 1}
-            <Text style={styles.of}> / {round.holes.length}</Text>
+            <Text style={[styles.of, { color: colors.muted }]}> / {round.holes.length}</Text>
           </Text>
         </View>
         <Pressable
@@ -146,121 +157,132 @@ export function ScorecardScreen({
           accessibilityLabel={`Adjust par, currently par ${hole.par}`}
           disabled={locked}
           onPress={() => setShowParEditor((v) => !v)}
-          style={({ pressed }) => [styles.parBadge, (locked || pressed) && sharedStyles.dim]}
+          style={({ pressed }) => [
+            styles.parBadge,
+            { backgroundColor: colors.accent },
+            (locked || pressed) && shared.dim,
+          ]}
         >
-          <Text style={styles.parText}>PAR {hole.par}</Text>
-          <Text style={styles.parHint}>{hole.parAdjusted ? 'Adjusted' : 'Tap to edit'}</Text>
+          <Text style={[styles.parText, styles.tabular, { color: colors.accentText }]}>
+            PAR {hole.par}
+          </Text>
+          <Text style={[styles.parHint, { color: colors.accentText }]}>
+            {hole.parAdjusted ? 'Edited' : 'Adjust'}
+          </Text>
         </Pressable>
       </View>
 
       {showParEditor && (
-        <View style={sharedStyles.card}>
-          <View style={sharedStyles.rowBetween}>
-            <View style={sharedStyles.flex}>
-              <Text style={sharedStyles.sectionTitle}>Round par for Hole {hole.number}</Text>
-              <Text style={sharedStyles.caption}>Changes this round only, not course defaults.</Text>
+        <View style={shared.card}>
+          <View style={shared.rowBetween}>
+            <View style={shared.flex}>
+              <Text style={shared.sectionTitle}>Round par · Hole {hole.number}</Text>
+              <Text style={shared.caption}>Applies to this round only.</Text>
             </View>
-            <View style={sharedStyles.row}>
+            <View style={shared.row}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Decrease hole par"
                 disabled={locked || hole.par <= 1}
                 onPress={() => safeUpdate(() => setHolePar(round, round.currentHole, Math.max(1, hole.par - 1)))}
-                style={[styles.stepBtn, (locked || hole.par <= 1) && sharedStyles.dim]}
+                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }, (locked || hole.par <= 1) && shared.dim]}
               >
-                <Text style={styles.stepText}>−</Text>
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>−</Text>
               </Pressable>
-              <Text style={styles.parEditValue}>{hole.par}</Text>
+              <Text style={[styles.parEditValue, styles.tabular, { color: colors.text }]}>{hole.par}</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Increase hole par"
                 disabled={locked || hole.par >= 20}
                 onPress={() => safeUpdate(() => setHolePar(round, round.currentHole, Math.min(20, hole.par + 1)))}
-                style={[styles.stepBtn, (locked || hole.par >= 20) && sharedStyles.dim]}
+                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }, (locked || hole.par >= 20) && shared.dim]}
               >
-                <Text style={styles.stepText}>+</Text>
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>+</Text>
               </Pressable>
             </View>
           </View>
         </View>
       )}
 
-      <View style={sharedStyles.hero}>
-        <Text style={sharedStyles.heroTitle}>{hole.label}</Text>
+      {/* Target Card */}
+      <View style={shared.hero}>
+        <Text style={shared.heroTitle}>{hole.label}</Text>
 
         {hole.groupSkipped ? (
           <>
-            <Text style={sharedStyles.heroTag}>HOLE SKIPPED FOR GROUP</Text>
-            <Text style={sharedStyles.heroBody}>
-              Excluded from strokes and par totals for everyone.
-            </Text>
+            <Text style={shared.heroTag}>HOLE SKIPPED FOR GROUP</Text>
+            <Text style={shared.heroBody}>Excluded from strokes and par totals for everyone.</Text>
             <Action
               label="Undo group skip"
               variant="amber"
+              compact
               disabled={locked}
               onPress={() => safeUpdate(() => unskipHoleForGroup(round, round.currentHole))}
             />
           </>
         ) : hasSelection ? (
           <>
-            <View style={styles.selectionRow}>
-              <View style={sharedStyles.flex}>
-                <Text style={sharedStyles.heroTag}>TEE</Text>
-                <Text style={styles.selection}>{hole.tee!.label}</Text>
+            <View style={[styles.targetPanel, { borderColor: colors.heroBorder }]}>
+              <View style={shared.flex}>
+                <Text style={shared.heroTag}>TEE</Text>
+                <Text style={[styles.selection, { color: colors.heroText }]}>{hole.tee!.label}</Text>
               </View>
-              <Text style={styles.arrow}>→</Text>
-              <View style={sharedStyles.flex}>
-                <Text style={sharedStyles.heroTag}>BASKET</Text>
-                <Text style={styles.selection}>{hole.basket!.label}</Text>
+              <View style={[styles.targetDivider, { backgroundColor: colors.heroBorder }]} />
+              <View style={shared.flex}>
+                <Text style={shared.heroTag}>BASKET</Text>
+                <Text style={[styles.selection, { color: colors.heroText }]}>{hole.basket!.label}</Text>
               </View>
             </View>
-            <Text style={sharedStyles.heroBody}>Same selection for everyone.</Text>
+
             {hole.substituted && hole.plannedBasket && (
-              <Text style={sharedStyles.heroTag}>
+              <Text style={shared.heroTag}>
                 SUBSTITUTED FOR EMPTY {hole.plannedBasket.label.toUpperCase()} · SAVED LAYOUT UNCHANGED
               </Text>
             )}
+
             {round.mode === 'random' && (
-              <View style={styles.heroActions}>
-                {canRandomize ? (
-                  <Action
-                    label="Reroll hole"
-                    variant="amber"
-                    disabled={locked || availableCount === 0}
-                    onPress={() => safeUpdate(() => drawHoleSelection(round, round.currentHole, rng))}
-                  />
-                ) : (
-                  <Text style={sharedStyles.heroBody}>
-                    Selection locked while scores are recorded. Clear scores to reroll.
-                  </Text>
-                )}
-              </View>
-            )}
-            {canSubstitute && (
-              <View style={styles.heroActions}>
+              canRandomize ? (
                 <Action
-                  label={subState ? 'Close substitution' : hole.substituted ? 'Change substituted basket' : 'Basket empty? Substitute'}
+                  label="Reroll hole"
                   variant="amber"
-                  disabled={locked}
-                  onPress={() => {
-                    if (subState) {
-                      setSubState(null);
-                    } else {
-                      const alternate =
-                        hole.baskets.find((b) => b.id !== hole.basket?.id) ?? hole.baskets[0]!;
-                      setSubState({ basketId: alternate.id, par: hole.par });
-                    }
-                  }}
+                  compact
+                  disabled={locked || availableCount === 0}
+                  onPress={() => safeUpdate(() => drawHoleSelection(round, round.currentHole, rng))}
                 />
-              </View>
+              ) : (
+                <Text style={shared.heroBody}>Clear recorded scores to reroll this hole.</Text>
+              )
+            )}
+
+            {canSubstitute && (
+              <Action
+                label={
+                  subState
+                    ? 'Close substitution'
+                    : hole.substituted
+                      ? 'Change substituted basket'
+                      : 'Basket empty? Substitute'
+                }
+                variant="amber"
+                compact
+                disabled={locked}
+                onPress={() => {
+                  if (subState) {
+                    setSubState(null);
+                  } else {
+                    const alternate =
+                      hole.baskets.find((b) => b.id !== hole.basket?.id) ?? hole.baskets[0]!;
+                    setSubState({ basketId: alternate.id, par: hole.par });
+                  }
+                }}
+              />
             )}
           </>
         ) : (
           <>
-            <Text style={sharedStyles.heroTag}>READY TO DRAW</Text>
-            <Text style={sharedStyles.heroBody}>
+            <Text style={shared.heroBody}>
               {availableCount > 0
-                ? `${hole.tees.length} ${hole.tees.length === 1 ? 'tee' : 'tees'} × ${availableCount} available ${availableCount === 1 ? 'basket' : 'baskets'} (${hole.tees.length * availableCount} equal-odds combinations).`
+                ? `${hole.tees.length} ${hole.tees.length === 1 ? 'tee' : 'tees'} × ${availableCount} available ${availableCount === 1 ? 'basket' : 'baskets'} · Equal odds`
                 : 'No baskets are marked installed on this hole.'}
             </Text>
             {availableCount > 0 ? (
@@ -283,19 +305,19 @@ export function ScorecardScreen({
       </View>
 
       {!!hole.notes.trim() && (
-        <View style={sharedStyles.noteBox}>
-          <Text style={sharedStyles.noteTitle}>HOLE NOTES</Text>
-          <Text style={sharedStyles.noteText}>{hole.notes}</Text>
+        <View style={shared.noteBox}>
+          <Text style={shared.noteTitle}>HOLE NOTES</Text>
+          <Text style={shared.noteText}>{hole.notes}</Text>
         </View>
       )}
 
       {subState && canSubstitute && hole.tee && (
-        <View style={sharedStyles.card}>
-          <Text style={sharedStyles.sectionTitle}>Substitute occupied basket</Text>
-          <Text style={sharedStyles.caption}>
-            Records the actual basket played for this round without changing your saved layout.
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>Substitute occupied basket</Text>
+          <Text style={shared.caption}>
+            Applies to this round only; your saved layout stays unchanged.
           </Text>
-          <View style={sharedStyles.wrapRow}>
+          <View style={shared.wrapRow}>
             {hole.baskets.map((basket) => (
               <Chip
                 key={basket.id}
@@ -306,37 +328,35 @@ export function ScorecardScreen({
               />
             ))}
           </View>
-          <View style={sharedStyles.rowBetween}>
-            <View style={sharedStyles.flex}>
-              <Text style={styles.availTitle}>Optional par adjustment</Text>
-              <Text style={sharedStyles.caption}>
-                Keeps current Par {hole.par} unless adjusted (combo default: Par{' '}
+          <View style={shared.rowBetween}>
+            <View style={shared.flex}>
+              <Text style={[styles.availTitle, { color: colors.text }]}>Optional par</Text>
+              <Text style={shared.caption}>
+                Keeps Par {hole.par} unless adjusted (combo default: Par{' '}
                 {resolveCombinationPar(hole, hole.tee.id, subState.basketId)}).
               </Text>
             </View>
-            <View style={sharedStyles.row}>
+            <View style={shared.row}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Decrease substitution par"
                 disabled={locked || subState.par <= 1}
-                onPress={() =>
-                  setSubState((c) => c && { ...c, par: Math.max(1, c.par - 1) })
-                }
-                style={styles.stepBtn}
+                onPress={() => setSubState((c) => c && { ...c, par: Math.max(1, c.par - 1) })}
+                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }]}
               >
-                <Text style={styles.stepText}>−</Text>
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>−</Text>
               </Pressable>
-              <Text style={styles.parEditValue}>{subState.par}</Text>
+              <Text style={[styles.parEditValue, styles.tabular, { color: colors.text }]}>
+                {subState.par}
+              </Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Increase substitution par"
                 disabled={locked || subState.par >= 20}
-                onPress={() =>
-                  setSubState((c) => c && { ...c, par: Math.min(20, c.par + 1) })
-                }
-                style={styles.stepBtn}
+                onPress={() => setSubState((c) => c && { ...c, par: Math.min(20, c.par + 1) })}
+                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }]}
               >
-                <Text style={styles.stepText}>+</Text>
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>+</Text>
               </Pressable>
             </View>
           </View>
@@ -352,7 +372,8 @@ export function ScorecardScreen({
           />
           <Action
             label="Skip hole for group"
-            variant="secondary"
+            variant="ghost"
+            compact
             disabled={locked}
             onPress={() =>
               safeUpdate(
@@ -365,15 +386,13 @@ export function ScorecardScreen({
       )}
 
       {round.mode === 'random' && !scored && hole.baskets.length > 0 && (
-        <View style={sharedStyles.card}>
-          <View style={sharedStyles.rowBetween}>
-            <View style={sharedStyles.flex}>
-              <Text style={styles.availTitle}>
+        <View style={shared.card}>
+          <View style={shared.rowBetween}>
+            <View style={shared.flex}>
+              <Text style={[styles.availTitle, { color: colors.text }]}>
                 {hole.movableBaskets ? 'Installed baskets (movable)' : 'Basket availability'}
               </Text>
-              <Text style={sharedStyles.caption}>
-                Toggle occupied sleeves for this round before drawing.
-              </Text>
+              <Text style={shared.caption}>Toggle occupied sleeves before drawing.</Text>
             </View>
             {!hole.movableBaskets && availableCount === hole.baskets.length && (
               <Chip
@@ -385,7 +404,7 @@ export function ScorecardScreen({
           </View>
           {availabilityVisible && (
             <>
-              <View style={sharedStyles.wrapRow}>
+              <View style={shared.wrapRow}>
                 {hole.baskets.map((basket) => {
                   const occupied = hole.availableBasketIds.includes(basket.id);
                   return (
@@ -403,6 +422,7 @@ export function ScorecardScreen({
                 <Action
                   label="Skip hole for group"
                   variant="secondary"
+                  compact
                   disabled={locked}
                   onPress={() => safeUpdate(() => skipHoleForGroup(round, round.currentHole))}
                 />
@@ -413,32 +433,39 @@ export function ScorecardScreen({
       )}
 
       {!!actionError && (
-        <Text accessibilityRole="alert" style={sharedStyles.error}>
+        <Text accessibilityRole="alert" style={shared.error}>
           {actionError}
         </Text>
       )}
 
-      <View style={styles.sectionRow}>
-        <Text style={sharedStyles.sectionTitle}>Your scorecard</Text>
-        <Text accessibilityLiveRegion="polite" style={sharedStyles.caption}>
+      {/* Scorecard Section Header */}
+      <View style={shared.rowBetween}>
+        <Text style={shared.sectionTitle}>Scorecard</Text>
+        <Text accessibilityLiveRegion="polite" style={shared.caption}>
           {busy ? 'Saving…' : hasPending ? 'Not saved' : 'Saved on this device'}
         </Text>
       </View>
-      <Text style={sharedStyles.body}>
-        {hasSelection
-          ? 'Tap − / + or the score box for quick entry, or tap a player name for Skip / Clear / exact strokes.'
-          : 'Randomize the hole above (or skip it for the group) before entering strokes.'}
-      </Text>
 
       {round.players.map((player) => {
         const score = hole.scores[player.id];
         const total = totals(round, player.id);
         const relative = formatRelativePar(total.relative);
+        const relColors = relativeTone(colors, total.relative);
+        const scoreColors =
+          typeof score === 'number'
+            ? scoreTone(colors, score, hole.par)
+            : { bg: colors.surfaceAlt, text: colors.muted, border: colors.border };
         const scoreLabel =
           score === null ? 'unplayed' : score === 'skipped' ? 'skipped' : `${score} strokes`;
 
         return (
-          <View key={player.id} style={styles.playerCard}>
+          <View
+            key={player.id}
+            style={[
+              styles.playerCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Edit ${player.name} score, hole ${round.currentHole + 1}, ${scoreLabel}`}
@@ -451,13 +478,22 @@ export function ScorecardScreen({
                   text: typeof score === 'number' ? String(score) : '',
                 })
               }
-              style={({ pressed }) => [sharedStyles.flex, pressed && sharedStyles.dim]}
+              style={({ pressed }) => [shared.flex, pressed && shared.dim]}
             >
-              <Text style={styles.playerName}>{player.name}</Text>
-              <Text style={sharedStyles.caption}>
-                {total.played
-                  ? `${total.strokes} strokes · ${relative} on ${total.played} played`
-                  : 'No scored holes yet'}
+              <View style={styles.playerTitleRow}>
+                <Text style={[styles.playerName, { color: colors.text }]} numberOfLines={1}>
+                  {player.name}
+                </Text>
+                {total.played > 0 && (
+                  <View style={[styles.relPill, { backgroundColor: relColors.bg }]}>
+                    <Text style={[styles.relPillText, styles.tabular, { color: relColors.text }]}>
+                      {relative}
+                    </Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[shared.caption, styles.tabular]}>
+                {total.played ? `${total.strokes} strokes · ${total.played} played` : 'No holes scored'}
                 {total.skipped ? ` · ${total.skipped} skipped` : ''}
               </Text>
             </Pressable>
@@ -471,10 +507,11 @@ export function ScorecardScreen({
                 onPress={() => handleQuickStep(player.id, -1)}
                 style={({ pressed }) => [
                   styles.stepBtn,
-                  (locked || !hasSelection || pressed) && sharedStyles.dim,
+                  { backgroundColor: colors.secondaryBg },
+                  (locked || !hasSelection || pressed) && shared.dim,
                 ]}
               >
-                <Text style={styles.stepText}>−</Text>
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>−</Text>
               </Pressable>
 
               <Pressable
@@ -495,16 +532,14 @@ export function ScorecardScreen({
                 }}
                 style={({ pressed }) => [
                   styles.scoreBox,
-                  typeof score === 'number' && styles.scoreBoxFilled,
-                  (locked || !hasSelection || pressed) && sharedStyles.dim,
+                  {
+                    backgroundColor: scoreColors.bg,
+                    borderColor: scoreColors.border,
+                  },
+                  (locked || !hasSelection || pressed) && shared.dim,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.score,
-                    typeof score === 'number' && styles.scoreFilled,
-                  ]}
-                >
+                <Text style={[styles.score, styles.tabular, { color: scoreColors.text }]}>
                   {typeof score === 'number' ? score : score === 'skipped' ? 'Skip' : '—'}
                 </Text>
               </Pressable>
@@ -517,18 +552,20 @@ export function ScorecardScreen({
                 onPress={() => handleQuickStep(player.id, 1)}
                 style={({ pressed }) => [
                   styles.stepBtn,
-                  (locked || !hasSelection || pressed) && sharedStyles.dim,
+                  { backgroundColor: colors.secondaryBg },
+                  (locked || !hasSelection || pressed) && shared.dim,
                 ]}
               >
-                <Text style={styles.stepText}>+</Text>
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>+</Text>
               </Pressable>
             </View>
           </View>
         );
       })}
 
+      {/* Hole Navigation */}
       <View style={styles.nav}>
-        <View style={sharedStyles.flex}>
+        <View style={shared.flex}>
           <Action
             label="Previous hole"
             variant="secondary"
@@ -536,7 +573,7 @@ export function ScorecardScreen({
             onPress={() => safeUpdate(() => moveToHole(round, round.currentHole - 1))}
           />
         </View>
-        <View style={sharedStyles.flex}>
+        <View style={shared.flex}>
           <Action
             label="Next hole"
             disabled={locked || round.currentHole === round.holes.length - 1}
@@ -545,25 +582,13 @@ export function ScorecardScreen({
         </View>
       </View>
 
-      <Text style={sharedStyles.caption}>
-        {complete
-          ? 'All holes scored. Finish the round to archive it in Round History.'
-          : 'Round incomplete · Unplayed and skipped holes do not count toward totals.'}
-      </Text>
-
-      <View style={styles.nav}>
-        <View style={sharedStyles.flex}>
-          <Action
-            label="Finish round"
-            variant={complete ? 'primary' : 'secondary'}
-            disabled={locked}
-            onPress={() => setShowFinishConfirm(true)}
-          />
-        </View>
-        <View style={sharedStyles.flex}>
-          <Action label="Back to home" variant="secondary" disabled={locked} onPress={onBackHome} />
-        </View>
-      </View>
+      <Action
+        label="Finish round"
+        variant={complete ? 'primary' : 'ghost'}
+        compact={!complete}
+        disabled={locked}
+        onPress={() => setShowFinishConfirm(true)}
+      />
 
       {!editor && saveProblem}
 
@@ -577,16 +602,19 @@ export function ScorecardScreen({
         }}
       >
         <KeyboardAvoidingView
-          style={styles.scrim}
+          style={[styles.scrim, { backgroundColor: colors.scrim }]}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <SafeAreaView style={styles.modalSafe}>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalScroll}>
-              <View style={styles.modalCard} accessibilityViewIsModal>
-                <Text style={sharedStyles.eyebrow}>HOLE {(editor?.holeIndex ?? 0) + 1}</Text>
-                <Text style={sharedStyles.sectionTitle}>{editedPlayer?.name}’s strokes</Text>
-                <Text style={sharedStyles.body}>
-                  Include penalty strokes. Leave a hole unplayed with “Clear score”, or mark it skipped.
+              <View
+                style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                accessibilityViewIsModal
+              >
+                <Text style={shared.eyebrow}>HOLE {(editor?.holeIndex ?? 0) + 1}</Text>
+                <Text style={shared.sectionTitle}>{editedPlayer?.name}’s strokes</Text>
+                <Text style={shared.body}>
+                  Include penalty strokes. Leave unplayed with “Clear score”, or mark it skipped.
                 </Text>
                 <TextInput
                   accessibilityLabel="Total strokes"
@@ -597,14 +625,14 @@ export function ScorecardScreen({
                   placeholderTextColor={colors.muted}
                   value={editor?.text ?? ''}
                   editable={!locked}
-                  style={[sharedStyles.input, styles.scoreInput]}
+                  style={[shared.input, styles.scoreInput, styles.tabular]}
                   onChangeText={(text) =>
                     setEditor((current) => current && { ...current, text, error: undefined })
                   }
                   onSubmitEditing={() => enterModalScore()}
                 />
                 {!!editor?.error && (
-                  <Text accessibilityRole="alert" style={sharedStyles.error}>
+                  <Text accessibilityRole="alert" style={shared.error}>
                     {editor.error}
                   </Text>
                 )}
@@ -614,7 +642,7 @@ export function ScorecardScreen({
                   onPress={() => enterModalScore()}
                 />
                 <View style={styles.nav}>
-                  <View style={sharedStyles.flex}>
+                  <View style={shared.flex}>
                     <Action
                       label="Skip hole"
                       variant="secondary"
@@ -622,7 +650,7 @@ export function ScorecardScreen({
                       onPress={() => enterModalScore('skipped')}
                     />
                   </View>
-                  <View style={sharedStyles.flex}>
+                  <View style={shared.flex}>
                     <Action
                       label="Clear score"
                       variant="secondary"
@@ -633,7 +661,8 @@ export function ScorecardScreen({
                 </View>
                 <Action
                   label="Cancel"
-                  variant="secondary"
+                  variant="ghost"
+                  compact
                   disabled={locked}
                   onPress={() => setEditor(null)}
                 />
@@ -653,18 +682,21 @@ export function ScorecardScreen({
           if (!locked) setShowFinishConfirm(false);
         }}
       >
-        <View style={styles.scrim}>
+        <View style={[styles.scrim, { backgroundColor: colors.scrim }]}>
           <SafeAreaView style={styles.modalSafe}>
             <ScrollView contentContainerStyle={styles.modalScroll}>
-              <View style={styles.modalCard} accessibilityViewIsModal>
-                <Text style={sharedStyles.eyebrow}>FINISH ROUND</Text>
-                <Text style={sharedStyles.sectionTitle}>
+              <View
+                style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                accessibilityViewIsModal
+              >
+                <Text style={shared.eyebrow}>FINISH ROUND</Text>
+                <Text style={shared.sectionTitle}>
                   {complete ? 'Save completed scorecard?' : 'Finish incomplete round?'}
                 </Text>
-                <Text style={sharedStyles.body}>
+                <Text style={shared.body}>
                   {complete
                     ? 'This scorecard will be archived in Round History so you can start a new round.'
-                    : 'Some holes are unplayed or skipped. Finishing preserves those entries as-is without inventing scores, and marks the round incomplete in Round History.'}
+                    : 'Some holes are unplayed or skipped. Finishing preserves those entries without inventing scores and marks the round incomplete.'}
                 </Text>
                 <Action
                   label={busy ? 'Saving…' : 'Confirm finish round'}
@@ -692,69 +724,74 @@ export function ScorecardScreen({
 }
 
 const styles = StyleSheet.create({
+  tabular: { fontVariant: ['tabular-nums'] },
   roundHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  of: { fontSize: 20, color: colors.muted, fontWeight: '400' },
+  of: { fontSize: 19, fontWeight: '500' },
   parBadge: {
-    backgroundColor: colors.amber,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 14,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 13,
     alignItems: 'center',
   },
-  parText: { fontWeight: '800', color: colors.forest, fontSize: 15 },
-  parHint: { fontSize: 10, fontWeight: '700', color: colors.amberInk },
-  parEditValue: { fontSize: 22, fontWeight: '800', color: colors.forest, minWidth: 32, textAlign: 'center' },
-  selectionRow: { flexDirection: 'row', gap: 14, alignItems: 'center', marginVertical: 4 },
-  selection: { color: colors.white, fontSize: 22, fontWeight: '700', marginTop: 4 },
-  arrow: { fontSize: 24, color: '#AFC4AE' },
-  heroActions: { marginTop: 6 },
-  availTitle: { fontSize: 15, fontWeight: '700', color: colors.ink },
-  sectionRow: { gap: 4 },
-  playerCard: {
-    backgroundColor: colors.white,
-    borderRadius: 18,
-    padding: 16,
+  parText: { fontWeight: '800', fontSize: 14 },
+  parHint: { fontSize: 10, fontWeight: '700', opacity: 0.78 },
+  parEditValue: { fontSize: 20, fontWeight: '800', minWidth: 30, textAlign: 'center' },
+  targetPanel: {
     flexDirection: 'row',
-    gap: 12,
+    alignItems: 'center',
+    gap: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  targetDivider: { width: 1, height: 34 },
+  selection: { fontSize: 20, fontWeight: '800', marginTop: 2 },
+  availTitle: { fontSize: 14, fontWeight: '700' },
+  playerCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 14,
+    flexDirection: 'row',
+    gap: 10,
     alignItems: 'center',
   },
-  playerName: { color: colors.ink, fontSize: 18, fontWeight: '700', marginBottom: 4 },
+  playerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 3 },
+  playerName: { fontSize: 17, fontWeight: '700', flexShrink: 1 },
+  relPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 7 },
+  relPillText: { fontSize: 11, fontWeight: '800' },
   stepperGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stepBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: colors.sage,
+    width: 42,
+    height: 42,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepText: { fontSize: 22, fontWeight: '800', color: colors.forest },
+  stepText: { fontSize: 21, fontWeight: '800' },
   scoreBox: {
-    backgroundColor: colors.cream,
-    borderRadius: 12,
-    minWidth: 50,
-    height: 48,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    minWidth: 48,
+    height: 44,
     paddingHorizontal: 8,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  scoreBoxFilled: {
-    backgroundColor: colors.forest,
-  },
-  score: { fontSize: 20, color: colors.forest, fontWeight: '800' },
-  scoreFilled: { color: colors.white },
+  score: { fontSize: 19, fontWeight: '800' },
   nav: { flexDirection: 'row', gap: 10 },
-  scrim: { flex: 1, backgroundColor: '#10281FDB' },
+  scrim: { flex: 1 },
   modalSafe: { flex: 1 },
-  modalScroll: { flexGrow: 1, justifyContent: 'center', padding: 22 },
+  modalScroll: { flexGrow: 1, justifyContent: 'center', padding: 20 },
   modalCard: {
-    backgroundColor: colors.cream,
-    borderRadius: 24,
-    padding: 24,
-    gap: 14,
+    borderRadius: 22,
+    borderWidth: 1,
+    padding: 22,
+    gap: 13,
     maxWidth: 520,
     width: '100%',
     alignSelf: 'center',
   },
-  scoreInput: { flex: 0, fontSize: 32, textAlign: 'center', minHeight: 72 },
+  scoreInput: { flex: 0, fontSize: 30, textAlign: 'center', minHeight: 68 },
 });

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { SharedCourseSummary } from '../cloud';
 import {
@@ -12,7 +12,7 @@ import {
   type CourseHole,
 } from '../course';
 import type { AuthSession } from '../secureSession';
-import { Action, Chip, colors, sharedStyles } from './theme';
+import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
 
 type WizardStep = 'info' | 'holes' | 'review';
 
@@ -47,6 +47,9 @@ export function CourseEditorScreen({
   onStepChange,
   onBack,
 }: Props) {
+  const { colors } = useTheme();
+  const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+
   const [step, setStep] = useState<WizardStep>('info');
   const [course, setCourse] = useState<Course>(initialCourse);
   const [selectedHoleIdx, setSelectedHoleIdx] = useState(0);
@@ -138,7 +141,7 @@ export function CourseEditorScreen({
     }));
     setBulkNotice(
       filled > 0
-        ? `Applied "${label}" to ${filled} unconfigured ${filled === 1 ? 'hole' : 'holes'}. You can customize any hole on Step 2.`
+        ? `Applied "${label}" to ${filled} blank ${filled === 1 ? 'hole' : 'holes'}. Tweak individual holes on Step 2.`
         : 'All holes are already configured.',
     );
   }
@@ -167,65 +170,54 @@ export function CourseEditorScreen({
   }
 
   const overrideCount = hole ? Object.keys(hole.parOverrides).length : 0;
-  const hasMultipleCombos =
-    hole ? hole.tees.length > 0 && hole.baskets.length > 0 && hole.tees.length * hole.baskets.length > 1 : false;
+  const hasMultipleCombos = hole
+    ? hole.tees.length > 0 && hole.baskets.length > 0 && hole.tees.length * hole.baskets.length > 1
+    : false;
 
   return (
     <>
-      {/* Top Wizard Stepper */}
-      <View style={styles.stepperBar}>
-        <Chip
-          label="1. Info"
-          selected={step === 'info'}
-          disabled={locked}
-          onPress={() => goToStep('info')}
-        />
-        <Chip
-          label={`2. Holes (${readiness.readyCount}/${readiness.intendedCount})`}
-          selected={step === 'holes'}
-          disabled={locked}
-          onPress={() => goToStep('holes')}
-        />
-        <Chip
-          label="3. Review"
-          selected={step === 'review'}
-          disabled={locked}
-          onPress={() => goToStep('review')}
-        />
-      </View>
+      <SegmentedControl<WizardStep>
+        options={[
+          { value: 'info', label: '1. Info' },
+          { value: 'holes', label: `2. Holes (${readiness.readyCount}/${readiness.intendedCount})` },
+          { value: 'review', label: '3. Review' },
+        ]}
+        value={step}
+        disabled={locked}
+        onChange={goToStep}
+      />
 
-      {/* STEP 1: COURSE INFO & HOLE COUNT */}
       {step === 'info' && (
         <>
-          <View style={sharedStyles.hero}>
-            <Text style={sharedStyles.heroTag}>
+          <View style={shared.hero}>
+            <Text style={shared.heroTag}>
               STEP 1 OF 3 · {isNew ? 'NEW COURSE' : 'EDIT COURSE'}
             </Text>
-            <Text style={sharedStyles.heroTitle}>{course.name.trim() || 'Untitled course'}</Text>
-            <Text style={sharedStyles.heroBody}>
-              Name the course, choose how many holes it has, and optionally pre-fill standard tees &amp; baskets.
+            <Text style={shared.heroTitle}>{course.name.trim() || 'Untitled course'}</Text>
+            <Text style={shared.heroBody}>
+              Name the course, pick its hole count, and optionally pre-fill tees &amp; baskets.
             </Text>
           </View>
 
-          <View style={sharedStyles.card}>
-            <Text style={sharedStyles.sectionTitle}>Course details</Text>
+          <View style={shared.card}>
+            <Text style={shared.sectionTitle}>Course details</Text>
             <TextInput
               accessibilityLabel="Course name"
               placeholder="Course name (required)"
               placeholderTextColor={colors.muted}
               value={course.name}
               editable={!locked}
-              style={sharedStyles.input}
+              style={shared.input}
               onChangeText={(name) => updateCourse((c) => ({ ...c, name }))}
             />
-            <View style={sharedStyles.row}>
+            <View style={shared.row}>
               <TextInput
                 accessibilityLabel="City"
                 placeholder="City"
                 placeholderTextColor={colors.muted}
                 value={course.city}
                 editable={!locked}
-                style={sharedStyles.input}
+                style={shared.input}
                 onChangeText={(city) => updateCourse((c) => ({ ...c, city }))}
               />
               <TextInput
@@ -234,7 +226,7 @@ export function CourseEditorScreen({
                 placeholderTextColor={colors.muted}
                 value={course.region}
                 editable={!locked}
-                style={sharedStyles.input}
+                style={shared.input}
                 onChangeText={(region) => updateCourse((c) => ({ ...c, region }))}
               />
             </View>
@@ -244,17 +236,14 @@ export function CourseEditorScreen({
               placeholderTextColor={colors.muted}
               value={course.locationNote}
               editable={!locked}
-              style={sharedStyles.input}
+              style={shared.input}
               onChangeText={(locationNote) => updateCourse((c) => ({ ...c, locationNote }))}
             />
           </View>
 
-          <View style={sharedStyles.card}>
-            <Text style={sharedStyles.sectionTitle}>Hole count</Text>
-            <Text style={sharedStyles.caption}>
-              Supports any length (6, 9, 12, 18, 24, etc.). Existing holes are preserved when resizing.
-            </Text>
-            <View style={sharedStyles.wrapRow}>
+          <View style={shared.card}>
+            <Text style={shared.sectionTitle}>Hole count</Text>
+            <View style={shared.wrapRow}>
               {[6, 9, 12, 18].map((preset) => (
                 <Chip
                   key={preset}
@@ -265,7 +254,7 @@ export function CourseEditorScreen({
                 />
               ))}
             </View>
-            <View style={sharedStyles.row}>
+            <View style={shared.row}>
               <TextInput
                 accessibilityLabel="Custom hole count"
                 keyboardType="number-pad"
@@ -273,7 +262,7 @@ export function CourseEditorScreen({
                 placeholderTextColor={colors.muted}
                 value={holeCountText}
                 editable={!locked}
-                style={sharedStyles.input}
+                style={shared.input}
                 onChangeText={(text) => {
                   setHoleCountText(text);
                   setCountError('');
@@ -282,34 +271,37 @@ export function CourseEditorScreen({
               <Action
                 label="Set count"
                 variant="secondary"
+                compact
                 disabled={locked}
                 onPress={() => requestHoleCount(Number(holeCountText.trim()))}
               />
             </View>
             {!!countError && (
-              <Text accessibilityRole="alert" style={sharedStyles.error}>
+              <Text accessibilityRole="alert" style={shared.error}>
                 {countError}
               </Text>
             )}
             {pendingResize && (
-              <View style={sharedStyles.errorBox}>
-                <Text style={sharedStyles.error}>
+              <View style={shared.errorBox}>
+                <Text style={shared.error}>
                   Reducing to {pendingResize.count} holes will remove {pendingResize.removedConfigured}{' '}
                   configured {pendingResize.removedConfigured === 1 ? 'hole' : 'holes'}. Continue?
                 </Text>
-                <View style={sharedStyles.row}>
-                  <View style={sharedStyles.flex}>
+                <View style={shared.row}>
+                  <View style={shared.flex}>
                     <Action
                       label="Confirm resize"
                       variant="danger"
+                      compact
                       disabled={locked}
                       onPress={() => applyResize(pendingResize.count)}
                     />
                   </View>
-                  <View style={sharedStyles.flex}>
+                  <View style={shared.flex}>
                     <Action
                       label="Keep holes"
                       variant="secondary"
+                      compact
                       disabled={locked}
                       onPress={() => {
                         setPendingResize(null);
@@ -322,12 +314,12 @@ export function CourseEditorScreen({
             )}
           </View>
 
-          <View style={sharedStyles.card}>
-            <Text style={sharedStyles.sectionTitle}>Quick-fill blank holes (optional)</Text>
-            <Text style={sharedStyles.caption}>
-              Pre-fill all unconfigured holes with common tee &amp; basket labels, then tweak individual holes on Step 2.
+          <View style={shared.card}>
+            <Text style={shared.sectionTitle}>Quick-fill blank holes</Text>
+            <Text style={shared.caption}>
+              Pre-populate all unconfigured holes in one tap, then adjust individual holes on Step 2.
             </Text>
-            <View style={sharedStyles.wrapRow}>
+            <View style={shared.wrapRow}>
               <Chip
                 label="All holes: Short / Long"
                 disabled={locked}
@@ -348,7 +340,7 @@ export function CourseEditorScreen({
                 onPress={() => applyBulkPresetToBlankHoles('Single Main', ['Main'], ['Main'])}
               />
             </View>
-            {!!bulkNotice && <Text style={styles.bulkNotice}>{bulkNotice}</Text>}
+            {!!bulkNotice && <Text style={[styles.bulkNotice, { color: colors.primary }]}>{bulkNotice}</Text>}
           </View>
 
           <Action
@@ -356,38 +348,50 @@ export function CourseEditorScreen({
             disabled={locked}
             onPress={() => goToStep('holes')}
           />
-          <View style={sharedStyles.row}>
-            <View style={sharedStyles.flex}>
+          <View style={shared.row}>
+            <View style={shared.flex}>
               <Action
                 label={busy ? 'Saving…' : 'Save local draft'}
                 variant="secondary"
+                compact
                 disabled={locked}
                 onPress={() => onSaveCourse(course, false)}
               />
             </View>
-            <View style={sharedStyles.flex}>
-              <Action label="Back to home" variant="secondary" disabled={locked} onPress={onBack} />
+            <View style={shared.flex}>
+              <Action label="Back to home" variant="ghost" compact disabled={locked} onPress={onBack} />
             </View>
           </View>
         </>
       )}
 
-      {/* STEP 2: FOCUSED PER-HOLE CONFIGURATION */}
       {step === 'holes' && hole && (
         <>
-          <View style={sharedStyles.card}>
-            <View style={sharedStyles.rowBetween}>
-              <View style={sharedStyles.flex}>
-                <Text style={sharedStyles.eyebrow}>
+          <View style={shared.card}>
+            <View style={shared.rowBetween}>
+              <View style={shared.flex}>
+                <Text style={shared.eyebrow}>
                   STEP 2 OF 3 · {course.name.trim().toUpperCase() || 'UNTITLED COURSE'}
                 </Text>
-                <Text style={styles.holeBannerTitle}>
+                <Text style={[styles.holeBannerTitle, { color: colors.text }]}>
                   Hole {hole.number} of {course.intendedHoleCount}
                 </Text>
               </View>
-              <Text style={isHoleReady(hole) ? styles.readyPill : styles.draftPill}>
-                {isHoleReady(hole) ? 'READY' : 'INCOMPLETE'}
-              </Text>
+              <View
+                style={[
+                  styles.statusBadge,
+                  { backgroundColor: isHoleReady(hole) ? colors.birdieBg : colors.accentSoft },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.statusBadgeText,
+                    { color: isHoleReady(hole) ? colors.birdieText : colors.accentSoftText },
+                  ]}
+                >
+                  {isHoleReady(hole) ? 'READY' : 'INCOMPLETE'}
+                </Text>
+              </View>
             </View>
 
             <ScrollView
@@ -407,11 +411,32 @@ export function CourseEditorScreen({
                     onPress={() => selectHole(idx)}
                     style={[
                       styles.holeTab,
-                      ready && styles.holeTabReady,
-                      active && styles.holeTabActive,
+                      {
+                        backgroundColor: active
+                          ? colors.primary
+                          : ready
+                            ? colors.birdieBg
+                            : colors.surfaceAlt,
+                        borderColor: active
+                          ? colors.primary
+                          : ready
+                            ? colors.birdieBorder
+                            : colors.border,
+                      },
                     ]}
                   >
-                    <Text style={[styles.holeTabText, active && styles.holeTabTextActive]}>
+                    <Text
+                      style={[
+                        styles.holeTabText,
+                        {
+                          color: active
+                            ? colors.primaryText
+                            : ready
+                              ? colors.birdieText
+                              : colors.text,
+                        },
+                      ]}
+                    >
                       {item.number}
                     </Text>
                   </Pressable>
@@ -420,8 +445,8 @@ export function CourseEditorScreen({
             </ScrollView>
           </View>
 
-          <View style={sharedStyles.card}>
-            <View style={sharedStyles.wrapRow}>
+          <View style={shared.card}>
+            <View style={shared.wrapRow}>
               <Chip
                 label="Preset: Short/Long"
                 disabled={locked}
@@ -437,27 +462,27 @@ export function CourseEditorScreen({
               )}
             </View>
 
-            <View style={sharedStyles.rowBetween}>
-              <Text style={styles.subLabel}>Default par</Text>
-              <View style={sharedStyles.row}>
+            <View style={shared.rowBetween}>
+              <Text style={[styles.subLabel, { color: colors.text }]}>Default par</Text>
+              <View style={shared.row}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Decrease default par"
                   disabled={locked || hole.defaultPar <= 1}
                   onPress={() => updateHole((h) => ({ ...h, defaultPar: Math.max(1, h.defaultPar - 1) }))}
-                  style={[styles.stepBtn, (locked || hole.defaultPar <= 1) && sharedStyles.dim]}
+                  style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }, (locked || hole.defaultPar <= 1) && shared.dim]}
                 >
-                  <Text style={styles.stepBtnText}>−</Text>
+                  <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>−</Text>
                 </Pressable>
-                <Text style={styles.parValue}>{hole.defaultPar}</Text>
+                <Text style={[styles.parValue, { color: colors.text }]}>{hole.defaultPar}</Text>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Increase default par"
                   disabled={locked || hole.defaultPar >= 12}
                   onPress={() => updateHole((h) => ({ ...h, defaultPar: Math.min(12, h.defaultPar + 1) }))}
-                  style={[styles.stepBtn, (locked || hole.defaultPar >= 12) && sharedStyles.dim]}
+                  style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }, (locked || hole.defaultPar >= 12) && shared.dim]}
                 >
-                  <Text style={styles.stepBtnText}>+</Text>
+                  <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>+</Text>
                 </Pressable>
               </View>
             </View>
@@ -468,20 +493,20 @@ export function CourseEditorScreen({
               placeholderTextColor={colors.muted}
               value={hole.label}
               editable={!locked}
-              style={sharedStyles.input}
+              style={shared.input}
               onChangeText={(label) => updateHole((h) => ({ ...h, label }))}
             />
 
-            <Text style={styles.subLabel}>Tees ({hole.tees.length})</Text>
+            <Text style={[styles.subLabel, { color: colors.text }]}>Tees ({hole.tees.length})</Text>
             {hole.tees.map((tee, tIdx) => (
-              <View key={tee.id} style={sharedStyles.row}>
+              <View key={tee.id} style={shared.row}>
                 <TextInput
                   accessibilityLabel={`Hole ${hole.number} tee ${tIdx + 1}`}
                   placeholder={`Tee ${tIdx + 1} (e.g. Short, Blue)`}
                   placeholderTextColor={colors.muted}
                   value={tee.label}
                   editable={!locked}
-                  style={sharedStyles.input}
+                  style={shared.input}
                   onChangeText={(label) =>
                     updateHole((h) => ({
                       ...h,
@@ -501,13 +526,14 @@ export function CourseEditorScreen({
                   }
                   style={styles.removeBtn}
                 >
-                  <Text style={styles.removeText}>×</Text>
+                  <Text style={[styles.removeText, { color: colors.muted }]}>×</Text>
                 </Pressable>
               </View>
             ))}
             <Action
               label="Add tee"
               variant="secondary"
+              compact
               disabled={locked}
               onPress={() =>
                 updateHole((h) => ({
@@ -517,16 +543,18 @@ export function CourseEditorScreen({
               }
             />
 
-            <Text style={styles.subLabel}>Basket positions ({hole.baskets.length})</Text>
+            <Text style={[styles.subLabel, { color: colors.text }]}>
+              Basket positions ({hole.baskets.length})
+            </Text>
             {hole.baskets.map((basket, bIdx) => (
-              <View key={basket.id} style={sharedStyles.row}>
+              <View key={basket.id} style={shared.row}>
                 <TextInput
                   accessibilityLabel={`Hole ${hole.number} basket ${bIdx + 1}`}
                   placeholder={`Basket ${bIdx + 1} (e.g. Short, Long)`}
                   placeholderTextColor={colors.muted}
                   value={basket.label}
                   editable={!locked}
-                  style={sharedStyles.input}
+                  style={shared.input}
                   onChangeText={(label) =>
                     updateHole((h) => ({
                       ...h,
@@ -546,13 +574,14 @@ export function CourseEditorScreen({
                   }
                   style={styles.removeBtn}
                 >
-                  <Text style={styles.removeText}>×</Text>
+                  <Text style={[styles.removeText, { color: colors.muted }]}>×</Text>
                 </Pressable>
               </View>
             ))}
             <Action
               label="Add basket position"
               variant="secondary"
+              compact
               disabled={locked}
               onPress={() =>
                 updateHole((h) => ({
@@ -562,12 +591,10 @@ export function CourseEditorScreen({
               }
             />
 
-            <View style={sharedStyles.rowBetween}>
-              <View style={sharedStyles.flex}>
-                <Text style={styles.subLabel}>Basket installation</Text>
-                <Text style={sharedStyles.caption}>
-                  Mark movable if baskets rotate between sleeves.
-                </Text>
+            <View style={shared.rowBetween}>
+              <View style={shared.flex}>
+                <Text style={[styles.subLabel, { color: colors.text }]}>Basket installation</Text>
+                <Text style={shared.caption}>Mark movable if baskets rotate between sleeves.</Text>
               </View>
               <Chip
                 label={hole.movableBaskets ? 'Movable' : 'Permanent'}
@@ -577,8 +604,7 @@ export function CourseEditorScreen({
               />
             </View>
 
-            {/* Optional collapsible sections keep the hole screen uncluttered */}
-            <View style={sharedStyles.wrapRow}>
+            <View style={shared.wrapRow}>
               {hasMultipleCombos && (
                 <Chip
                   label={
@@ -604,23 +630,20 @@ export function CourseEditorScreen({
             </View>
 
             {showOverrides && hasMultipleCombos && (
-              <View style={styles.overrideBlock}>
-                <Text style={styles.subLabel}>Combination par overrides</Text>
-                <Text style={sharedStyles.caption}>
-                  Defaults to Par {hole.defaultPar} unless customized.
-                </Text>
+              <View style={[styles.overrideBlock, { backgroundColor: colors.surfaceAlt }]}>
+                <Text style={[styles.subLabel, { color: colors.text }]}>Combination par overrides</Text>
                 {hole.tees.map((tee) =>
                   hole.baskets.map((basket) => {
                     const key = comboKey(tee.id, basket.id);
                     const currentPar = hole.parOverrides[key] ?? hole.defaultPar;
                     const isOverridden = hole.parOverrides[key] !== undefined;
                     return (
-                      <View key={key} style={sharedStyles.rowBetween}>
-                        <Text style={sharedStyles.caption}>
+                      <View key={key} style={shared.rowBetween}>
+                        <Text style={shared.caption}>
                           {(tee.label.trim() || 'Tee')} → {(basket.label.trim() || 'Basket')}
                           {isOverridden ? ' (custom)' : ''}
                         </Text>
-                        <View style={sharedStyles.row}>
+                        <View style={shared.row}>
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`Decrease par for ${tee.label} to ${basket.label}`}
@@ -634,11 +657,11 @@ export function CourseEditorScreen({
                                 return { ...h, parOverrides: nextOverrides };
                               })
                             }
-                            style={styles.miniStepBtn}
+                            style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
                           >
-                            <Text style={styles.stepBtnText}>−</Text>
+                            <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>−</Text>
                           </Pressable>
-                          <Text style={styles.miniPar}>{currentPar}</Text>
+                          <Text style={[styles.miniPar, { color: colors.text }]}>{currentPar}</Text>
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`Increase par for ${tee.label} to ${basket.label}`}
@@ -652,9 +675,9 @@ export function CourseEditorScreen({
                                 return { ...h, parOverrides: nextOverrides };
                               })
                             }
-                            style={styles.miniStepBtn}
+                            style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
                           >
-                            <Text style={styles.stepBtnText}>+</Text>
+                            <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>+</Text>
                           </Pressable>
                         </View>
                       </View>
@@ -666,7 +689,7 @@ export function CourseEditorScreen({
 
             {(showNotesInput || hole.notes.trim().length > 0) && (
               <>
-                <Text style={styles.subLabel}>Hole notes (optional)</Text>
+                <Text style={[styles.subLabel, { color: colors.text }]}>Hole notes (optional)</Text>
                 <TextInput
                   accessibilityLabel={`Hole ${hole.number} notes`}
                   placeholder="Mandos, OB boundaries, walking paths…"
@@ -674,16 +697,15 @@ export function CourseEditorScreen({
                   value={hole.notes}
                   editable={!locked}
                   multiline
-                  style={[sharedStyles.input, styles.notesInput]}
+                  style={[shared.input, styles.notesInput]}
                   onChangeText={(notes) => updateHole((h) => ({ ...h, notes }))}
                 />
               </>
             )}
           </View>
 
-          {/* Clean Wizard Hole Footer */}
-          <View style={sharedStyles.row}>
-            <View style={sharedStyles.flex}>
+          <View style={shared.row}>
+            <View style={shared.flex}>
               <Action
                 label={activeIdx === 0 ? 'Back to info' : 'Prev hole'}
                 variant="secondary"
@@ -694,7 +716,7 @@ export function CourseEditorScreen({
                 }}
               />
             </View>
-            <View style={sharedStyles.flex}>
+            <View style={shared.flex}>
               <Action
                 label={activeIdx >= course.holes.length - 1 ? 'Review & save' : 'Next hole'}
                 disabled={locked}
@@ -708,20 +730,19 @@ export function CourseEditorScreen({
         </>
       )}
 
-      {/* STEP 3: REVIEW, SAVE & PUBLISH */}
       {step === 'review' && (
         <>
-          <View style={sharedStyles.hero}>
-            <Text style={sharedStyles.heroTag}>STEP 3 OF 3 · REVIEW &amp; SAVE</Text>
-            <Text style={sharedStyles.heroTitle}>{course.name.trim() || 'Untitled course'}</Text>
-            <Text style={sharedStyles.heroBody}>
+          <View style={shared.hero}>
+            <Text style={shared.heroTag}>STEP 3 OF 3 · REVIEW &amp; SAVE</Text>
+            <Text style={shared.heroTitle}>{course.name.trim() || 'Untitled course'}</Text>
+            <Text style={shared.heroBody}>
               {readiness.readyCount} of {readiness.intendedCount} holes ready
-              {readiness.isComplete ? ' · Ready to play offline' : ' · Tap any incomplete hole below to finish it'}
+              {readiness.isComplete ? ' · Ready to play offline' : ' · Tap any incomplete hole to finish it'}
             </Text>
           </View>
 
-          <View style={sharedStyles.card}>
-            <Text style={sharedStyles.sectionTitle}>Hole checklist</Text>
+          <View style={shared.card}>
+            <Text style={shared.sectionTitle}>Hole checklist</Text>
             {course.holes.map((item, idx) => {
               const ready = isHoleReady(item);
               return (
@@ -733,30 +754,46 @@ export function CourseEditorScreen({
                     setSelectedHoleIdx(idx);
                     goToStep('holes');
                   }}
-                  style={({ pressed }) => [styles.reviewRow, pressed && sharedStyles.dim]}
+                  style={({ pressed }) => [
+                    styles.reviewRow,
+                    { borderBottomColor: colors.border },
+                    pressed && shared.dim,
+                  ]}
                 >
-                  <View style={sharedStyles.flex}>
-                    <Text style={styles.reviewTitle}>
+                  <View style={shared.flex}>
+                    <Text style={[styles.reviewTitle, { color: colors.text }]}>
                       Hole {item.number}
                       {item.label.trim() ? ` · ${item.label.trim()}` : ''}
                     </Text>
-                    <Text style={sharedStyles.caption}>
+                    <Text style={shared.caption}>
                       {ready
-                        ? `Par ${item.defaultPar} · ${item.tees.length} ${item.tees.length === 1 ? 'tee' : 'tees'} × ${item.baskets.length} ${item.baskets.length === 1 ? 'basket' : 'baskets'}${item.movableBaskets ? ' · Movable' : ''}`
+                        ? `Par ${item.defaultPar} · ${item.tees.length}T × ${item.baskets.length}B${item.movableBaskets ? ' · Movable' : ''}`
                         : 'Needs at least 1 named tee and 1 named basket'}
                     </Text>
                   </View>
-                  <Text style={ready ? styles.readyPill : styles.draftPill}>
-                    {ready ? 'READY' : 'FIX'}
-                  </Text>
+                  <View
+                    style={[
+                      styles.statusBadge,
+                      { backgroundColor: ready ? colors.birdieBg : colors.accentSoft },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.statusBadgeText,
+                        { color: ready ? colors.birdieText : colors.accentSoftText },
+                      ]}
+                    >
+                      {ready ? 'READY' : 'FIX'}
+                    </Text>
+                  </View>
                 </Pressable>
               );
             })}
           </View>
 
-          <View style={sharedStyles.card}>
+          <View style={shared.card}>
             {!readiness.isComplete && (
-              <Text style={sharedStyles.caption}>
+              <Text style={shared.caption}>
                 {readiness.missingName ? 'Add a course name in Step 1. ' : ''}
                 {readiness.incompleteHoleNumbers.length > 0
                   ? `Incomplete holes: ${readiness.incompleteHoleNumbers.join(', ')}. You can still save as a local draft.`
@@ -769,15 +806,15 @@ export function CourseEditorScreen({
               onPress={() => onSaveCourse(course, true)}
             />
             {cloudConfigured && onPublishCourse && (
-              <View style={styles.overrideBlock}>
-                <Text style={styles.subLabel}>Share with everyone (online)</Text>
+              <View style={[styles.overrideBlock, { backgroundColor: colors.surfaceAlt }]}>
+                <Text style={[styles.subLabel, { color: colors.text }]}>Share with everyone (online)</Text>
                 {isForeignSharedCourse ? (
-                  <Text style={sharedStyles.caption}>
-                    Only the original creator can publish edits to this shared course. Use Shared Courses to send a correction report instead.
+                  <Text style={shared.caption}>
+                    Only the original creator can publish edits to this shared course.
                   </Text>
                 ) : !session ? (
-                  <Text style={sharedStyles.caption}>
-                    Sign in under Shared Courses to publish. Local drafts stay saved offline on this device.
+                  <Text style={shared.caption}>
+                    Sign in under Cloud to publish. Local drafts stay saved offline.
                   </Text>
                 ) : (
                   <>
@@ -785,6 +822,7 @@ export function CourseEditorScreen({
                       <Action
                         label={publishBusy ? 'Checking…' : 'Check similar shared courses'}
                         variant="secondary"
+                        compact
                         disabled={locked || publishBusy || !course.name.trim()}
                         onPress={async () => {
                           setPublishBusy(true);
@@ -801,7 +839,7 @@ export function CourseEditorScreen({
                       />
                     )}
                     {duplicates !== null && (
-                      <Text style={sharedStyles.caption}>
+                      <Text style={shared.caption}>
                         {duplicates.length === 0
                           ? 'No similar shared courses found.'
                           : `Advisory match: ${duplicates.map((m) => `${m.name}${m.city ? ` (${m.city})` : ''}`).join(', ')}. You may still publish a distinct course.`}
@@ -836,27 +874,29 @@ export function CourseEditorScreen({
                     />
                   </>
                 )}
-                {!!publishNotice && <Text style={sharedStyles.caption}>{publishNotice}</Text>}
+                {!!publishNotice && <Text style={shared.caption}>{publishNotice}</Text>}
                 {!!publishError && (
-                  <Text accessibilityRole="alert" style={sharedStyles.error}>
+                  <Text accessibilityRole="alert" style={shared.error}>
                     {publishError}
                   </Text>
                 )}
               </View>
             )}
-            <View style={sharedStyles.row}>
-              <View style={sharedStyles.flex}>
+            <View style={shared.row}>
+              <View style={shared.flex}>
                 <Action
                   label="Back to holes"
                   variant="secondary"
+                  compact
                   disabled={locked}
                   onPress={() => goToStep('holes')}
                 />
               </View>
-              <View style={sharedStyles.flex}>
+              <View style={shared.flex}>
                 <Action
                   label="Back to home"
-                  variant="secondary"
+                  variant="ghost"
+                  compact
                   disabled={locked}
                   onPress={onBack}
                 />
@@ -866,28 +906,31 @@ export function CourseEditorScreen({
               <Action
                 label="Delete course"
                 variant="danger"
+                compact
                 disabled={locked}
                 onPress={() => setConfirmDelete(true)}
               />
             )}
             {confirmDelete && onDeleteCourse && (
-              <View style={sharedStyles.errorBox}>
-                <Text style={sharedStyles.error}>
+              <View style={shared.errorBox}>
+                <Text style={shared.error}>
                   Delete “{course.name || 'Untitled course'}”? Saved rounds keep their own course snapshots.
                 </Text>
-                <View style={sharedStyles.row}>
-                  <View style={sharedStyles.flex}>
+                <View style={shared.row}>
+                  <View style={shared.flex}>
                     <Action
                       label="Confirm delete"
                       variant="danger"
+                      compact
                       disabled={locked}
                       onPress={() => onDeleteCourse(course.id)}
                     />
                   </View>
-                  <View style={sharedStyles.flex}>
+                  <View style={shared.flex}>
                     <Action
                       label="Cancel"
                       variant="secondary"
+                      compact
                       disabled={locked}
                       onPress={() => setConfirmDelete(false)}
                     />
@@ -903,86 +946,48 @@ export function CourseEditorScreen({
 }
 
 const styles = StyleSheet.create({
-  stepperBar: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  bulkNotice: { fontSize: 13, fontWeight: '600', color: colors.leaf },
-  holeBannerTitle: { fontSize: 22, fontWeight: '800', color: colors.forest, marginTop: 2 },
-  readyPill: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.forest,
-    backgroundColor: colors.sage,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
-  draftPill: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: colors.amberInk,
-    backgroundColor: colors.amberSoft,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
+  bulkNotice: { fontSize: 13, fontWeight: '700' },
+  holeBannerTitle: { fontSize: 21, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
+  statusBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8 },
+  statusBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
   holeStrip: { gap: 8, paddingVertical: 4 },
   holeTab: {
-    minWidth: 44,
-    height: 44,
-    borderRadius: 12,
+    minWidth: 42,
+    height: 42,
+    borderRadius: 11,
     borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.cream,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  holeTabReady: {
-    backgroundColor: colors.sage,
-    borderColor: colors.leaf,
-  },
-  holeTabActive: {
-    backgroundColor: colors.forest,
-    borderColor: colors.forest,
-  },
-  holeTabText: { fontSize: 15, fontWeight: '700', color: colors.ink },
-  holeTabTextActive: { color: colors.white },
-  subLabel: { fontSize: 14, fontWeight: '700', color: colors.ink, marginTop: 4 },
+  holeTabText: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  subLabel: { fontSize: 14, fontWeight: '700', marginTop: 4 },
   stepBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    backgroundColor: colors.sage,
+    width: 42,
+    height: 42,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   miniStepBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: colors.sage,
+    width: 34,
+    height: 34,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepBtnText: { fontSize: 20, fontWeight: '800', color: colors.forest },
-  parValue: { fontSize: 20, fontWeight: '800', color: colors.forest, minWidth: 28, textAlign: 'center' },
-  miniPar: { fontSize: 16, fontWeight: '800', color: colors.forest, minWidth: 24, textAlign: 'center' },
-  removeBtn: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  removeText: { fontSize: 26, color: colors.muted },
-  overrideBlock: {
-    gap: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: colors.cream,
-  },
-  notesInput: { minHeight: 76, textAlignVertical: 'top' },
+  stepBtnText: { fontSize: 20, fontWeight: '800' },
+  parValue: { fontSize: 19, fontWeight: '800', minWidth: 28, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  miniPar: { fontSize: 15, fontWeight: '800', minWidth: 22, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  removeBtn: { minWidth: 42, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
+  removeText: { fontSize: 25 },
+  overrideBlock: { gap: 8, padding: 12, borderRadius: 12 },
+  notesInput: { minHeight: 72, textAlignVertical: 'top' },
   reviewRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: colors.cream,
   },
-  reviewTitle: { fontSize: 15, fontWeight: '700', color: colors.ink },
+  reviewTitle: { fontSize: 15, fontWeight: '700' },
 });

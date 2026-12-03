@@ -2,7 +2,7 @@ import { decodeCourse, type Course } from './course.ts';
 import { decodeLayout, type PredefinedLayout } from './layout.ts';
 import { decodeRound, type Round } from './round.ts';
 
-export const CURRENT_DB_VERSION = 3;
+export const CURRENT_DB_VERSION = 4;
 
 // The subset shared by Expo SQLite and the real SQLite integration-test adapter.
 export interface Database {
@@ -28,6 +28,8 @@ export interface AppStore {
   listLayouts(): Promise<PredefinedLayout[]>;
   saveLayout(layout: PredefinedLayout): Promise<void>;
   deleteLayout(layoutId: string): Promise<void>;
+  getPreference(key: string): Promise<string | null>;
+  setPreference(key: string, value: string): Promise<void>;
 }
 
 const CREATE_V2_TABLES = `
@@ -59,6 +61,13 @@ const CREATE_V3_LAYOUTS_TABLE = `
     ON layouts (course_id, updated_at DESC);
 `;
 
+const CREATE_V4_PREFS_TABLE = `
+  CREATE TABLE IF NOT EXISTS app_prefs (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+`;
+
 export function sqliteAppStore(db: Database): AppStore {
   let initialized = false;
   let queue: Promise<unknown> = Promise.resolve();
@@ -83,6 +92,7 @@ export function sqliteAppStore(db: Database): AppStore {
         await db.execAsync(`BEGIN IMMEDIATE;
           ${CREATE_V2_TABLES}
           ${CREATE_V3_LAYOUTS_TABLE}
+          ${CREATE_V4_PREFS_TABLE}
           PRAGMA user_version = ${CURRENT_DB_VERSION};
           COMMIT;`);
       } catch (error) {
@@ -94,7 +104,7 @@ export function sqliteAppStore(db: Database): AppStore {
         throw error;
       }
     } else if (versionRow.user_version === 1) {
-      // Preserve any existing v1 active_round record when upgrading directly to schema v3.
+      // Preserve any existing v1 active_round record when upgrading directly to schema v4.
       const legacyRow = await db.getFirstAsync<{ snapshot: string }>(
         'SELECT snapshot FROM active_round WHERE slot = 1',
       );
@@ -104,7 +114,8 @@ export function sqliteAppStore(db: Database): AppStore {
       try {
         await db.execAsync(`BEGIN IMMEDIATE;
           ${CREATE_V2_TABLES}
-          ${CREATE_V3_LAYOUTS_TABLE}`);
+          ${CREATE_V3_LAYOUTS_TABLE}
+          ${CREATE_V4_PREFS_TABLE}`);
         if (migratedRound && migratedSnapshot) {
           await db.runAsync(
             `INSERT INTO rounds (id, status, created_at, updated_at, finished_at, snapshot)
@@ -133,6 +144,21 @@ export function sqliteAppStore(db: Database): AppStore {
       try {
         await db.execAsync(`BEGIN IMMEDIATE;
           ${CREATE_V3_LAYOUTS_TABLE}
+          ${CREATE_V4_PREFS_TABLE}
+          PRAGMA user_version = ${CURRENT_DB_VERSION};
+          COMMIT;`);
+      } catch (error) {
+        try {
+          await db.execAsync('ROLLBACK');
+        } catch {
+          /* Preserve the migration error. */
+        }
+        throw error;
+      }
+    } else if (versionRow.user_version === 3) {
+      try {
+        await db.execAsync(`BEGIN IMMEDIATE;
+          ${CREATE_V4_PREFS_TABLE}
           PRAGMA user_version = ${CURRENT_DB_VERSION};
           COMMIT;`);
       } catch (error) {
@@ -263,6 +289,27 @@ export function sqliteAppStore(db: Database): AppStore {
       serial(async () => {
         await initialize();
         await db.runAsync('DELETE FROM layouts WHERE id = ?', layoutId);
+      }),
+
+    getPreference: (key) =>
+      serial(async () => {
+        await initialize();
+        const row = await db.getFirstAsync<{ value: string }>(
+          'SELECT value FROM app_prefs WHERE key = ?',
+          key,
+        );
+        return row ? row.value : null;
+      }),
+
+    setPreference: (key, value) =>
+      serial(async () => {
+        await initialize();
+        await db.runAsync(
+          `INSERT INTO app_prefs (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          key,
+          value,
+        );
       }),
   };
 }
