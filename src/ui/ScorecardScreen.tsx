@@ -39,6 +39,7 @@ import {
   makeSharedStyles,
   relativeTone,
   scoreTone,
+  useKeyboardHeight,
   useTheme,
 } from './theme';
 
@@ -68,6 +69,7 @@ export function ScorecardScreen({
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+  const keyboardHeight = useKeyboardHeight();
 
   const [editor, setEditor] = useState<Editor | null>(null);
   const [showParEditor, setShowParEditor] = useState(false);
@@ -619,7 +621,14 @@ export function ScorecardScreen({
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
           <SafeAreaView style={styles.modalSafe}>
-            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalScroll}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              contentContainerStyle={[
+                styles.modalScroll,
+                keyboardHeight > 0 && { paddingBottom: keyboardHeight + 32 },
+              ]}
+            >
               <View
                 style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 accessibilityViewIsModal
