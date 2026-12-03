@@ -12,7 +12,11 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { resolveCombinationPar } from '../course';
+import {
+  countCourseRandomLayouts,
+  formatCombinationCount,
+  resolveCombinationPar,
+} from '../course';
 import {
   drawHoleSelection,
   finishRound,
@@ -108,6 +112,13 @@ export function ScorecardScreen({
     setManualState({ teeId, basketId, par });
   }
   const availableCount = hole.availableBasketIds.length;
+  const holeComboCount = hole.tees.length * availableCount;
+  const roundRandomLayouts = countCourseRandomLayouts(
+    round.holes.map((h) => ({
+      tees: h.tees,
+      baskets: h.baskets.filter((b) => h.availableBasketIds.includes(b.id)),
+    })),
+  );
   const editedPlayer = round.players.find((player) => player.id === editor?.playerId);
   const availabilityVisible =
     !scored && (hole.movableBaskets || showAvailability || availableCount < hole.baskets.length);
@@ -359,7 +370,7 @@ export function ScorecardScreen({
           <>
             <Text style={shared.heroBody}>
               {availableCount > 0
-                ? `${hole.tees.length} ${hole.tees.length === 1 ? 'tee' : 'tees'} × ${availableCount} available ${availableCount === 1 ? 'basket' : 'baskets'} · Equal odds`
+                ? `${hole.tees.length} ${hole.tees.length === 1 ? 'tee' : 'tees'} × ${availableCount} available ${availableCount === 1 ? 'basket' : 'baskets'} (${holeComboCount} on this hole${roundRandomLayouts > 0n ? ` · ${formatCombinationCount(roundRandomLayouts)} course layouts` : ''})`
                 : 'No baskets are marked installed on this hole.'}
             </Text>
             {availableCount > 0 ? (

@@ -1,6 +1,12 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { courseReadiness, sampleCourse, type Course } from '../course';
+import {
+  countCourseRandomLayouts,
+  courseReadiness,
+  formatCombinationCount,
+  sampleCourse,
+  type Course,
+} from '../course';
 import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
 import type { Round } from '../round';
 import type { AuthSession } from '../secureSession';
@@ -88,6 +94,7 @@ export function HomeScreen({
       {allCourses.map((course) => {
         const readiness = courseReadiness(course);
         const location = [course.city, course.region].filter(Boolean).join(', ');
+        const randomLayouts = readiness.isComplete ? countCourseRandomLayouts(course.holes) : 0n;
         const courseLayouts = layouts.filter((layout) => layout.courseId === course.id);
         const isShared = course.origin === 'shared';
         const canEdit =
@@ -109,7 +116,18 @@ export function HomeScreen({
                 <Text style={[styles.courseTitle, { color: colors.text }]}>
                   {course.name || 'Untitled course'}
                 </Text>
-                {!!location && <Text style={shared.caption}>{location}</Text>}
+                {(!!location || randomLayouts > 0n) && (
+                  <Text style={shared.caption}>
+                    {[
+                      location,
+                      randomLayouts > 0n
+                        ? `${formatCombinationCount(randomLayouts)} ${randomLayouts === 1n ? 'playable layout' : 'random layouts'}`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                )}
               </View>
               <View style={[styles.holePill, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
                 <Text style={[styles.holePillText, { color: colors.text }]}>

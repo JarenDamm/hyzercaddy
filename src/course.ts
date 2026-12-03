@@ -102,6 +102,72 @@ export function courseReadiness(course: Course): CourseReadiness {
   };
 }
 
+// Calculates exact number of unique full-course random layouts (product of tees x baskets per hole)
+// using BigInt so 18+ hole courses with many tees/baskets never overflow Number.MAX_SAFE_INTEGER.
+export function countCourseRandomLayouts(
+  holes: readonly { tees: readonly unknown[]; baskets: readonly unknown[] }[],
+): bigint {
+  if (holes.length === 0) return 0n;
+  let total = 1n;
+  for (const hole of holes) {
+    const combos = BigInt(hole.tees.length) * BigInt(hole.baskets.length);
+    if (combos === 0n) return 0n;
+    total *= combos;
+  }
+  return total;
+}
+
+const SUPERSCRIPTS: Record<string, string> = {
+  '0': '⁰',
+  '1': '¹',
+  '2': '²',
+  '3': '³',
+  '4': '⁴',
+  '5': '⁵',
+  '6': '⁶',
+  '7': '⁷',
+  '8': '⁸',
+  '9': '⁹',
+};
+
+function toSuperscript(n: number): string {
+  return String(n)
+    .split('')
+    .map((ch) => SUPERSCRIPTS[ch] ?? ch)
+    .join('');
+}
+
+export function formatCombinationCount(count: bigint): string {
+  if (count <= 0n) return '0';
+  if (count < 1_000_000n) {
+    return count.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  const units: { threshold: bigint; suffix: string }[] = [
+    { threshold: 1_000_000_000_000_000_000n, suffix: 'Qi' },
+    { threshold: 1_000_000_000_000_000n, suffix: 'Q' },
+    { threshold: 1_000_000_000_000n, suffix: 'T' },
+    { threshold: 1_000_000_000n, suffix: 'B' },
+    { threshold: 1_000_000n, suffix: 'M' },
+  ];
+
+  const str = count.toString();
+  if (str.length > 21) {
+    const exponent = str.length - 1;
+    const lead = `${str[0]}.${str[1]}`;
+    return `${lead} × 10${toSuperscript(exponent)}`;
+  }
+
+  for (const unit of units) {
+    if (count >= unit.threshold) {
+      const scaled = Number((count * 10n) / unit.threshold) / 10;
+      const formatted = Number.isInteger(scaled) ? String(scaled) : scaled.toFixed(1);
+      return `${formatted}${unit.suffix}`;
+    }
+  }
+  return str;
+}
+
 export function createBlankHole(number: number, newId: () => string): CourseHole {
   return {
     id: newId(),

@@ -3,8 +3,10 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import type { SharedCourseSummary } from '../cloud';
 import {
   comboKey,
+  countCourseRandomLayouts,
   countRemovedConfiguredHoles,
   courseReadiness,
+  formatCombinationCount,
   isHoleReady,
   pruneInvalidParOverrides,
   resizeCourseHoles,
@@ -71,6 +73,7 @@ export function CourseEditorScreen({
     (!session || course.creatorId !== session.user.id);
 
   const readiness = courseReadiness(course);
+  const randomLayoutCount = readiness.isComplete ? countCourseRandomLayouts(course.holes) : 0n;
   const activeIdx = Math.min(selectedHoleIdx, Math.max(0, course.holes.length - 1));
   const hole = course.holes[activeIdx];
 
@@ -737,7 +740,9 @@ export function CourseEditorScreen({
             <Text style={shared.heroTitle}>{course.name.trim() || 'Untitled course'}</Text>
             <Text style={shared.heroBody}>
               {readiness.readyCount} of {readiness.intendedCount} holes ready
-              {readiness.isComplete ? ' · Ready to play offline' : ' · Tap any incomplete hole to finish it'}
+              {readiness.isComplete
+                ? ` · ${formatCombinationCount(randomLayoutCount)} possible random ${randomLayoutCount === 1n ? 'layout' : 'layouts'}`
+                : ' · Tap any incomplete hole to finish it'}
             </Text>
           </View>
 

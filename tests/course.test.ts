@@ -1,9 +1,11 @@
 import {
   comboKey,
+  countCourseRandomLayouts,
   countRemovedConfiguredHoles,
   courseReadiness,
   createCourseDraft,
   decodeCourse,
+  formatCombinationCount,
   pruneInvalidParOverrides,
   resizeCourseHoles,
   resolveCombinationPar,
@@ -88,4 +90,26 @@ test('decodeCourse round-trips valid courses and rejects corrupt data', () => {
       }),
     ),
   ).toThrow(/invalid/i);
+});
+
+test('counts and formats playable random layouts across small, 18-hole, and huge courses without overflow', () => {
+  // Practice Pines: (2x2) * (2x3) * (2x2) = 4 * 6 * 4 = 96.
+  expect(countCourseRandomLayouts(sampleCourse.holes)).toBe(96n);
+  expect(formatCombinationCount(96n)).toBe('96');
+  expect(formatCombinationCount(4096n)).toBe('4,096');
+
+  // 18 holes of 2 tees x 2 baskets = 4^18 = 68,719,476,736 (~68.7B).
+  const holes18 = Array.from({ length: 18 }, () => ({ tees: [1, 2], baskets: [1, 2] }));
+  const count18 = countCourseRandomLayouts(holes18);
+  expect(count18).toBe(68_719_476_736n);
+  expect(formatCombinationCount(count18)).toBe('68.7B');
+
+  // 27 holes of 3 tees x 4 baskets = 12^27 (exceeds Number.MAX_SAFE_INTEGER cleanly via BigInt).
+  const holes27 = Array.from({ length: 27 }, () => ({ tees: [1, 2, 3], baskets: [1, 2, 3, 4] }));
+  const count27 = countCourseRandomLayouts(holes27);
+  expect(count27 > 1_000_000_000_000_000_000_000n).toBe(true);
+  expect(formatCombinationCount(count27)).toMatch(/× 10/);
+
+  // Incomplete hole returns 0n.
+  expect(countCourseRandomLayouts([{ tees: [], baskets: [1] }])).toBe(0n);
 });

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { Course } from '../course';
+import { countCourseRandomLayouts, formatCombinationCount, type Course } from '../course';
 import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
 import {
   drawDoublesTeams,
@@ -67,6 +67,7 @@ export function RoundSetupScreen({
 
   const selectedLayoutInspection =
     selection.kind === 'layout' ? inspectLayoutAgainstCourse(selection.layout, course) : null;
+  const randomLayoutCount = useMemo(() => countCourseRandomLayouts(course.holes), [course.holes]);
 
   const roster = useMemo(() => names.map((n) => n.trim()).filter(Boolean), [names]);
 
@@ -249,7 +250,10 @@ export function RoundSetupScreen({
       <View style={shared.hero}>
         <Text style={shared.heroTag}>START ROUND</Text>
         <Text style={shared.heroTitle}>{course.name}</Text>
-        <Text style={shared.heroBody}>{course.holes.length} holes · Ready offline</Text>
+        <Text style={shared.heroBody}>
+          {course.holes.length} holes · {formatCombinationCount(randomLayoutCount)}{' '}
+          {randomLayoutCount === 1n ? 'possible layout' : 'possible random layouts'}
+        </Text>
       </View>
 
       {hasActiveRound && (
@@ -284,6 +288,12 @@ export function RoundSetupScreen({
           disabled={locked}
           onChange={(kind) => setSelection({ kind })}
         />
+        {selection.kind === 'random' && randomLayoutCount > 0n && (
+          <Text style={shared.caption}>
+            {formatCombinationCount(randomLayoutCount)} unique full-course{' '}
+            {randomLayoutCount === 1n ? 'layout' : 'layouts'} playable from this course’s tees &amp; baskets.
+          </Text>
+        )}
 
         {layouts.length > 0 && (
           <>
