@@ -47,6 +47,7 @@ import {
   Action,
   makeSharedStyles,
   ThemeProvider,
+  useKeyboardHeight,
   useTheme,
   type ThemePreference,
 } from './src/ui/theme';
@@ -88,6 +89,7 @@ function ScorecardShell({
 }: Props & { onLoadedTheme: (pref: ThemePreference) => void }) {
   const { colors, preference, cyclePreference } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+  const keyboardHeight = useKeyboardHeight();
 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -421,8 +423,12 @@ function ScorecardShell({
       >
         <ScrollView
           ref={scrollRef}
-          contentContainerStyle={shared.page}
+          contentContainerStyle={[
+            shared.page,
+            keyboardHeight > 0 && { paddingBottom: keyboardHeight + 48 },
+          ]}
           keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
         >
           {route.name === 'home' && (
             <HomeScreen
@@ -590,7 +596,7 @@ function ScorecardShell({
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {showBottomTabs && (
+      {showBottomTabs && keyboardHeight === 0 && (
         <BottomTabBar
           activeTab={route.name as TabName}
           hasActiveRound={activeRound !== null}

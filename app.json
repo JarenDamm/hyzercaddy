@@ -11,7 +11,8 @@
     },
     "android": {
       "package": "com.jarendamm.hyzercaddy",
-      "allowBackup": false
+      "allowBackup": false,
+      "softwareKeyboardLayoutMode": "resize"
     },
     "plugins": [
       "expo-sqlite",
