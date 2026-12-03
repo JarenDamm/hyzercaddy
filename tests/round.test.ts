@@ -4,8 +4,11 @@ import {
   decodeRound,
   drawHoleSelection,
   finishRound,
+  formatRoundSummary,
   isRoundComplete,
+  mergeRecentPlayers,
   moveToHole,
+  parseRecentPlayers,
   parseStrokes,
   sampleCourse,
   setHoleAvailableBaskets,
@@ -168,4 +171,21 @@ test('movable basket availability, group skip, round-only par adjustment, and fi
   expect(finished.status).toBe('finished');
   expect(finished.finishedAt).toBe('2026-12-02T18:00:00.000Z');
   expect(() => setScore(finished, 1, finished.players[0]!.id, 3)).toThrow(/Finished rounds/);
+});
+
+test('merges recent players case-insensitively and formats shareable round summary', () => {
+  expect(mergeRecentPlayers(['Alex', 'Sam'], ['taylor', 'alex', '  '])).toEqual([
+    'taylor',
+    'alex',
+    'Sam',
+  ]);
+  expect(parseRecentPlayers(JSON.stringify(['Alex', 'Taylor']))).toEqual(['Alex', 'Taylor']);
+  expect(parseRecentPlayers('corrupt')).toEqual([]);
+
+  const base = createRound(['Alex', 'Taylor'], () => String(++id));
+  const round = setScore(base, 0, base.players[0]!.id, 3);
+  const summary = formatRoundSummary(round);
+  expect(summary).toContain('HyzerCaddy — Practice Pines (Fixed)');
+  expect(summary).toContain('Alex:');
+  expect(summary).toContain('H1 (Par 3 · Short → Short):');
 });

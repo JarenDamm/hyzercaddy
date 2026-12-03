@@ -13,6 +13,7 @@ type Selection =
 type Props = {
   course: Course;
   layouts: PredefinedLayout[];
+  recentPlayers: string[];
   hasActiveRound: boolean;
   busy: boolean;
   locked: boolean;
@@ -25,6 +26,7 @@ type Props = {
 export function RoundSetupScreen({
   course,
   layouts,
+  recentPlayers,
   hasActiveRound,
   busy,
   locked,
@@ -139,6 +141,41 @@ export function RoundSetupScreen({
 
       <View style={shared.card}>
         <Text style={shared.sectionTitle}>Players</Text>
+        {recentPlayers.length > 0 && (
+          <View style={styles.recentWrap}>
+            <Text style={shared.caption}>Recent crew (tap to add):</Text>
+            <View style={shared.wrapRow}>
+              {recentPlayers.map((recent) => {
+                const lower = recent.toLowerCase();
+                const alreadyAdded = names.some((n) => n.trim().toLowerCase() === lower);
+                return (
+                  <Chip
+                    key={recent}
+                    label={`Quick add ${recent}`}
+                    selected={alreadyAdded}
+                    disabled={locked}
+                    onPress={() => {
+                      setFormError('');
+                      setNames((current) => {
+                        if (alreadyAdded) {
+                          const filtered = current.filter(
+                            (n) => n.trim().toLowerCase() !== lower,
+                          );
+                          return filtered.length ? filtered : [''];
+                        }
+                        const emptyIdx = current.findIndex((n) => !n.trim());
+                        if (emptyIdx >= 0) {
+                          return current.map((n, i) => (i === emptyIdx ? recent : n));
+                        }
+                        return [...current, recent];
+                      });
+                    }}
+                  />
+                );
+              })}
+            </View>
+          </View>
+        )}
         {names.map((name, index) => (
           <View style={styles.nameRow} key={index}>
             <TextInput
@@ -190,6 +227,7 @@ export function RoundSetupScreen({
 }
 
 const styles = StyleSheet.create({
+  recentWrap: { gap: 6 },
   nameRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   remove: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
   removeText: { fontSize: 25 },

@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -16,6 +17,7 @@ import {
   drawHoleSelection,
   finishRound,
   formatRelativePar,
+  formatRoundSummary,
   hasRecordedScores,
   isRoundComplete,
   moveToHole,
@@ -30,6 +32,7 @@ import {
   type Round,
   type Score,
 } from '../round';
+import { ScorecardGridModal } from './ScorecardGridModal';
 import {
   Action,
   Chip,
@@ -70,6 +73,7 @@ export function ScorecardScreen({
   const [showParEditor, setShowParEditor] = useState(false);
   const [showAvailability, setShowAvailability] = useState(false);
   const [subState, setSubState] = useState<{ basketId: string; par: number } | null>(null);
+  const [showGrid, setShowGrid] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -440,10 +444,19 @@ export function ScorecardScreen({
 
       {/* Scorecard Section Header */}
       <View style={shared.rowBetween}>
-        <Text style={shared.sectionTitle}>Scorecard</Text>
-        <Text accessibilityLiveRegion="polite" style={shared.caption}>
-          {busy ? 'Saving…' : hasPending ? 'Not saved' : 'Saved on this device'}
-        </Text>
+        <View>
+          <Text style={shared.sectionTitle}>Scorecard</Text>
+          <Text accessibilityLiveRegion="polite" style={shared.caption}>
+            {busy ? 'Saving…' : hasPending ? 'Not saved' : 'Saved on this device'}
+          </Text>
+        </View>
+        <Action
+          label="Full grid"
+          variant="secondary"
+          compact
+          disabled={locked}
+          onPress={() => setShowGrid(true)}
+        />
       </View>
 
       {round.players.map((player) => {
@@ -672,6 +685,23 @@ export function ScorecardScreen({
           </SafeAreaView>
         </KeyboardAvoidingView>
       </Modal>
+
+      {/* Full-Course Scorecard Grid Modal */}
+      <ScorecardGridModal
+        visible={showGrid}
+        round={round}
+        locked={locked}
+        onSelectHole={(holeIndex) => {
+          setShowGrid(false);
+          if (holeIndex !== round.currentHole) {
+            safeUpdate(() => moveToHole(round, holeIndex));
+          }
+        }}
+        onShare={() => {
+          void Share.share({ message: formatRoundSummary(round) }).catch(() => undefined);
+        }}
+        onClose={() => setShowGrid(false)}
+      />
 
       {/* Finish Round Confirmation Modal */}
       <Modal
