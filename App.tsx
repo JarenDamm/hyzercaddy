@@ -414,8 +414,17 @@ function ScorecardShell({
     preference === 'dark' ? '☾ Dark' : preference === 'light' ? '☀ Light' : '◐ Auto';
 
   return (
-    <SafeAreaView style={shared.safe} edges={['top', 'left', 'right', 'bottom']}>
+    <SafeAreaView style={[shared.safe, Platform.OS === 'web' && styles.webOuter]} edges={['top', 'left', 'right', 'bottom']}>
       <StatusBar style={colors.isDark ? 'light' : 'dark'} />
+      <View
+        style={[
+          shared.flex,
+          Platform.OS === 'web' && [
+            styles.webPhoneFrame,
+            { backgroundColor: colors.bg, borderColor: colors.border },
+          ],
+        ]}
+      >
 
       {/* Crisp Fixed Top Bar */}
       <View style={shared.header}>
@@ -637,6 +646,7 @@ function ScorecardShell({
           }}
         />
       )}
+      </View>
     </SafeAreaView>
   );
 }
@@ -659,6 +669,13 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  webOuter: { alignItems: 'center' },
+  webPhoneFrame: {
+    width: '100%',
+    maxWidth: 460,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+  },
   themeBtn: {
     borderWidth: 1,
     paddingHorizontal: 11,
