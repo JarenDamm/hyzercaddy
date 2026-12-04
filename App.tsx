@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Image,
   type ImageSourcePropType,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -225,6 +226,7 @@ function ScorecardShell({
   const writing = useRef(false);
 
   function scrollToTop() {
+    Keyboard.dismiss();
     scrollRef.current?.scrollTo({ y: 0, animated: false });
   }
 
@@ -709,6 +711,7 @@ function ScorecardShell({
             shared.page,
             keyboardHeight > 0 && { paddingBottom: keyboardHeight + 48 },
           ]}
+          keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
         >
