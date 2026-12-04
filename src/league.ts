@@ -2,8 +2,13 @@ import {
   drawDoublesTeams,
   formatSoloRuleLabel,
   formatTeamName,
+  type CtpReport,
   type DoublesTeamInput,
+  type Round,
+  type RoundMode,
 } from './round.ts';
+
+export type LeagueRole = 'player' | 'director';
 
 export type LeagueAttendee = {
   id: string;
@@ -23,6 +28,99 @@ export type ShotgunDrawResult = {
   usedFallbackHoles: boolean;
   fullCourseFallback: boolean;
 };
+
+export type LeagueEventState = {
+  courseId: string;
+  ctpHoleIndices: number[];
+  attendees: LeagueAttendee[];
+  buyInText: string;
+  roundMode: RoundMode;
+  drawResult: ShotgunDrawResult | null;
+  confirmedCtpWinners: Record<string, string>;
+};
+
+export function createEmptyLeagueEvent(courseId: string): LeagueEventState {
+  return {
+    courseId,
+    ctpHoleIndices: [],
+    attendees: [],
+    buyInText: '',
+    roundMode: 'random',
+    drawResult: null,
+    confirmedCtpWinners: {},
+  };
+}
+
+export function parseLeagueEventState(raw: string | null, fallbackCourseId: string): LeagueEventState {
+  if (!raw) return createEmptyLeagueEvent(fallbackCourseId);
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return createEmptyLeagueEvent(fallbackCourseId);
+    }
+    const obj = parsed as Record<string, unknown>;
+    const courseId = typeof obj.courseId === 'string' && obj.courseId ? obj.courseId : fallbackCourseId;
+    const ctpHoleIndices = Array.isArray(obj.ctpHoleIndices)
+      ? obj.ctpHoleIndices.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0)
+      : [];
+    const attendees: LeagueAttendee[] = Array.isArray(obj.attendees)
+      ? obj.attendees
+          .filter(
+            (a): a is LeagueAttendee =>
+              typeof a === 'object' &&
+              a !== null &&
+              typeof (a as Record<string, unknown>).id === 'string' &&
+              typeof (a as Record<string, unknown>).name === 'string' &&
+              typeof (a as Record<string, unknown>).paid === 'boolean',
+          )
+          .map((a) => ({ id: a.id, name: a.name, paid: a.paid }))
+      : [];
+    const buyInText = typeof obj.buyInText === 'string' ? obj.buyInText : '';
+    const roundMode: RoundMode = obj.roundMode === 'fixed' ? 'fixed' : 'random';
+    const drawResult =
+      typeof obj.drawResult === 'object' &&
+      obj.drawResult !== null &&
+      Array.isArray((obj.drawResult as Record<string, unknown>).cards)
+        ? (obj.drawResult as ShotgunDrawResult)
+        : null;
+    const confirmedCtpWinners: Record<string, string> = {};
+    if (typeof obj.confirmedCtpWinners === 'object' && obj.confirmedCtpWinners !== null && !Array.isArray(obj.confirmedCtpWinners)) {
+      for (const [k, v] of Object.entries(obj.confirmedCtpWinners as Record<string, unknown>)) {
+        if (typeof v === 'string' && v.trim()) confirmedCtpWinners[k] = v.trim();
+      }
+    }
+    return {
+      courseId,
+      ctpHoleIndices: Array.from(new Set(ctpHoleIndices)).sort((a, b) => a - b),
+      attendees,
+      buyInText,
+      roundMode,
+      drawResult,
+      confirmedCtpWinners,
+    };
+  } catch {
+    return createEmptyLeagueEvent(fallbackCourseId);
+  }
+}
+
+export function collectCtpReportsForCourse(
+  courseId: string,
+  rounds: readonly Round[],
+): Record<number, CtpReport[]> {
+  const byHole: Record<number, CtpReport[]> = {};
+  for (const round of rounds) {
+    if (round.course.id !== courseId) continue;
+    for (const report of round.ctpReports) {
+      const bucket = byHole[report.holeIndex] ?? [];
+      bucket.push(report);
+      byHole[report.holeIndex] = bucket;
+    }
+  }
+  for (const holeIdx of Object.keys(byHole)) {
+    byHole[Number(holeIdx)]!.sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
+  }
+  return byHole;
+}
 
 export function defaultPriorityHoles(holeCount: number): number[] {
   if (holeCount <= 0) return [];
@@ -188,6 +286,7 @@ export function formatLeagueDrawSummary(
   courseName: string,
   result: ShotgunDrawResult,
   buyInNote?: string,
+  ctpHoleNumbers?: readonly number[],
 ): string {
   const totalTeams = result.cards.reduce((sum, c) => sum + c.teams.length, 0);
   const totalPlayers = result.cards.reduce(
@@ -197,8 +296,11 @@ export function formatLeagueDrawSummary(
   const lines: string[] = [
     `HyzerCaddy Doubles Draw — ${courseName}`,
     `${result.cards.length} ${result.cards.length === 1 ? 'card' : 'cards'} · ${totalTeams} ${totalTeams === 1 ? 'team' : 'teams'} (${totalPlayers} players)${buyInNote ? ` · ${buyInNote}` : ''}`,
-    '',
   ];
+  if (ctpHoleNumbers && ctpHoleNumbers.length > 0) {
+    lines.push(`CTP Holes: ${ctpHoleNumbers.map((n) => `Hole ${n}`).join(', ')}`);
+  }
+  lines.push('');
 
   for (const card of result.cards) {
     const isLarger = card.teams.length >= 3;

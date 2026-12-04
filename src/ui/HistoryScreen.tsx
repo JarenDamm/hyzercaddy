@@ -168,6 +168,22 @@ export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
           ))}
         </View>
 
+        {selected.ctpReports.length > 0 && (
+          <View style={shared.card}>
+            <Text style={shared.sectionTitle}>CTP flag reports</Text>
+            {selected.ctpHoleIndices.map((holeIdx) => {
+              const reports = selected.ctpReports.filter((r) => r.holeIndex === holeIdx);
+              if (reports.length === 0) return null;
+              const latest = reports[reports.length - 1]!;
+              return (
+                <Text key={holeIdx} style={shared.body}>
+                  Hole {latest.holeNumber}: {reports.map((r) => r.playerName).join(' → ')}
+                </Text>
+              );
+            })}
+          </View>
+        )}
+
         <Action
           label="Share scorecard"
           onPress={() => {

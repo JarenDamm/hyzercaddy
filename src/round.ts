@@ -51,6 +51,14 @@ export type RoundHole = {
   scores: Record<string, Score>;
 };
 
+export type CtpReport = {
+  id: string;
+  holeIndex: number;
+  holeNumber: number;
+  playerName: string;
+  recordedAt: string;
+};
+
 export type Round = {
   schemaVersion: 2;
   id: string;
@@ -65,6 +73,8 @@ export type Round = {
   holes: RoundHole[];
   startingHole: number;
   currentHole: number;
+  ctpHoleIndices: number[];
+  ctpReports: CtpReport[];
 };
 
 export type CreateRoundOptions = {
@@ -74,6 +84,7 @@ export type CreateRoundOptions = {
   format?: RoundFormat;
   teams?: DoublesTeamInput[];
   startingHole?: number;
+  ctpHoleIndices?: number[];
   newId: () => string;
   now?: Date;
 };
@@ -85,6 +96,7 @@ export type CreateRoundFromLayoutOptions = {
   format?: RoundFormat;
   teams?: DoublesTeamInput[];
   startingHole?: number;
+  ctpHoleIndices?: number[];
   newId: () => string;
   now?: Date;
 };
@@ -197,6 +209,19 @@ function resolveStartingHole(startingHole: number | undefined, holeCount: number
   return index;
 }
 
+function sanitizeCtpHoleIndices(indices: readonly number[] | undefined, holeCount: number): number[] {
+  if (!indices || indices.length === 0) return [];
+  const seen = new Set<number>();
+  const valid: number[] = [];
+  for (const idx of indices) {
+    if (Number.isInteger(idx) && idx >= 0 && idx < holeCount && !seen.has(idx)) {
+      seen.add(idx);
+      valid.push(idx);
+    }
+  }
+  return valid.sort((a, b) => a - b);
+}
+
 export function createRoundFromCourse({
   course,
   names,
@@ -204,6 +229,7 @@ export function createRoundFromCourse({
   format = 'singles',
   teams,
   startingHole = 0,
+  ctpHoleIndices,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -213,6 +239,7 @@ export function createRoundFromCourse({
   }
   const players = buildRoundPlayers(names, format, teams, newId);
   const startIdx = resolveStartingHole(startingHole, course.holes.length);
+  const validCtpHoles = sanitizeCtpHoleIndices(ctpHoleIndices, course.holes.length);
   const holes: RoundHole[] = course.holes.map((hole) => {
     const tees = hole.tees.map((t) => ({ ...t }));
     const baskets = hole.baskets.map((b) => ({ ...b }));
@@ -268,6 +295,8 @@ export function createRoundFromCourse({
     holes,
     startingHole: startIdx,
     currentHole: startIdx,
+    ctpHoleIndices: validCtpHoles,
+    ctpReports: [],
   };
 }
 
@@ -278,6 +307,7 @@ export function createRoundFromLayout({
   format = 'singles',
   teams,
   startingHole = 0,
+  ctpHoleIndices,
   newId,
   now = new Date(),
 }: CreateRoundFromLayoutOptions): Round {
@@ -296,6 +326,7 @@ export function createRoundFromLayout({
   }
   const players = buildRoundPlayers(names, format, teams, newId);
   const startIdx = resolveStartingHole(startingHole, layout.holes.length);
+  const validCtpHoles = sanitizeCtpHoleIndices(ctpHoleIndices, layout.holes.length);
   const holeMap = new Map(course.holes.map((hole) => [hole.id, hole]));
   const holes: RoundHole[] = layout.holes.map((entry, idx) => {
     const courseHole = holeMap.get(entry.holeId)!;
@@ -349,6 +380,8 @@ export function createRoundFromLayout({
     holes,
     startingHole: startIdx,
     currentHole: startIdx,
+    ctpHoleIndices: validCtpHoles,
+    ctpReports: [],
   };
 }
 
@@ -650,6 +683,40 @@ export function moveToHole(round: Round, index: number): Round {
   return { ...round, currentHole: index };
 }
 
+// Logs an individual player's CTP flag claim on a designated CTP hole, retaining all prior
+// reports on the round so the league director can review and confirm the final CTP winner.
+export function recordCtpClaim(
+  round: Round,
+  holeIndex: number,
+  playerName: string,
+  newId: () => string,
+  now = new Date(),
+): Round {
+  if (round.status !== 'active') {
+    throw new Error('Finished rounds cannot be modified.');
+  }
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (!round.ctpHoleIndices.includes(holeIndex)) {
+    throw new Error('This hole is not marked as a CTP prize hole for this round.');
+  }
+  const cleanedName = playerName.trim();
+  if (!cleanedName) {
+    throw new Error('Select the individual player who set or moved the CTP flag.');
+  }
+  const report: CtpReport = {
+    id: newId(),
+    holeIndex,
+    holeNumber: hole.number,
+    playerName: cleanedName,
+    recordedAt: now.toISOString(),
+  };
+  return {
+    ...round,
+    ctpReports: [...round.ctpReports, report],
+  };
+}
+
 // Returns 0-based hole indices in the order the group plays them, wrapping around
 // from the final course hole back to hole 1 for shotgun / custom starting holes.
 export function roundPlayOrder(round: Pick<Round, 'holes' | 'startingHole'>): number[] {
@@ -889,6 +956,16 @@ export function formatRoundSummary(round: Round): string {
     lines.push(`H${hole.number} (Par ${hole.par} · ${target}): ${playerScores}`);
   }
 
+  if (round.ctpReports.length > 0) {
+    lines.push('', 'CTP Flag Reports:');
+    for (const holeIdx of round.ctpHoleIndices) {
+      const reports = round.ctpReports.filter((r) => r.holeIndex === holeIdx);
+      if (reports.length === 0) continue;
+      const latest = reports[reports.length - 1]!;
+      lines.push(`  • Hole ${latest.holeNumber}: ${latest.playerName} (${reports.length} ${reports.length === 1 ? 'report' : 'reports'})`);
+    }
+  }
+
   return lines.join('\n');
 }
 
@@ -1018,6 +1095,8 @@ function decodeV1Round(round: Record<string, unknown>): Round {
     holes: upgradedHoles,
     startingHole: 0,
     currentHole: round.currentHole as number,
+    ctpHoleIndices: [],
+    ctpReports: [],
   };
 }
 
@@ -1108,11 +1187,40 @@ export function decodeRound(json: string): Round {
     holeIds.add(id);
   }
 
+  const holeCount = round.holes.length;
+  const rawCtpHoles = Array.isArray(round.ctpHoleIndices)
+    ? round.ctpHoleIndices.filter(
+        (idx): idx is number =>
+          typeof idx === 'number' && Number.isInteger(idx) && idx >= 0 && idx < holeCount,
+      )
+    : [];
+  const rawCtpReports: CtpReport[] = Array.isArray(round.ctpReports)
+    ? round.ctpReports
+        .filter(
+          (r): r is CtpReport =>
+            isObject(r) &&
+            typeof r.id === 'string' &&
+            r.id.length > 0 &&
+            typeof r.holeIndex === 'number' &&
+            Number.isInteger(r.holeIndex) &&
+            r.holeIndex >= 0 &&
+            r.holeIndex < holeCount &&
+            typeof r.holeNumber === 'number' &&
+            Number.isSafeInteger(r.holeNumber) &&
+            typeof r.playerName === 'string' &&
+            r.playerName.trim().length > 0 &&
+            typeof r.recordedAt === 'string',
+        )
+        .map((r) => ({ ...r }))
+    : [];
+
   return {
     ...(round as Round),
     format: (round.format as RoundFormat | undefined) ?? 'singles',
     layout: (round.layout as { id: string; name: string } | null | undefined) ?? null,
     startingHole: (round.startingHole as number | undefined) ?? 0,
+    ctpHoleIndices: Array.from(new Set(rawCtpHoles)).sort((a, b) => a - b),
+    ctpReports: rawCtpReports,
     holes: (round.holes as RoundHole[]).map((hole) => ({
       ...hole,
       obNotes: hole.obNotes ?? '',

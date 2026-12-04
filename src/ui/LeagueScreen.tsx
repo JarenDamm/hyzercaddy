@@ -2,17 +2,19 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { courseReadiness, sampleCourse, type Course } from '../course';
 import {
+  collectCtpReportsForCourse,
   defaultPriorityHoles,
   formatLeagueDrawSummary,
   runMasterShotgunDraw,
   sanitizePriorityHoles,
-  type LeagueAttendee,
   type LeagueCard,
-  type ShotgunDrawResult,
+  type LeagueEventState,
+  type LeagueRole,
 } from '../league';
 import {
   formatSoloRuleLabel,
   formatTeamName,
+  type Round,
   type RoundMode,
   type SoloRule,
 } from '../round';
@@ -20,24 +22,35 @@ import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './th
 
 type Props = {
   courses: Course[];
+  rounds: Round[];
   recentPlayers: string[];
   savedPriorityHoles: Record<string, number[]>;
+  leagueEvent: LeagueEventState;
   hasActiveRound: boolean;
   locked: boolean;
   newId: () => string;
   rng?: () => number;
+  onUpdateLeagueEvent: (updater: (current: LeagueEventState) => LeagueEventState) => void;
   onSavePriorityHoles: (courseId: string, indices: number[]) => void;
-  onStartCardRound: (course: Course, card: LeagueCard, mode: RoundMode) => void;
+  onStartCardRound: (
+    course: Course,
+    card: LeagueCard,
+    mode: RoundMode,
+    ctpHoleIndices: number[],
+  ) => void;
 };
 
 export function LeagueScreen({
   courses,
+  rounds,
   recentPlayers,
   savedPriorityHoles,
+  leagueEvent,
   hasActiveRound,
   locked,
   newId,
   rng = Math.random,
+  onUpdateLeagueEvent,
   onSavePriorityHoles,
   onStartCardRound,
 }: Props) {
@@ -49,11 +62,13 @@ export function LeagueScreen({
     [courses],
   );
 
-  const [selectedCourseId, setSelectedCourseId] = useState<string>(
-    playableCourses[0]?.id ?? sampleCourse.id,
-  );
   const selectedCourse =
-    playableCourses.find((c) => c.id === selectedCourseId) ?? playableCourses[0] ?? sampleCourse;
+    playableCourses.find((c) => c.id === leagueEvent.courseId) ?? playableCourses[0] ?? sampleCourse;
+
+  const [role, setRole] = useState<LeagueRole>('player');
+  const [playerSearch, setPlayerSearch] = useState('');
+  const [newPlayerName, setNewPlayerName] = useState('');
+  const [drawError, setDrawError] = useState('');
 
   const priorityHoles = useMemo(() => {
     const saved = savedPriorityHoles[selectedCourse.id];
@@ -64,25 +79,41 @@ export function LeagueScreen({
     return defaultPriorityHoles(selectedCourse.holes.length);
   }, [savedPriorityHoles, selectedCourse]);
 
-  const [attendees, setAttendees] = useState<LeagueAttendee[]>([]);
-  const [newPlayerName, setNewPlayerName] = useState('');
-  const [buyInText, setBuyInText] = useState('');
-  const [roundMode, setRoundMode] = useState<RoundMode>('random');
-  const [drawResult, setDrawResult] = useState<ShotgunDrawResult | null>(null);
-  const [drawError, setDrawError] = useState('');
+  const validCtpHoles = useMemo(
+    () =>
+      leagueEvent.ctpHoleIndices
+        .filter((idx) => idx >= 0 && idx < selectedCourse.holes.length)
+        .sort((a, b) => a - b),
+    [leagueEvent.ctpHoleIndices, selectedCourse.holes.length],
+  );
+
+  const ctpReportsByHole = useMemo(
+    () => collectCtpReportsForCourse(selectedCourse.id, rounds),
+    [selectedCourse.id, rounds],
+  );
 
   const buyInAmount = useMemo(() => {
-    const n = Number(buyInText.trim());
+    const n = Number(leagueEvent.buyInText.trim());
     return Number.isFinite(n) && n > 0 ? n : 0;
-  }, [buyInText]);
+  }, [leagueEvent.buyInText]);
 
-  const paidCount = attendees.filter((a) => a.paid).length;
+  const paidCount = leagueEvent.attendees.filter((a) => a.paid).length;
+  const buyInSummary =
+    leagueEvent.attendees.length > 0
+      ? buyInAmount > 0
+        ? `${paidCount}/${leagueEvent.attendees.length} paid ($${(paidCount * buyInAmount).toFixed(0)} pot)`
+        : `${paidCount}/${leagueEvent.attendees.length} paid`
+      : '';
 
   function addAttendee(rawName: string) {
     const trimmed = rawName.trim();
     if (!trimmed) return;
-    setAttendees((current) => [...current, { id: newId(), name: trimmed, paid: false }]);
-    setDrawResult(null);
+    onUpdateLeagueEvent((curr) => ({
+      ...curr,
+      courseId: selectedCourse.id,
+      attendees: [...curr.attendees, { id: newId(), name: trimmed, paid: false }],
+      drawResult: null,
+    }));
     setDrawError('');
   }
 
@@ -98,11 +129,21 @@ export function LeagueScreen({
       ? priorityHoles.filter((idx) => idx !== holeIndex)
       : [...priorityHoles, holeIndex];
     onSavePriorityHoles(selectedCourse.id, next);
-    setDrawResult(null);
+    onUpdateLeagueEvent((curr) => ({ ...curr, drawResult: null }));
+  }
+
+  function toggleCtpHole(holeIndex: number) {
+    onUpdateLeagueEvent((curr) => {
+      const exists = curr.ctpHoleIndices.includes(holeIndex);
+      const next = exists
+        ? curr.ctpHoleIndices.filter((idx) => idx !== holeIndex)
+        : [...curr.ctpHoleIndices, holeIndex].sort((a, b) => a - b);
+      return { ...curr, courseId: selectedCourse.id, ctpHoleIndices: next };
+    });
   }
 
   function handleMasterRandomize() {
-    const roster = attendees.map((a) => a.name.trim()).filter(Boolean);
+    const roster = leagueEvent.attendees.map((a) => a.name.trim()).filter(Boolean);
     if (roster.length < 2) {
       setDrawError('Check in at least 2 players before running the shotgun draw.');
       return;
@@ -116,410 +157,784 @@ export function LeagueScreen({
         holeNumbers: selectedCourse.holes.map((h) => h.number),
         rng,
       });
-      setDrawResult(result);
+      onUpdateLeagueEvent((curr) => ({
+        ...curr,
+        courseId: selectedCourse.id,
+        drawResult: result,
+      }));
     } catch (error) {
       setDrawError((error as Error).message);
     }
   }
 
   function setSoloRule(cardIdx: number, teamIdx: number, rule: SoloRule) {
-    setDrawResult((current) => {
-      if (!current) return null;
+    onUpdateLeagueEvent((curr) => {
+      if (!curr.drawResult) return curr;
       return {
-        ...current,
-        cards: current.cards.map((card, cIdx) =>
-          cIdx === cardIdx
-            ? {
-                ...card,
-                teams: card.teams.map((team, tIdx) =>
-                  tIdx === teamIdx ? { ...team, soloRule: rule } : team,
-                ),
-              }
-            : card,
-        ),
+        ...curr,
+        drawResult: {
+          ...curr.drawResult,
+          cards: curr.drawResult.cards.map((card, cIdx) =>
+            cIdx === cardIdx
+              ? {
+                  ...card,
+                  teams: card.teams.map((team, tIdx) =>
+                    tIdx === teamIdx ? { ...team, soloRule: rule } : team,
+                  ),
+                }
+              : card,
+          ),
+        },
       };
     });
   }
 
-  const buyInSummary =
-    attendees.length > 0
-      ? buyInAmount > 0
-        ? `${paidCount}/${attendees.length} paid ($${(paidCount * buyInAmount).toFixed(0)} pot)`
-        : `${paidCount}/${attendees.length} paid`
-      : '';
+  function confirmCtpWinner(holeIndex: number, winnerName: string | null) {
+    onUpdateLeagueEvent((curr) => {
+      const nextWinners = { ...curr.confirmedCtpWinners };
+      if (winnerName && winnerName.trim()) {
+        nextWinners[String(holeIndex)] = winnerName.trim();
+      } else {
+        delete nextWinners[String(holeIndex)];
+      }
+      return { ...curr, confirmedCtpWinners: nextWinners };
+    });
+  }
+
+  const drawResult = leagueEvent.drawResult;
+  const searchTerm = playerSearch.trim().toLowerCase();
+  const visiblePlayerCards = useMemo(() => {
+    if (!drawResult) return [];
+    if (!searchTerm) return drawResult.cards;
+    return drawResult.cards.filter((card) =>
+      card.teams.some((team) =>
+        team.members.some((member) => member.toLowerCase().includes(searchTerm)),
+      ),
+    );
+  }, [drawResult, searchTerm]);
+
+  const ctpHoleNumbers = validCtpHoles.map(
+    (idx) => selectedCourse.holes[idx]?.number ?? idx + 1,
+  );
 
   return (
     <>
-      <View style={shared.hero}>
-        <Text style={shared.heroTag}>LEAGUE · SHOTGUN DOUBLES</Text>
-        <Text style={shared.heroTitle}>Master Shotgun Draw</Text>
-        <Text style={shared.heroBody}>
-          Set priority starting holes, check in players, and randomize doubles teams &amp; starting
-          cards in one tap.
-        </Text>
-      </View>
+      <SegmentedControl<LeagueRole>
+        options={[
+          { value: 'player', label: 'Player' },
+          { value: 'director', label: 'Director' },
+        ]}
+        value={role}
+        disabled={locked}
+        onChange={setRole}
+      />
 
-      {hasActiveRound && (
-        <View style={shared.noteBox}>
-          <Text style={shared.noteTitle}>ACTIVE ROUND IN PROGRESS</Text>
-          <Text style={shared.noteText}>
-            Starting a card scorecard below will replace your current active round unless you finish
-            it first.
-          </Text>
-        </View>
-      )}
-
-      {/* Course Selector */}
-      <View style={shared.card}>
-        <Text style={shared.sectionTitle}>League course</Text>
-        <View style={shared.wrapRow}>
-          {playableCourses.map((course) => (
-            <Chip
-              key={course.id}
-              label={`${course.name} (${course.holes.length}h)`}
-              selected={course.id === selectedCourse.id}
-              disabled={locked}
-              onPress={() => {
-                setSelectedCourseId(course.id);
-                setDrawResult(null);
-              }}
-            />
-          ))}
-        </View>
-      </View>
-
-      {/* Priority Starting Holes */}
-      <View style={shared.card}>
-        <View style={shared.rowBetween}>
-          <View style={shared.flex}>
-            <Text style={shared.sectionTitle}>Priority starting holes</Text>
-            <Text style={shared.caption}>
-              Tap holes in priority order. Larger 3-team cards go to the active hole with the
-              biggest gap behind it.
+      {role === 'player' ? (
+        <>
+          <View style={shared.hero}>
+            <Text style={shared.heroTag}>LEAGUE NIGHT · PLAYER VIEW</Text>
+            <Text style={shared.heroTitle}>{selectedCourse.name}</Text>
+            <Text style={shared.heroBody}>
+              {drawResult
+                ? `${drawResult.cards.length} starting ${drawResult.cards.length === 1 ? 'card' : 'cards'} · ${drawResult.cards.reduce((s, c) => s + c.teams.length, 0)} teams${validCtpHoles.length > 0 ? ` · ${validCtpHoles.length} CTP ${validCtpHoles.length === 1 ? 'hole' : 'holes'}` : ''}`
+                : 'Find your starting hole, partner, and active CTP holes once the director runs the draw.'}
             </Text>
           </View>
-          <Action
-            label="Reset"
-            variant="ghost"
-            compact
-            disabled={locked}
-            onPress={() => {
-              onSavePriorityHoles(selectedCourse.id, defaultPriorityHoles(selectedCourse.holes.length));
-              setDrawResult(null);
-            }}
-          />
-        </View>
 
-        <Text style={[styles.priorityOrderText, { color: colors.primary }]}>
-          {priorityHoles.length > 0
-            ? `Order: ${priorityHoles.map((idx) => `H${selectedCourse.holes[idx]?.number ?? idx + 1}`).join(' → ')}`
-            : 'No priority holes selected (will default to Hole 1, 2, 3…)'}
-        </Text>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.holeStrip}
-        >
-          {selectedCourse.holes.map((hole, idx) => {
-            const rank = priorityHoles.indexOf(idx);
-            const selected = rank >= 0;
-            return (
-              <Pressable
-                key={hole.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Priority hole ${hole.number}${selected ? `, priority ${rank + 1}` : ''}`}
-                accessibilityState={{ selected, disabled: locked }}
-                disabled={locked}
-                onPress={() => togglePriorityHole(idx)}
-                style={[
-                  styles.holePill,
-                  {
-                    backgroundColor: selected ? colors.primary : colors.surfaceAlt,
-                    borderColor: selected ? colors.primary : colors.border,
-                  },
-                  locked && shared.dim,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.holePillNum,
-                    { color: selected ? colors.primaryText : colors.text },
-                  ]}
-                >
-                  H{hole.number}
-                </Text>
-                {selected && (
-                  <Text style={[styles.holePillRank, { color: colors.primaryText }]}>
-                    #{rank + 1}
-                  </Text>
-                )}
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
-
-      {/* Attendance & Buy-In Check-In */}
-      <View style={shared.card}>
-        <View style={shared.rowBetween}>
-          <Text style={shared.sectionTitle}>Attendance ({attendees.length})</Text>
-          {!!buyInSummary && <Text style={shared.caption}>{buyInSummary}</Text>}
-        </View>
-
-        <View style={shared.row}>
-          <TextInput
-            accessibilityLabel="Buy-in amount"
-            keyboardType="decimal-pad"
-            placeholder="Buy-in $ (optional)"
-            placeholderTextColor={colors.muted}
-            value={buyInText}
-            editable={!locked}
-            style={[shared.input, styles.buyInInput]}
-            onChangeText={setBuyInText}
-          />
-          <Text style={[shared.caption, shared.flex]}>
-            Collect cash/Venmo outside the app and tap Paid below.
-          </Text>
-        </View>
-
-        {recentPlayers.length > 0 && (
-          <View style={styles.recentWrap}>
-            <Text style={shared.caption}>Recent players (tap to check in):</Text>
-            <View style={shared.wrapRow}>
-              {recentPlayers.map((recent) => {
-                const lower = recent.toLowerCase();
-                const checkedIn = attendees.some((a) => a.name.trim().toLowerCase() === lower);
+          {validCtpHoles.length > 0 && (
+            <View style={shared.card}>
+              <Text style={shared.sectionTitle}>CTP prize holes</Text>
+              <Text style={shared.caption}>
+                Log individual flag claims right from your card’s scorecard when you reach a CTP hole.
+              </Text>
+              {validCtpHoles.map((holeIdx) => {
+                const holeNum = selectedCourse.holes[holeIdx]?.number ?? holeIdx + 1;
+                const reports = ctpReportsByHole[holeIdx] ?? [];
+                const latest = reports[reports.length - 1];
+                const confirmed = leagueEvent.confirmedCtpWinners[String(holeIdx)];
                 return (
-                  <Chip
-                    key={recent}
-                    label={`Check in ${recent}`}
-                    selected={checkedIn}
-                    disabled={locked}
-                    onPress={() => {
-                      if (checkedIn) {
-                        setAttendees((curr) =>
-                          curr.filter((a) => a.name.trim().toLowerCase() !== lower),
-                        );
-                        setDrawResult(null);
-                      } else {
-                        addAttendee(recent);
-                      }
-                    }}
-                  />
+                  <View
+                    key={holeIdx}
+                    style={[
+                      styles.ctpRow,
+                      { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={[styles.ctpBadge, { backgroundColor: colors.accentSoft }]}>
+                      <Text style={[styles.ctpBadgeText, { color: colors.accentSoftText }]}>
+                        CTP H{holeNum}
+                      </Text>
+                    </View>
+                    <View style={shared.flex}>
+                      <Text style={[styles.teamLabel, { color: colors.text }]}>
+                        {confirmed
+                          ? `Confirmed winner: ${confirmed}`
+                          : latest
+                            ? `Current flag: ${latest.playerName}`
+                            : 'Open — no flag reported yet'}
+                      </Text>
+                      {reports.length > 0 && (
+                        <Text style={shared.caption}>
+                          {reports.length} flag {reports.length === 1 ? 'report' : 'reports'} logged
+                        </Text>
+                      )}
+                    </View>
+                  </View>
                 );
               })}
             </View>
-          </View>
-        )}
+          )}
 
-        <View style={shared.row}>
-          <TextInput
-            accessibilityLabel="Check-in player name"
-            placeholder="Player name"
-            placeholderTextColor={colors.muted}
-            value={newPlayerName}
-            editable={!locked}
-            autoCapitalize="words"
-            returnKeyType="done"
-            style={shared.input}
-            onChangeText={setNewPlayerName}
-            onSubmitEditing={handleAddInput}
-          />
-          <Action
-            label="Add"
-            accessibilityLabel="Add player to league check-in"
-            variant="secondary"
-            compact
-            disabled={locked || !newPlayerName.trim()}
-            onPress={handleAddInput}
-          />
-        </View>
-
-        {attendees.map((person) => (
-          <View
-            key={person.id}
-            style={[styles.attendeeRow, { borderBottomColor: colors.border }]}
-          >
-            <Text style={[styles.attendeeName, { color: colors.text }]} numberOfLines={1}>
-              {person.name}
-            </Text>
-            <View style={shared.row}>
-              <Chip
-                label={person.paid ? 'Paid ✓' : 'Unpaid'}
-                selected={person.paid}
+          {!drawResult ? (
+            <View style={shared.card}>
+              <Text style={shared.sectionTitle}>No league draw active yet</Text>
+              <Text style={shared.body}>
+                Once the League Director checks in players and runs Master Randomize, every card’s
+                starting hole and team pairings will appear right here.
+              </Text>
+              <Action
+                label="Open Director setup"
+                variant="secondary"
+                compact
                 disabled={locked}
-                onPress={() =>
-                  setAttendees((curr) =>
-                    curr.map((item) =>
-                      item.id === person.id ? { ...item, paid: !item.paid } : item,
-                    ),
-                  )
-                }
+                onPress={() => setRole('director')}
               />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${person.name} from check-in`}
-                disabled={locked}
-                onPress={() => {
-                  setAttendees((curr) => curr.filter((item) => item.id !== person.id));
-                  setDrawResult(null);
-                }}
-                style={styles.removeBtn}
-              >
-                <Text style={[styles.removeText, { color: colors.muted }]}>×</Text>
-              </Pressable>
             </View>
+          ) : (
+            <View style={shared.card}>
+              <View style={shared.rowBetween}>
+                <Text style={shared.sectionTitle}>Tonight’s cards</Text>
+                <Text style={shared.caption}>
+                  {leagueEvent.roundMode === 'random' ? 'Randomized holes' : 'Fixed layout'}
+                </Text>
+              </View>
+
+              <TextInput
+                accessibilityLabel="Find player in league cards"
+                placeholder="Find your name…"
+                placeholderTextColor={colors.muted}
+                value={playerSearch}
+                editable={!locked}
+                style={shared.input}
+                onChangeText={setPlayerSearch}
+              />
+
+              {visiblePlayerCards.length === 0 ? (
+                <Text style={shared.caption}>No card matches “{playerSearch.trim()}”.</Text>
+              ) : (
+                visiblePlayerCards.map((card) => (
+                  <View
+                    key={card.startingHoleIndex}
+                    style={[
+                      styles.cardBox,
+                      { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={shared.rowBetween}>
+                      <Text style={[styles.cardHoleTitle, { color: colors.text }]}>
+                        Starting Hole {card.startingHoleNumber}
+                      </Text>
+                      <View
+                        style={[
+                          styles.cardBadge,
+                          {
+                            backgroundColor:
+                              card.teams.length >= 3 ? colors.accentSoft : colors.parBg,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.cardBadgeText,
+                            {
+                              color:
+                                card.teams.length >= 3 ? colors.accentSoftText : colors.parText,
+                            },
+                          ]}
+                        >
+                          {card.teams.length} {card.teams.length === 1 ? 'TEAM' : 'TEAMS'}
+                        </Text>
+                      </View>
+                    </View>
+
+                    {card.teams.map((team, tIdx) => (
+                      <View key={tIdx} style={shared.rowBetween}>
+                        <Text style={[styles.teamLabel, { color: colors.text }]}>
+                          • {formatTeamName(team.members)}
+                        </Text>
+                        {team.members.length === 1 && (
+                          <Text style={shared.caption}>
+                            Solo · {formatSoloRuleLabel(team.soloRule ?? 'mulligan')}
+                          </Text>
+                        )}
+                      </View>
+                    ))}
+
+                    <Action
+                      label={`Start Hole ${card.startingHoleNumber} scorecard`}
+                      compact
+                      disabled={locked}
+                      onPress={() =>
+                        onStartCardRound(selectedCourse, card, leagueEvent.roundMode, validCtpHoles)
+                      }
+                    />
+                  </View>
+                ))
+              )}
+            </View>
+          )}
+        </>
+      ) : (
+        <>
+          <View style={shared.hero}>
+            <Text style={shared.heroTag}>LEAGUE DIRECTOR · SETUP &amp; MANAGEMENT</Text>
+            <Text style={shared.heroTitle}>Director Console</Text>
+            <Text style={shared.heroBody}>
+              Configure priority starting holes, mark CTP prize holes, check in players &amp;
+              buy-ins, and run Master Randomize.
+            </Text>
           </View>
-        ))}
 
-        {!!drawError && (
-          <Text accessibilityRole="alert" style={shared.error}>
-            {drawError}
-          </Text>
-        )}
-
-        <Action
-          label={drawResult ? 'Redraw teams & cards' : 'Master randomize teams & cards'}
-          variant="amber"
-          disabled={locked || attendees.length < 2}
-          onPress={handleMasterRandomize}
-        />
-      </View>
-
-      {/* Generated Shotgun Cards */}
-      {drawResult && drawResult.cards.length > 0 && (
-        <View style={shared.card}>
-          <View style={shared.rowBetween}>
-            <View style={shared.flex}>
-              <Text style={shared.eyebrow}>SHOTGUN DRAW READY</Text>
-              <Text style={shared.sectionTitle}>
-                {drawResult.cards.length} {drawResult.cards.length === 1 ? 'card' : 'cards'} ·{' '}
-                {drawResult.cards.reduce((s, c) => s + c.teams.length, 0)} teams
+          {hasActiveRound && (
+            <View style={shared.noteBox}>
+              <Text style={shared.noteTitle}>ACTIVE ROUND IN PROGRESS</Text>
+              <Text style={shared.noteText}>
+                Starting a card scorecard below will replace your current active round unless you
+                finish it first.
               </Text>
             </View>
-            <Action
-              label="Share draw"
-              variant="secondary"
-              compact
-              disabled={locked}
-              onPress={() => {
-                void Share.share({
-                  message: formatLeagueDrawSummary(selectedCourse.name, drawResult, buyInSummary),
-                }).catch(() => undefined);
-              }}
-            />
+          )}
+
+          {/* Course Selector */}
+          <View style={shared.card}>
+            <Text style={shared.sectionTitle}>League course</Text>
+            <View style={shared.wrapRow}>
+              {playableCourses.map((course) => (
+                <Chip
+                  key={course.id}
+                  label={`${course.name} (${course.holes.length}h)`}
+                  selected={course.id === selectedCourse.id}
+                  disabled={locked}
+                  onPress={() =>
+                    onUpdateLeagueEvent((curr) => ({
+                      ...curr,
+                      courseId: course.id,
+                      ctpHoleIndices: [],
+                      drawResult: null,
+                      confirmedCtpWinners: {},
+                    }))
+                  }
+                />
+              ))}
+            </View>
           </View>
 
-          {drawResult.fullCourseFallback && (
-            <Text style={shared.caption}>
-              Full course occupied — 3-team card defaulted to Hole 1.
-            </Text>
-          )}
-          {drawResult.usedFallbackHoles && (
-            <Text style={shared.caption}>
-              More cards than priority holes — filled additional starting holes automatically.
-            </Text>
-          )}
+          {/* Priority Starting Holes */}
+          <View style={shared.card}>
+            <View style={shared.rowBetween}>
+              <View style={shared.flex}>
+                <Text style={shared.sectionTitle}>Priority starting holes</Text>
+                <Text style={shared.caption}>
+                  Tap holes in priority order. Larger 3-team cards go to the active hole with the
+                  biggest gap behind it.
+                </Text>
+              </View>
+              <Action
+                label="Reset"
+                variant="ghost"
+                compact
+                disabled={locked}
+                onPress={() => {
+                  onSavePriorityHoles(
+                    selectedCourse.id,
+                    defaultPriorityHoles(selectedCourse.holes.length),
+                  );
+                  onUpdateLeagueEvent((curr) => ({ ...curr, drawResult: null }));
+                }}
+              />
+            </View>
 
-          <Text style={shared.caption}>Round mode when launching a card scorecard:</Text>
-          <SegmentedControl<RoundMode>
-            options={[
-              { value: 'random', label: 'Randomize each hole' },
-              { value: 'fixed', label: 'Fixed layout' },
-            ]}
-            value={roundMode}
-            disabled={locked}
-            onChange={setRoundMode}
-          />
+            <Text style={[styles.priorityOrderText, { color: colors.primary }]}>
+              {priorityHoles.length > 0
+                ? `Order: ${priorityHoles.map((idx) => `H${selectedCourse.holes[idx]?.number ?? idx + 1}`).join(' → ')}`
+                : 'No priority holes selected (will default to Hole 1, 2, 3…)'}
+            </Text>
 
-          {drawResult.cards.map((card, cIdx) => {
-            const isLarge = card.teams.length >= 3;
-            return (
-              <View
-                key={card.startingHoleIndex}
-                style={[
-                  styles.cardBox,
-                  { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-                ]}
-              >
-                <View style={shared.rowBetween}>
-                  <Text style={[styles.cardHoleTitle, { color: colors.text }]}>
-                    Starting Hole {card.startingHoleNumber}
-                  </Text>
-                  <View
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.holeStrip}
+            >
+              {selectedCourse.holes.map((hole, idx) => {
+                const rank = priorityHoles.indexOf(idx);
+                const selected = rank >= 0;
+                return (
+                  <Pressable
+                    key={hole.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Priority hole ${hole.number}${selected ? `, priority ${rank + 1}` : ''}`}
+                    accessibilityState={{ selected, disabled: locked }}
+                    disabled={locked}
+                    onPress={() => togglePriorityHole(idx)}
                     style={[
-                      styles.cardBadge,
-                      { backgroundColor: isLarge ? colors.accentSoft : colors.parBg },
+                      styles.holePill,
+                      {
+                        backgroundColor: selected ? colors.primary : colors.surfaceAlt,
+                        borderColor: selected ? colors.primary : colors.border,
+                      },
+                      locked && shared.dim,
                     ]}
                   >
                     <Text
                       style={[
-                        styles.cardBadgeText,
-                        { color: isLarge ? colors.accentSoftText : colors.parText },
+                        styles.holePillNum,
+                        { color: selected ? colors.primaryText : colors.text },
                       ]}
                     >
-                      {card.teams.length} {card.teams.length === 1 ? 'TEAM' : 'TEAMS'}
-                      {isLarge && drawResult.cards.length > 1
-                        ? drawResult.fullCourseFallback && card.startingHoleIndex === 0
-                          ? ' · DEFAULT H1'
-                          : ` · ${card.gapBehind}H GAP`
-                        : ''}
+                      H{hole.number}
                     </Text>
-                  </View>
-                </View>
+                    {selected && (
+                      <Text style={[styles.holePillRank, { color: colors.primaryText }]}>
+                        #{rank + 1}
+                      </Text>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
 
-                {card.teams.map((team, tIdx) => {
-                  const isSolo = team.members.length === 1;
-                  return (
-                    <View key={tIdx} style={styles.teamRow}>
-                      <View style={shared.rowBetween}>
-                        <Text style={[styles.teamLabel, { color: colors.text }]}>
-                          • {formatTeamName(team.members)}
+          {/* CTP Prize Hole Designation */}
+          <View style={shared.card}>
+            <View style={shared.rowBetween}>
+              <View style={shared.flex}>
+                <Text style={shared.sectionTitle}>CTP prize holes (tonight)</Text>
+                <Text style={shared.caption}>
+                  Marked separately from shared course data. Players see the CTP notice regardless
+                  of starting hole.
+                </Text>
+              </View>
+              {validCtpHoles.length > 0 && (
+                <Action
+                  label="Clear"
+                  accessibilityLabel="Clear CTP holes"
+                  variant="ghost"
+                  compact
+                  disabled={locked}
+                  onPress={() =>
+                    onUpdateLeagueEvent((curr) => ({
+                      ...curr,
+                      ctpHoleIndices: [],
+                      confirmedCtpWinners: {},
+                    }))
+                  }
+                />
+              )}
+            </View>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.holeStrip}
+            >
+              {selectedCourse.holes.map((hole, idx) => {
+                const isCtp = validCtpHoles.includes(idx);
+                return (
+                  <Pressable
+                    key={hole.id}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Toggle CTP hole ${hole.number}`}
+                    accessibilityState={{ selected: isCtp, disabled: locked }}
+                    disabled={locked}
+                    onPress={() => toggleCtpHole(idx)}
+                    style={[
+                      styles.holePill,
+                      {
+                        backgroundColor: isCtp ? colors.accent : colors.surfaceAlt,
+                        borderColor: isCtp ? colors.accent : colors.border,
+                      },
+                      locked && shared.dim,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.holePillNum,
+                        { color: isCtp ? colors.accentText : colors.text },
+                      ]}
+                    >
+                      H{hole.number}
+                    </Text>
+                    {isCtp && (
+                      <Text style={[styles.holePillRank, { color: colors.accentText }]}>CTP</Text>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+
+          {/* Attendance & Buy-In Check-In */}
+          <View style={shared.card}>
+            <View style={shared.rowBetween}>
+              <Text style={shared.sectionTitle}>Attendance ({leagueEvent.attendees.length})</Text>
+              {!!buyInSummary && <Text style={shared.caption}>{buyInSummary}</Text>}
+            </View>
+
+            <View style={shared.row}>
+              <TextInput
+                accessibilityLabel="Buy-in amount"
+                keyboardType="decimal-pad"
+                placeholder="Buy-in $ (optional)"
+                placeholderTextColor={colors.muted}
+                value={leagueEvent.buyInText}
+                editable={!locked}
+                style={[shared.input, styles.buyInInput]}
+                onChangeText={(buyInText) =>
+                  onUpdateLeagueEvent((curr) => ({ ...curr, buyInText }))
+                }
+              />
+              <Text style={[shared.caption, shared.flex]}>
+                Collect cash/Venmo outside the app and tap Paid below.
+              </Text>
+            </View>
+
+            {recentPlayers.length > 0 && (
+              <View style={styles.recentWrap}>
+                <Text style={shared.caption}>Recent players (tap to check in):</Text>
+                <View style={shared.wrapRow}>
+                  {recentPlayers.map((recent) => {
+                    const lower = recent.toLowerCase();
+                    const checkedIn = leagueEvent.attendees.some(
+                      (a) => a.name.trim().toLowerCase() === lower,
+                    );
+                    return (
+                      <Chip
+                        key={recent}
+                        label={`Check in ${recent}`}
+                        selected={checkedIn}
+                        disabled={locked}
+                        onPress={() => {
+                          if (checkedIn) {
+                            onUpdateLeagueEvent((curr) => ({
+                              ...curr,
+                              attendees: curr.attendees.filter(
+                                (a) => a.name.trim().toLowerCase() !== lower,
+                              ),
+                              drawResult: null,
+                            }));
+                          } else {
+                            addAttendee(recent);
+                          }
+                        }}
+                      />
+                    );
+                  })}
+                </View>
+              </View>
+            )}
+
+            <View style={shared.row}>
+              <TextInput
+                accessibilityLabel="Check-in player name"
+                placeholder="Player name"
+                placeholderTextColor={colors.muted}
+                value={newPlayerName}
+                editable={!locked}
+                autoCapitalize="words"
+                returnKeyType="done"
+                style={shared.input}
+                onChangeText={setNewPlayerName}
+                onSubmitEditing={handleAddInput}
+              />
+              <Action
+                label="Add"
+                accessibilityLabel="Add player to league check-in"
+                variant="secondary"
+                compact
+                disabled={locked || !newPlayerName.trim()}
+                onPress={handleAddInput}
+              />
+            </View>
+
+            {leagueEvent.attendees.map((person) => (
+              <View
+                key={person.id}
+                style={[styles.attendeeRow, { borderBottomColor: colors.border }]}
+              >
+                <Text style={[styles.attendeeName, { color: colors.text }]} numberOfLines={1}>
+                  {person.name}
+                </Text>
+                <View style={shared.row}>
+                  <Chip
+                    label={person.paid ? 'Paid ✓' : 'Unpaid'}
+                    selected={person.paid}
+                    disabled={locked}
+                    onPress={() =>
+                      onUpdateLeagueEvent((curr) => ({
+                        ...curr,
+                        attendees: curr.attendees.map((item) =>
+                          item.id === person.id ? { ...item, paid: !item.paid } : item,
+                        ),
+                      }))
+                    }
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${person.name} from check-in`}
+                    disabled={locked}
+                    onPress={() =>
+                      onUpdateLeagueEvent((curr) => ({
+                        ...curr,
+                        attendees: curr.attendees.filter((item) => item.id !== person.id),
+                        drawResult: null,
+                      }))
+                    }
+                    style={styles.removeBtn}
+                  >
+                    <Text style={[styles.removeText, { color: colors.muted }]}>×</Text>
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+
+            {!!drawError && (
+              <Text accessibilityRole="alert" style={shared.error}>
+                {drawError}
+              </Text>
+            )}
+
+            <Action
+              label={drawResult ? 'Redraw teams & cards' : 'Master randomize teams & cards'}
+              variant="amber"
+              disabled={locked || leagueEvent.attendees.length < 2}
+              onPress={handleMasterRandomize}
+            />
+          </View>
+
+          {/* Generated Shotgun Cards (Director Controls) */}
+          {drawResult && drawResult.cards.length > 0 && (
+            <View style={shared.card}>
+              <View style={shared.rowBetween}>
+                <View style={shared.flex}>
+                  <Text style={shared.eyebrow}>SHOTGUN DRAW READY</Text>
+                  <Text style={shared.sectionTitle}>
+                    {drawResult.cards.length} {drawResult.cards.length === 1 ? 'card' : 'cards'} ·{' '}
+                    {drawResult.cards.reduce((s, c) => s + c.teams.length, 0)} teams
+                  </Text>
+                </View>
+                <Action
+                  label="Share draw"
+                  variant="secondary"
+                  compact
+                  disabled={locked}
+                  onPress={() => {
+                    void Share.share({
+                      message: formatLeagueDrawSummary(
+                        selectedCourse.name,
+                        drawResult,
+                        buyInSummary,
+                        ctpHoleNumbers,
+                      ),
+                    }).catch(() => undefined);
+                  }}
+                />
+              </View>
+
+              {drawResult.fullCourseFallback && (
+                <Text style={shared.caption}>
+                  Full course occupied — 3-team card defaulted to Hole 1.
+                </Text>
+              )}
+              {drawResult.usedFallbackHoles && (
+                <Text style={shared.caption}>
+                  More cards than priority holes — filled additional starting holes automatically.
+                </Text>
+              )}
+
+              <Text style={shared.caption}>Round mode when launching a card scorecard:</Text>
+              <SegmentedControl<RoundMode>
+                options={[
+                  { value: 'random', label: 'Randomize each hole' },
+                  { value: 'fixed', label: 'Fixed layout' },
+                ]}
+                value={leagueEvent.roundMode}
+                disabled={locked}
+                onChange={(roundMode) =>
+                  onUpdateLeagueEvent((curr) => ({ ...curr, roundMode }))
+                }
+              />
+
+              {drawResult.cards.map((card, cIdx) => {
+                const isLarge = card.teams.length >= 3;
+                return (
+                  <View
+                    key={card.startingHoleIndex}
+                    style={[
+                      styles.cardBox,
+                      { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={shared.rowBetween}>
+                      <Text style={[styles.cardHoleTitle, { color: colors.text }]}>
+                        Starting Hole {card.startingHoleNumber}
+                      </Text>
+                      <View
+                        style={[
+                          styles.cardBadge,
+                          { backgroundColor: isLarge ? colors.accentSoft : colors.parBg },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.cardBadgeText,
+                            { color: isLarge ? colors.accentSoftText : colors.parText },
+                          ]}
+                        >
+                          {card.teams.length} {card.teams.length === 1 ? 'TEAM' : 'TEAMS'}
+                          {isLarge && drawResult.cards.length > 1
+                            ? drawResult.fullCourseFallback && card.startingHoleIndex === 0
+                              ? ' · DEFAULT H1'
+                              : ` · ${card.gapBehind}H GAP`
+                            : ''}
                         </Text>
-                        {isSolo && (
-                          <View style={[styles.soloBadge, { backgroundColor: colors.accentSoft }]}>
-                            <Text style={[styles.soloBadgeText, { color: colors.accentSoftText }]}>
-                              SOLO
-                            </Text>
-                          </View>
-                        )}
                       </View>
-                      {isSolo && (
-                        <View style={styles.soloOptions}>
-                          <Text style={shared.caption}>
-                            Solo choice (locked for round): {formatSoloRuleLabel(team.soloRule ?? 'mulligan')}
-                          </Text>
-                          <View style={shared.wrapRow}>
-                            <Chip
-                              label="1 mulligan / hole"
-                              selected={(team.soloRule ?? 'mulligan') === 'mulligan'}
-                              disabled={locked}
-                              onPress={() => setSoloRule(cIdx, tIdx, 'mulligan')}
-                            />
-                            <Chip
-                              label="2 throws / lie"
-                              selected={team.soloRule === 'two-throws'}
-                              disabled={locked}
-                              onPress={() => setSoloRule(cIdx, tIdx, 'two-throws')}
-                            />
+                    </View>
+
+                    {card.teams.map((team, tIdx) => {
+                      const isSolo = team.members.length === 1;
+                      return (
+                        <View key={tIdx} style={styles.teamRow}>
+                          <View style={shared.rowBetween}>
+                            <Text style={[styles.teamLabel, { color: colors.text }]}>
+                              • {formatTeamName(team.members)}
+                            </Text>
+                            {isSolo && (
+                              <View
+                                style={[styles.soloBadge, { backgroundColor: colors.accentSoft }]}
+                              >
+                                <Text
+                                  style={[styles.soloBadgeText, { color: colors.accentSoftText }]}
+                                >
+                                  SOLO
+                                </Text>
+                              </View>
+                            )}
                           </View>
+                          {isSolo && (
+                            <View style={styles.soloOptions}>
+                              <Text style={shared.caption}>
+                                Solo choice (locked for round):{' '}
+                                {formatSoloRuleLabel(team.soloRule ?? 'mulligan')}
+                              </Text>
+                              <View style={shared.wrapRow}>
+                                <Chip
+                                  label="1 mulligan / hole"
+                                  selected={(team.soloRule ?? 'mulligan') === 'mulligan'}
+                                  disabled={locked}
+                                  onPress={() => setSoloRule(cIdx, tIdx, 'mulligan')}
+                                />
+                                <Chip
+                                  label="2 throws / lie"
+                                  selected={team.soloRule === 'two-throws'}
+                                  disabled={locked}
+                                  onPress={() => setSoloRule(cIdx, tIdx, 'two-throws')}
+                                />
+                              </View>
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
+
+                    <Action
+                      label={`Start Hole ${card.startingHoleNumber} scorecard`}
+                      compact
+                      disabled={locked}
+                      onPress={() =>
+                        onStartCardRound(
+                          selectedCourse,
+                          card,
+                          leagueEvent.roundMode,
+                          validCtpHoles,
+                        )
+                      }
+                    />
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          {/* Director CTP Confirmation */}
+          {validCtpHoles.length > 0 && (
+            <View style={shared.card}>
+              <Text style={shared.sectionTitle}>CTP winner confirmation</Text>
+              <Text style={shared.caption}>
+                Review all individual flag reports from play and tap a player to confirm the final
+                winner.
+              </Text>
+              {validCtpHoles.map((holeIdx) => {
+                const holeNum = selectedCourse.holes[holeIdx]?.number ?? holeIdx + 1;
+                const reports = ctpReportsByHole[holeIdx] ?? [];
+                const confirmed = leagueEvent.confirmedCtpWinners[String(holeIdx)];
+                const candidateNames = Array.from(
+                  new Set([
+                    ...reports.map((r) => r.playerName),
+                    ...leagueEvent.attendees.map((a) => a.name.trim()).filter(Boolean),
+                  ]),
+                );
+
+                return (
+                  <View
+                    key={holeIdx}
+                    style={[
+                      styles.cardBox,
+                      { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={shared.rowBetween}>
+                      <Text style={[styles.cardHoleTitle, { color: colors.text }]}>
+                        Hole {holeNum} CTP
+                      </Text>
+                      {confirmed && (
+                        <View style={[styles.soloBadge, { backgroundColor: colors.birdieBg }]}>
+                          <Text style={[styles.soloBadgeText, { color: colors.birdieText }]}>
+                            CONFIRMED: {confirmed.toUpperCase()}
+                          </Text>
                         </View>
                       )}
                     </View>
-                  );
-                })}
-
-                <Action
-                  label={`Start Hole ${card.startingHoleNumber} scorecard`}
-                  compact
-                  disabled={locked}
-                  onPress={() => onStartCardRound(selectedCourse, card, roundMode)}
-                />
-              </View>
-            );
-          })}
-        </View>
+                    {reports.length === 0 ? (
+                      <Text style={shared.caption}>No card flag reports recorded yet.</Text>
+                    ) : (
+                      <Text style={shared.caption}>
+                        Reported flags ({reports.length}):{' '}
+                        {reports.map((r) => r.playerName).join(' → ')}
+                      </Text>
+                    )}
+                    {candidateNames.length > 0 && (
+                      <View style={shared.wrapRow}>
+                        {candidateNames.map((name) => {
+                          const isWinner = confirmed === name;
+                          return (
+                            <Chip
+                              key={name}
+                              label={isWinner ? `${name} ✓` : `Confirm ${name}`}
+                              accessibilityLabel={`Confirm Hole ${holeNum} CTP winner ${name}`}
+                              selected={isWinner}
+                              disabled={locked}
+                              onPress={() => confirmCtpWinner(holeIdx, isWinner ? null : name)}
+                            />
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </>
       )}
     </>
   );
@@ -539,6 +954,16 @@ const styles = StyleSheet.create({
   },
   holePillNum: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
   holePillRank: { fontSize: 10, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  ctpRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  ctpBadge: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8 },
+  ctpBadgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
   buyInInput: { maxWidth: 145 },
   recentWrap: { gap: 6 },
   attendeeRow: {
