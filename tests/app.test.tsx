@@ -740,3 +740,39 @@ test('shotgun starting hole wraps cleanly, shows honors tee order, and displays 
   expect(await screen.findByText('1 Birdie')).toBeVisible();
   expect(screen.getByText('1 Bogey')).toBeVisible();
 });
+
+test('league shotgun draw checks in players, forms doubles cards, and launches a shotgun card scorecard', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0.99} />);
+  await fireEvent.press(await screen.findByLabelText('League'));
+  expect(await screen.findByText('Master Shotgun Draw')).toBeVisible();
+
+  // Check in 9 players (5 teams -> 2 cards on Practice Pines 3h: H1 gets 2 teams, H2 gets 3 teams or vice versa).
+  const players = ['Alex', 'Taylor', 'Sam', 'Jordan', 'Casey', 'Pat', 'Riley', 'Morgan', 'Drew'];
+  for (const name of players) {
+    await fireEvent.changeText(screen.getByLabelText('Check-in player name'), name);
+    await fireEvent.press(screen.getByLabelText('Add player to league check-in'));
+  }
+
+  // Mark buy-in and paid for first player.
+  await fireEvent.changeText(screen.getByLabelText('Buy-in amount'), '5');
+  const unpaidChips = screen.getAllByLabelText('Unpaid');
+  await fireEvent.press(unpaidChips[0]!);
+  expect(await screen.findByText('1/9 paid ($5 pot)')).toBeVisible();
+
+  // Run master randomize.
+  await fireEvent.press(screen.getByLabelText('Master randomize teams & cards'));
+  expect(await screen.findByText('SHOTGUN DRAW READY')).toBeVisible();
+  expect(screen.getByText('2 cards · 5 teams')).toBeVisible();
+
+  // Switch solo option to 2 throws / lie and launch Starting Hole 2 scorecard.
+  await fireEvent.press(screen.getByLabelText('2 throws / lie'));
+  await fireEvent.press(screen.getByLabelText('Start Hole 2 scorecard'));
+
+  // Launches directly into doubles shotgun round starting on Hole 2 (Meadow bend).
+  expect(await screen.findByText('Meadow bend')).toBeVisible();
+  expect(screen.getByText(/Shotgun start H2 · Hole 1 of 3/)).toBeVisible();
+  expect(screen.getByText(/DOUBLES · RANDOMIZED/)).toBeVisible();
+});
