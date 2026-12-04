@@ -12,7 +12,7 @@ type Props = {
   session: AuthSession | null;
   downloadedCourses: Course[];
   locked: boolean;
-  onSessionChange: (session: AuthSession | null) => Promise<void>;
+  onOpenSettings: () => void;
   onDownloadCourse: (courseId: string) => Promise<{ course: Course; layoutsNeedingRepair: number }>;
 };
 
@@ -21,20 +21,13 @@ export function CloudScreen({
   session,
   downloadedCourses,
   locked,
-  onSessionChange,
+  onOpenSettings,
   onDownloadCourse,
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
 
   const [tab, setTab] = useState<Tab>('discover');
-
-  const [email, setEmail] = useState('');
-  const [otpSent, setOtpSent] = useState(false);
-  const [otpCode, setOtpCode] = useState('');
-  const [authBusy, setAuthBusy] = useState(false);
-  const [authMessage, setAuthMessage] = useState('');
-  const [authError, setAuthError] = useState('');
 
   const [query, setQuery] = useState('');
   const [city, setCity] = useState('');
@@ -60,53 +53,6 @@ export function CloudScreen({
 
   const sharedDownloaded = downloadedCourses.filter((c) => c.origin === 'shared');
   const downloadedIds = new Set(downloadedCourses.map((c) => c.id));
-
-  async function handleRequestOtp() {
-    setAuthBusy(true);
-    setAuthError('');
-    setAuthMessage('');
-    try {
-      await cloud.requestEmailOtp(email);
-      setOtpSent(true);
-      setAuthMessage('Check your email for the one-time sign-in code.');
-    } catch (error) {
-      setAuthError((error as Error).message);
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
-  async function handleVerifyOtp() {
-    setAuthBusy(true);
-    setAuthError('');
-    setAuthMessage('');
-    try {
-      const nextSession = await cloud.verifyEmailOtp(email, otpCode);
-      await onSessionChange(nextSession);
-      setOtpSent(false);
-      setOtpCode('');
-      setAuthMessage('');
-    } catch (error) {
-      setAuthError((error as Error).message);
-    } finally {
-      setAuthBusy(false);
-    }
-  }
-
-  async function handleSignOut() {
-    setAuthBusy(true);
-    setAuthError('');
-    try {
-      if (session) await cloud.signOut(session);
-      await onSessionChange(null);
-      setReports([]);
-      setAuthMessage('Signed out. Your local courses, layouts, and rounds remain on this device.');
-    } catch (error) {
-      setAuthError((error as Error).message);
-    } finally {
-      setAuthBusy(false);
-    }
-  }
 
   async function handleSearch() {
     setSearchBusy(true);
@@ -207,66 +153,22 @@ export function CloudScreen({
       )}
 
       <View style={shared.card}>
-        <Text style={shared.sectionTitle}>Account</Text>
-        {session ? (
-          <>
-            <Text style={shared.body}>Signed in as {session.user.email}</Text>
-            <Action
-              label={authBusy ? 'Signing out…' : 'Sign out'}
-              variant="secondary"
-              compact
-              disabled={locked || authBusy}
-              onPress={() => void handleSignOut()}
-            />
-          </>
-        ) : (
-          <>
-            <Text style={shared.caption}>Sign in with a one-time email code to publish courses or report errors.</Text>
-            <TextInput
-              accessibilityLabel="Account email"
-              placeholder="you@example.com"
-              placeholderTextColor={colors.muted}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              value={email}
-              editable={!locked && !authBusy}
-              style={shared.input}
-              onChangeText={setEmail}
-            />
-            <Action
-              label={authBusy ? 'Sending…' : otpSent ? 'Resend sign-in code' : 'Send sign-in code'}
-              compact
-              disabled={locked || authBusy || !cloud.configured}
-              onPress={() => void handleRequestOtp()}
-            />
-            {otpSent && (
-              <>
-                <TextInput
-                  accessibilityLabel="One-time sign-in code"
-                  placeholder="Enter email code"
-                  placeholderTextColor={colors.muted}
-                  keyboardType="number-pad"
-                  value={otpCode}
-                  editable={!locked && !authBusy}
-                  style={shared.input}
-                  onChangeText={setOtpCode}
-                />
-                <Action
-                  label={authBusy ? 'Verifying…' : 'Verify & sign in'}
-                  variant="amber"
-                  disabled={locked || authBusy}
-                  onPress={() => void handleVerifyOtp()}
-                />
-              </>
-            )}
-          </>
-        )}
-        {!!authMessage && <Text style={shared.caption}>{authMessage}</Text>}
-        {!!authError && (
-          <Text accessibilityRole="alert" style={shared.error}>
-            {authError}
-          </Text>
-        )}
+        <View style={shared.rowBetween}>
+          <View style={shared.flex}>
+            <Text style={shared.eyebrow}>ACCOUNT</Text>
+            <Text style={shared.body}>
+              {session ? `Signed in as ${session.user.email}` : 'Guest mode · Sign in to publish or report'}
+            </Text>
+          </View>
+          <Action
+            label={session ? 'Manage' : 'Sign in'}
+            accessibilityLabel={session ? 'Manage account in settings' : 'Sign in in settings'}
+            variant="secondary"
+            compact
+            disabled={locked}
+            onPress={onOpenSettings}
+          />
+        </View>
       </View>
 
       <SegmentedControl<Tab>

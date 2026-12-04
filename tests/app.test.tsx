@@ -448,13 +448,14 @@ test('cloud OTP sign-in, shared course download/refresh flags broken layout, rep
     />,
   );
 
-  // Open Shared Courses & sign in via Email OTP.
-  await fireEvent.press(await screen.findByLabelText('Shared courses & sign-in'));
+  // Open Settings & sign in via Email OTP, then return to Shared Courses.
+  await fireEvent.press(await screen.findByLabelText('Open settings'));
   await fireEvent.changeText(await screen.findByLabelText('Account email'), 'creator@example.com');
   await fireEvent.press(screen.getByLabelText('Send sign-in code'));
   await fireEvent.changeText(await screen.findByLabelText('One-time sign-in code'), '654321');
   await fireEvent.press(screen.getByLabelText('Verify & sign in'));
   expect(await screen.findByText(/Signed in as creator@example.com/)).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Shared courses & sign-in'));
 
   // Search and download Rev 1 for offline play.
   await fireEvent.press(screen.getByLabelText('Search shared courses'));
@@ -477,37 +478,38 @@ test('cloud OTP sign-in, shared course download/refresh flags broken layout, rep
   await fireEvent.press(await screen.findByLabelText('Resolve report rep-1'));
   expect(await screen.findByText('RESOLVED')).toBeVisible();
 
-  // Sign out clears session without touching local courses or layouts.
-  await fireEvent.press(screen.getByLabelText('Sign out'));
+  // Sign out via Settings clears session without touching local courses or layouts.
+  await fireEvent.press(screen.getByLabelText('Manage account in settings'));
+  await fireEvent.press(await screen.findByLabelText('Sign out'));
   expect(await screen.findByText(/local courses, layouts, and rounds remain/i)).toBeVisible();
   expect(savedSession).toBeNull();
   expect(store.getCourses()).toHaveLength(1);
   expect(store.getLayouts()).toHaveLength(1);
 });
 
-test('dark mode theme toggle persists preference across app restart', async () => {
+test('dark mode and color theme preferences persist across app restart via Settings', async () => {
   const store = memoryStore();
   const openStore = async () => store;
 
   await render(<ScorecardApp openStore={openStore} />);
-  const toggle = await screen.findByLabelText('Switch theme, currently system');
-  await fireEvent.press(toggle);
-  expect(await screen.findByLabelText('Switch theme, currently dark')).toBeVisible();
+  await fireEvent.press(await screen.findByLabelText('Open settings'));
+  await fireEvent.press(await screen.findByLabelText('Dark'));
   expect(store.setPreference).toHaveBeenCalledWith('theme', 'dark');
 
-  await screen.unmount();
-  await render(<ScorecardApp openStore={openStore} />);
-  expect(await screen.findByLabelText('Switch theme, currently dark')).toBeVisible();
-
-  // Select a new color theme from the header palette drawer and verify persistence across restart.
-  await fireEvent.press(screen.getByLabelText('Choose color theme, currently forest'));
-  await fireEvent.press(await screen.findByLabelText('Color theme Ocean'));
-  expect(await screen.findByLabelText('Choose color theme, currently ocean')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Color theme Ocean'));
   expect(store.setPreference).toHaveBeenCalledWith('color_theme', 'ocean');
 
   await screen.unmount();
   await render(<ScorecardApp openStore={openStore} />);
-  expect(await screen.findByLabelText('Choose color theme, currently ocean')).toBeVisible();
+  await fireEvent.press(await screen.findByLabelText('Open settings'));
+  expect(await screen.findByLabelText('Dark')).toHaveProp(
+    'accessibilityState',
+    expect.objectContaining({ selected: true }),
+  );
+  expect(screen.getByLabelText('Color theme Ocean')).toHaveProp(
+    'accessibilityState',
+    expect.objectContaining({ selected: true }),
+  );
 });
 
 test('full scorecard grid jumps directly to any hole, shares summary, and remembers recent players', async () => {

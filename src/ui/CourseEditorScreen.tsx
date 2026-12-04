@@ -908,7 +908,7 @@ export function CourseEditorScreen({
                   </Text>
                 ) : !session ? (
                   <Text style={shared.caption}>
-                    Sign in under Cloud to publish. Local drafts stay saved offline.
+                    Sign in under Settings to publish. Local drafts stay saved offline.
                   </Text>
                 ) : (
                   <>
