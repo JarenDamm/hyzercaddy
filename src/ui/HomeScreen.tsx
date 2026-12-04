@@ -66,7 +66,8 @@ export function HomeScreen({
                   : 'FIXED'}
             </Text>
             <Text style={[styles.heroHoleBadge, { color: colors.accent }]}>
-              Hole {activeRound.currentHole + 1}/{activeRound.holes.length}
+              Hole {activeRound.holes[activeRound.currentHole]?.number ?? activeRound.currentHole + 1}/
+              {activeRound.holes.length}
             </Text>
           </View>
           <Text style={shared.heroTitle}>{activeRound.course.name}</Text>

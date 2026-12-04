@@ -1,6 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
-import { formatRelativePar, formatRoundSummary, isRoundComplete, totals, type Round } from '../round';
+import {
+  formatRelativePar,
+  formatRoundSummary,
+  isRoundComplete,
+  roundScoreStats,
+  totals,
+  type Round,
+} from '../round';
 import { Action, makeSharedStyles, relativeTone, useTheme } from './theme';
 
 type Props = {
@@ -46,25 +53,74 @@ export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
           <Text style={shared.sectionTitle}>Final totals</Text>
           {selected.players.map((player) => {
             const total = totals(selected, player.id);
+            const stats = roundScoreStats(selected, player.id);
             const relColors = relativeTone(colors, total.relative);
             return (
-              <View key={player.id} style={[styles.summaryRow, { borderBottomColor: colors.border }]}>
-                <View style={shared.flex}>
-                  <Text style={[styles.playerName, { color: colors.text }]}>{player.name}</Text>
-                  <Text style={shared.caption}>
-                    {total.played} played{total.skipped ? ` · ${total.skipped} skipped` : ''}
-                  </Text>
+              <View key={player.id} style={[styles.summaryBlock, { borderBottomColor: colors.border }]}>
+                <View style={styles.summaryRow}>
+                  <View style={shared.flex}>
+                    <Text style={[styles.playerName, { color: colors.text }]}>{player.name}</Text>
+                    <Text style={shared.caption}>
+                      {total.played} played{total.skipped ? ` · ${total.skipped} skipped` : ''}
+                    </Text>
+                  </View>
+                  <View style={[styles.totalPill, { backgroundColor: total.played ? relColors.bg : colors.surfaceAlt }]}>
+                    <Text
+                      style={[
+                        styles.totalValue,
+                        { color: total.played ? relColors.text : colors.muted },
+                      ]}
+                    >
+                      {total.played ? `${total.strokes} (${formatRelativePar(total.relative)})` : '—'}
+                    </Text>
+                  </View>
                 </View>
-                <View style={[styles.totalPill, { backgroundColor: total.played ? relColors.bg : colors.surfaceAlt }]}>
-                  <Text
-                    style={[
-                      styles.totalValue,
-                      { color: total.played ? relColors.text : colors.muted },
-                    ]}
-                  >
-                    {total.played ? `${total.strokes} (${formatRelativePar(total.relative)})` : '—'}
-                  </Text>
-                </View>
+                {stats.played > 0 && (
+                  <View style={shared.wrapRow}>
+                    {stats.aces > 0 && (
+                      <View style={[styles.statPill, { backgroundColor: colors.accentSoft }]}>
+                        <Text style={[styles.statPillText, { color: colors.accentSoftText }]}>
+                          {stats.aces} {stats.aces === 1 ? 'Ace' : 'Aces'}
+                        </Text>
+                      </View>
+                    )}
+                    {stats.eaglesOrBetter > 0 && (
+                      <View style={[styles.statPill, { backgroundColor: colors.birdieBg }]}>
+                        <Text style={[styles.statPillText, { color: colors.birdieText }]}>
+                          {stats.eaglesOrBetter} {stats.eaglesOrBetter === 1 ? 'Eagle+' : 'Eagles+'}
+                        </Text>
+                      </View>
+                    )}
+                    {stats.birdies > 0 && (
+                      <View style={[styles.statPill, { backgroundColor: colors.birdieBg }]}>
+                        <Text style={[styles.statPillText, { color: colors.birdieText }]}>
+                          {stats.birdies} {stats.birdies === 1 ? 'Birdie' : 'Birdies'}
+                        </Text>
+                      </View>
+                    )}
+                    {stats.pars > 0 && (
+                      <View style={[styles.statPill, { backgroundColor: colors.parBg }]}>
+                        <Text style={[styles.statPillText, { color: colors.parText }]}>
+                          {stats.pars} {stats.pars === 1 ? 'Par' : 'Pars'}
+                        </Text>
+                      </View>
+                    )}
+                    {stats.bogeys > 0 && (
+                      <View style={[styles.statPill, { backgroundColor: colors.bogeyBg }]}>
+                        <Text style={[styles.statPillText, { color: colors.bogeyText }]}>
+                          {stats.bogeys} {stats.bogeys === 1 ? 'Bogey' : 'Bogeys'}
+                        </Text>
+                      </View>
+                    )}
+                    {stats.doubleBogeyPlus > 0 && (
+                      <View style={[styles.statPill, { backgroundColor: colors.dangerSoft }]}>
+                        <Text style={[styles.statPillText, { color: colors.danger }]}>
+                          {stats.doubleBogeyPlus} Double+
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
               </View>
             );
           })}
@@ -202,13 +258,14 @@ const styles = StyleSheet.create({
   courseName: { fontSize: 18, fontWeight: '800' },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 },
   badgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  summaryBlock: { gap: 8, paddingVertical: 10, borderBottomWidth: 1 },
   summaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
   },
+  statPill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 },
+  statPillText: { fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
   playerName: { fontSize: 15, fontWeight: '700' },
   totalPill: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 9 },
   totalValue: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },

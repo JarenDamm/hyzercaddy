@@ -63,6 +63,7 @@ export type Round = {
   layout: { id: string; name: string } | null;
   players: Player[];
   holes: RoundHole[];
+  startingHole: number;
   currentHole: number;
 };
 
@@ -72,6 +73,7 @@ export type CreateRoundOptions = {
   mode: RoundMode;
   format?: RoundFormat;
   teams?: DoublesTeamInput[];
+  startingHole?: number;
   newId: () => string;
   now?: Date;
 };
@@ -82,8 +84,25 @@ export type CreateRoundFromLayoutOptions = {
   names: string[];
   format?: RoundFormat;
   teams?: DoublesTeamInput[];
+  startingHole?: number;
   newId: () => string;
   now?: Date;
+};
+
+export type RoundScoreStats = {
+  aces: number;
+  eaglesOrBetter: number;
+  birdies: number;
+  pars: number;
+  bogeys: number;
+  doubleBogeyPlus: number;
+  played: number;
+};
+
+export type TeeOrderResult = {
+  orderedPlayerIds: string[];
+  boxPlayerId: string | null;
+  hasScoreBasedOrder: boolean;
 };
 
 export function formatTeamName(members: string[]): string {
@@ -170,12 +189,21 @@ export function extractRosterNames(round: Round): string[] {
   return names;
 }
 
+function resolveStartingHole(startingHole: number | undefined, holeCount: number): number {
+  const index = startingHole ?? 0;
+  if (!Number.isInteger(index) || index < 0 || index >= holeCount) {
+    throw new Error('Starting hole must be a valid hole on this course.');
+  }
+  return index;
+}
+
 export function createRoundFromCourse({
   course,
   names,
   mode,
   format = 'singles',
   teams,
+  startingHole = 0,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -184,6 +212,7 @@ export function createRoundFromCourse({
     throw new Error('This course must have all holes configured before starting a round.');
   }
   const players = buildRoundPlayers(names, format, teams, newId);
+  const startIdx = resolveStartingHole(startingHole, course.holes.length);
   const holes: RoundHole[] = course.holes.map((hole) => {
     const tees = hole.tees.map((t) => ({ ...t }));
     const baskets = hole.baskets.map((b) => ({ ...b }));
@@ -237,7 +266,8 @@ export function createRoundFromCourse({
     layout: null,
     players,
     holes,
-    currentHole: 0,
+    startingHole: startIdx,
+    currentHole: startIdx,
   };
 }
 
@@ -247,6 +277,7 @@ export function createRoundFromLayout({
   names,
   format = 'singles',
   teams,
+  startingHole = 0,
   newId,
   now = new Date(),
 }: CreateRoundFromLayoutOptions): Round {
@@ -264,6 +295,7 @@ export function createRoundFromLayout({
     throw new Error('Enter a name for this layout before starting a round.');
   }
   const players = buildRoundPlayers(names, format, teams, newId);
+  const startIdx = resolveStartingHole(startingHole, layout.holes.length);
   const holeMap = new Map(course.holes.map((hole) => [hole.id, hole]));
   const holes: RoundHole[] = layout.holes.map((entry, idx) => {
     const courseHole = holeMap.get(entry.holeId)!;
@@ -315,7 +347,8 @@ export function createRoundFromLayout({
     layout: { id: layout.id, name: layout.name.trim() },
     players,
     holes,
-    currentHole: 0,
+    startingHole: startIdx,
+    currentHole: startIdx,
   };
 }
 
@@ -617,6 +650,137 @@ export function moveToHole(round: Round, index: number): Round {
   return { ...round, currentHole: index };
 }
 
+// Returns 0-based hole indices in the order the group plays them, wrapping around
+// from the final course hole back to hole 1 for shotgun / custom starting holes.
+export function roundPlayOrder(round: Pick<Round, 'holes' | 'startingHole'>): number[] {
+  const count = round.holes.length;
+  if (count === 0) return [];
+  const start =
+    Number.isInteger(round.startingHole) && round.startingHole >= 0 && round.startingHole < count
+      ? round.startingHole
+      : 0;
+  const order: number[] = [];
+  for (let offset = 0; offset < count; offset++) {
+    order.push((start + offset) % count);
+  }
+  return order;
+}
+
+export function playOrderPosition(
+  round: Pick<Round, 'holes' | 'startingHole' | 'currentHole'>,
+  holeIndex = round.currentHole,
+): number {
+  const order = roundPlayOrder(round);
+  const pos = order.indexOf(holeIndex);
+  return pos >= 0 ? pos : 0;
+}
+
+export function adjacentHoleIndex(
+  round: Pick<Round, 'holes' | 'startingHole' | 'currentHole'>,
+  direction: -1 | 1,
+): number | null {
+  const order = roundPlayOrder(round);
+  const pos = order.indexOf(round.currentHole);
+  if (pos < 0) return null;
+  const nextPos = pos + direction;
+  if (nextPos < 0 || nextPos >= order.length) return null;
+  return order[nextPos] ?? null;
+}
+
+// Determines tee order ("honors" / who has the box) for a hole following PDGA 802.02.B:
+// lowest score on the previous hole in play order throws first, breaking ties by prior
+// holes in reverse play order, and finally by original card order.
+export function teeOrderForHole(round: Round, holeIndex = round.currentHole): TeeOrderResult {
+  if (round.players.length === 0) {
+    return { orderedPlayerIds: [], boxPlayerId: null, hasScoreBasedOrder: false };
+  }
+  const baseOrder = round.players.map((p) => p.id);
+  const order = roundPlayOrder(round);
+  const pos = order.indexOf(holeIndex);
+  if (pos <= 0 || round.players.length < 2) {
+    return {
+      orderedPlayerIds: baseOrder,
+      boxPlayerId: baseOrder[0] ?? null,
+      hasScoreBasedOrder: false,
+    };
+  }
+
+  const priorHoleIndices = order.slice(0, pos).reverse();
+  const hasAnyPriorScore = priorHoleIndices.some((idx) => {
+    const hole = round.holes[idx];
+    return hole ? Object.values(hole.scores).some((s) => typeof s === 'number') : false;
+  });
+
+  if (!hasAnyPriorScore) {
+    return {
+      orderedPlayerIds: baseOrder,
+      boxPlayerId: baseOrder[0] ?? null,
+      hasScoreBasedOrder: false,
+    };
+  }
+
+  const baseRank = new Map(baseOrder.map((id, i) => [id, i]));
+  const sorted = [...baseOrder].sort((a, b) => {
+    for (const idx of priorHoleIndices) {
+      const hole = round.holes[idx];
+      if (!hole) continue;
+      const sa = hole.scores[a];
+      const sb = hole.scores[b];
+      const numA = typeof sa === 'number' ? sa : Number.POSITIVE_INFINITY;
+      const numB = typeof sb === 'number' ? sb : Number.POSITIVE_INFINITY;
+      if (numA !== numB) return numA - numB;
+    }
+    return (baseRank.get(a) ?? 0) - (baseRank.get(b) ?? 0);
+  });
+
+  return {
+    orderedPlayerIds: sorted,
+    boxPlayerId: sorted[0] ?? null,
+    hasScoreBasedOrder: true,
+  };
+}
+
+export function roundScoreStats(round: Round, playerId: string): RoundScoreStats {
+  const stats: RoundScoreStats = {
+    aces: 0,
+    eaglesOrBetter: 0,
+    birdies: 0,
+    pars: 0,
+    bogeys: 0,
+    doubleBogeyPlus: 0,
+    played: 0,
+  };
+  for (const hole of round.holes) {
+    const score = hole.scores[playerId];
+    if (typeof score !== 'number') continue;
+    stats.played++;
+    if (score === 1) stats.aces++;
+    const diff = score - hole.par;
+    if (diff <= -2) stats.eaglesOrBetter++;
+    else if (diff === -1) stats.birdies++;
+    else if (diff === 0) stats.pars++;
+    else if (diff === 1) stats.bogeys++;
+    else stats.doubleBogeyPlus++;
+  }
+  return stats;
+}
+
+export function formatScoreStatsLine(stats: RoundScoreStats): string {
+  if (stats.played === 0) return '';
+  const parts: string[] = [];
+  if (stats.aces > 0) parts.push(`${stats.aces} ${stats.aces === 1 ? 'Ace' : 'Aces'}`);
+  if (stats.eaglesOrBetter > 0) {
+    parts.push(`${stats.eaglesOrBetter} ${stats.eaglesOrBetter === 1 ? 'Eagle+' : 'Eagles+'}`);
+  }
+  if (stats.birdies > 0) {
+    parts.push(`${stats.birdies} ${stats.birdies === 1 ? 'Birdie' : 'Birdies'}`);
+  }
+  if (stats.pars > 0) parts.push(`${stats.pars} ${stats.pars === 1 ? 'Par' : 'Pars'}`);
+  if (stats.bogeys > 0) parts.push(`${stats.bogeys} ${stats.bogeys === 1 ? 'Bogey' : 'Bogeys'}`);
+  if (stats.doubleBogeyPlus > 0) parts.push(`${stats.doubleBogeyPlus} Double+`);
+  return parts.join(' · ');
+}
+
 export function finishRound(round: Round, now = new Date()): Round {
   return {
     ...round,
@@ -695,13 +859,16 @@ export function formatRoundSummary(round: Round): string {
 
   for (const player of round.players) {
     const t = totals(round, player.id);
+    const statsLine = formatScoreStatsLine(roundScoreStats(round, player.id));
     const scorePart = t.played ? `${t.strokes} (${formatRelativePar(t.relative)})` : 'No scores';
     const skipPart = t.skipped ? `, ${t.skipped} skipped` : '';
     const soloPart =
       round.format === 'doubles' && player.members?.length === 1 && player.soloRule
         ? ` [Solo: ${formatSoloRuleLabel(player.soloRule)}]`
         : '';
-    lines.push(`${player.name}${soloPart}: ${scorePart} · ${t.played} played${skipPart}`);
+    lines.push(
+      `${player.name}${soloPart}: ${scorePart} · ${t.played} played${skipPart}${statsLine ? ` (${statsLine})` : ''}`,
+    );
   }
 
   lines.push('');
@@ -771,7 +938,11 @@ function decodeV1Round(round: Record<string, unknown>): Round {
     !round.holes.length ||
     !Number.isInteger(round.currentHole) ||
     (round.currentHole as number) < 0 ||
-    (round.currentHole as number) >= round.holes.length
+    (round.currentHole as number) >= round.holes.length ||
+    (round.startingHole !== undefined &&
+      (!Number.isInteger(round.startingHole) ||
+        (round.startingHole as number) < 0 ||
+        (round.startingHole as number) >= round.holes.length))
   ) {
     throw new Error('The saved round cannot be read by this version of HyzerCaddy.');
   }
@@ -845,6 +1016,7 @@ function decodeV1Round(round: Record<string, unknown>): Round {
     layout: null,
     players: players.map((p) => ({ ...p })),
     holes: upgradedHoles,
+    startingHole: 0,
     currentHole: round.currentHole as number,
   };
 }
@@ -882,7 +1054,11 @@ export function decodeRound(json: string): Round {
     !round.holes.length ||
     !Number.isInteger(round.currentHole) ||
     (round.currentHole as number) < 0 ||
-    (round.currentHole as number) >= round.holes.length
+    (round.currentHole as number) >= round.holes.length ||
+    (round.startingHole !== undefined &&
+      (!Number.isInteger(round.startingHole) ||
+        (round.startingHole as number) < 0 ||
+        (round.startingHole as number) >= round.holes.length))
   ) {
     throw new Error('The saved round cannot be read by this version of HyzerCaddy.');
   }
@@ -936,6 +1112,7 @@ export function decodeRound(json: string): Round {
     ...(round as Round),
     format: (round.format as RoundFormat | undefined) ?? 'singles',
     layout: (round.layout as { id: string; name: string } | null | undefined) ?? null,
+    startingHole: (round.startingHole as number | undefined) ?? 0,
     holes: (round.holes as RoundHole[]).map((hole) => ({
       ...hole,
       obNotes: hole.obNotes ?? '',

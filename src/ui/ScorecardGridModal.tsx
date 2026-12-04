@@ -46,7 +46,12 @@ export function ScorecardGridModal({
                 <Action label="Share scorecard" variant="secondary" compact onPress={onShare} />
               </View>
 
-              <Text style={shared.caption}>Tap any hole number to jump directly to that hole.</Text>
+              <Text style={shared.caption}>
+                Tap any hole number to jump directly to that hole.
+                {round.startingHole > 0
+                  ? ` Started on Hole ${round.holes[round.startingHole]?.number ?? round.startingHole + 1}.`
+                  : ''}
+              </Text>
 
               <ScrollView horizontal showsHorizontalScrollIndicator>
                 <View style={styles.table}>

@@ -18,6 +18,7 @@ import {
   resolveCombinationPar,
 } from '../course';
 import {
+  adjacentHoleIndex,
   drawHoleSelection,
   finishRound,
   formatRelativePar,
@@ -27,12 +28,14 @@ import {
   isRoundComplete,
   moveToHole,
   parseStrokes,
+  playOrderPosition,
   setHoleAvailableBaskets,
   setHoleManualSelection,
   setHolePar,
   setScore,
   skipHoleForGroup,
   substituteHoleBasket,
+  teeOrderForHole,
   totals,
   unskipHoleForGroup,
   type Round,
@@ -170,6 +173,12 @@ export function ScorecardScreen({
   }
 
   const complete = isRoundComplete(round);
+  const prevHoleIdx = adjacentHoleIndex(round, -1);
+  const nextHoleIdx = adjacentHoleIndex(round, 1);
+  const playPos = playOrderPosition(round);
+  const startHoleNumber = round.holes[round.startingHole]?.number ?? 1;
+  const teeOrder = teeOrderForHole(round, round.currentHole);
+  const playerMap = new Map(round.players.map((p) => [p.id, p]));
 
   return (
     <>
@@ -186,9 +195,14 @@ export function ScorecardScreen({
             · {round.course.name.toUpperCase()}
           </Text>
           <Text style={[shared.title, styles.tabular]}>
-            Hole {round.currentHole + 1}
+            Hole {hole.number}
             <Text style={[styles.of, { color: colors.muted }]}> / {round.holes.length}</Text>
           </Text>
+          {round.startingHole > 0 && (
+            <Text style={shared.caption}>
+              Shotgun start H{startHoleNumber} · Hole {playPos + 1} of {round.holes.length}
+            </Text>
+          )}
         </View>
         <Pressable
           accessibilityRole="button"
@@ -708,11 +722,30 @@ export function ScorecardScreen({
         />
       </View>
 
+      {round.players.length >= 2 && (
+        <View
+          style={[
+            styles.teeOrderBar,
+            { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.teeOrderLabel, { color: colors.muted }]}>
+            {teeOrder.hasScoreBasedOrder ? 'TEE ORDER (HONORS)' : 'TEE ORDER'}
+          </Text>
+          <Text style={[styles.teeOrderList, { color: colors.text }]}>
+            {teeOrder.orderedPlayerIds
+              .map((id, idx) => `${idx + 1}. ${playerMap.get(id)?.name ?? ''}`)
+              .join('  ·  ')}
+          </Text>
+        </View>
+      )}
+
       {round.players.map((player) => {
         const score = hole.scores[player.id];
         const total = totals(round, player.id);
         const relative = formatRelativePar(total.relative);
         const relColors = relativeTone(colors, total.relative);
+        const hasBox = round.players.length >= 2 && teeOrder.boxPlayerId === player.id;
         const scoreColors =
           typeof score === 'number'
             ? scoreTone(colors, score, hole.par)
@@ -730,7 +763,7 @@ export function ScorecardScreen({
           >
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Edit ${player.name} score, hole ${round.currentHole + 1}, ${scoreLabel}`}
+              accessibilityLabel={`Edit ${player.name} score, hole ${hole.number}, ${scoreLabel}`}
               accessibilityState={{ disabled: locked }}
               disabled={locked}
               onPress={() =>
@@ -746,6 +779,11 @@ export function ScorecardScreen({
                 <Text style={[styles.playerName, { color: colors.text }]} numberOfLines={1}>
                   {player.name}
                 </Text>
+                {hasBox && (
+                  <View style={[styles.boxPill, { backgroundColor: colors.accentSoft }]}>
+                    <Text style={[styles.boxPillText, { color: colors.accentSoftText }]}>BOX</Text>
+                  </View>
+                )}
                 {total.played > 0 && (
                   <View style={[styles.relPill, { backgroundColor: relColors.bg }]}>
                     <Text style={[styles.relPillText, styles.tabular, { color: relColors.text }]}>
@@ -834,31 +872,33 @@ export function ScorecardScreen({
           <Action
             label="Previous hole"
             variant="secondary"
-            disabled={locked || round.currentHole === 0}
-            onPress={() =>
+            disabled={locked || prevHoleIdx === null}
+            onPress={() => {
+              if (prevHoleIdx === null) return;
               safeUpdate(
-                () => moveToHole(round, round.currentHole - 1),
+                () => moveToHole(round, prevHoleIdx),
                 () => {
                   setManualState(null);
                   setSubState(null);
                 },
-              )
-            }
+              );
+            }}
           />
         </View>
         <View style={shared.flex}>
           <Action
             label="Next hole"
-            disabled={locked || round.currentHole === round.holes.length - 1}
-            onPress={() =>
+            disabled={locked || nextHoleIdx === null}
+            onPress={() => {
+              if (nextHoleIdx === null) return;
               safeUpdate(
-                () => moveToHole(round, round.currentHole + 1),
+                () => moveToHole(round, nextHoleIdx),
                 () => {
                   setManualState(null);
                   setSubState(null);
                 },
-              )
-            }
+              );
+            }}
           />
         </View>
       </View>
@@ -899,7 +939,9 @@ export function ScorecardScreen({
                 style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 accessibilityViewIsModal
               >
-                <Text style={shared.eyebrow}>HOLE {(editor?.holeIndex ?? 0) + 1}</Text>
+                <Text style={shared.eyebrow}>
+                  HOLE {round.holes[editor?.holeIndex ?? round.currentHole]?.number ?? (editor?.holeIndex ?? 0) + 1}
+                </Text>
                 <Text style={shared.sectionTitle}>{editedPlayer?.name}’s strokes</Text>
                 <Text style={shared.body}>
                   Include penalty strokes. Leave unplayed with “Clear score”, or mark it skipped.
@@ -1067,6 +1109,17 @@ const styles = StyleSheet.create({
   },
   playerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 3 },
   playerName: { fontSize: 17, fontWeight: '700', flexShrink: 1 },
+  teeOrderBar: {
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  teeOrderLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.9 },
+  teeOrderList: { fontSize: 13, fontWeight: '700' },
+  boxPill: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  boxPillText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
   relPill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 7 },
   relPillText: { fontSize: 11, fontWeight: '800' },
   stepperGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },

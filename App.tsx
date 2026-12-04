@@ -216,6 +216,7 @@ function ScorecardShell({
       names: payload.names,
       format: payload.format,
       teams: payload.teams,
+      startingHole: payload.startingHole,
       mode,
       newId,
     });
@@ -237,6 +238,7 @@ function ScorecardShell({
       names: payload.names,
       format: payload.format,
       teams: payload.teams,
+      startingHole: payload.startingHole,
       newId,
     });
     commitRound(nextRound, () => {

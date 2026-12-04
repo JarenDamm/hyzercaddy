@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { countCourseRandomLayouts, formatCombinationCount, type Course } from '../course';
 import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
 import {
@@ -24,6 +24,7 @@ export type StartRoundPayload = {
   names: string[];
   format: RoundFormat;
   teams?: DoublesTeamInput[];
+  startingHole?: number;
 };
 
 type Props = {
@@ -58,6 +59,7 @@ export function RoundSetupScreen({
 
   const [format, setFormat] = useState<RoundFormat>('singles');
   const [selection, setSelection] = useState<Selection>({ kind: 'random' });
+  const [startingHole, setStartingHole] = useState(0);
   const [names, setNames] = useState(['']);
   const [teamMode, setTeamMode] = useState<TeamSetupMode>('randomize');
   const [drawnTeams, setDrawnTeams] = useState<DoublesTeamInput[] | null>(null);
@@ -68,6 +70,14 @@ export function RoundSetupScreen({
   const selectedLayoutInspection =
     selection.kind === 'layout' ? inspectLayoutAgainstCourse(selection.layout, course) : null;
   const randomLayoutCount = useMemo(() => countCourseRandomLayouts(course.holes), [course.holes]);
+  const holeNumbers = useMemo(
+    () =>
+      selection.kind === 'layout'
+        ? selection.layout.holes.map((_, idx) => idx + 1)
+        : course.holes.map((h) => h.number),
+    [selection, course.holes],
+  );
+  const effectiveStartingHole = Math.min(startingHole, Math.max(0, holeNumbers.length - 1));
 
   const roster = useMemo(() => names.map((n) => n.trim()).filter(Boolean), [names]);
 
@@ -199,7 +209,7 @@ export function RoundSetupScreen({
         setFormError('Enter a name for every player.');
         return;
       }
-      payload = { names, format: 'singles' };
+      payload = { names, format: 'singles', startingHole: effectiveStartingHole };
     } else {
       if (roster.length < 2) {
         setFormError('Enter at least 2 players for doubles.');
@@ -210,7 +220,12 @@ export function RoundSetupScreen({
           setFormError('Tap "Randomize teams" to draw teams before starting.');
           return;
         }
-        payload = { names: roster, format: 'doubles', teams: drawnTeams };
+        payload = {
+          names: roster,
+          format: 'doubles',
+          teams: drawnTeams,
+          startingHole: effectiveStartingHole,
+        };
       } else {
         if (unassignedRoster.length > 0) {
           setFormError('Assign every player in the roster to a team before starting.');
@@ -221,7 +236,12 @@ export function RoundSetupScreen({
           setFormError('Create at least one team before starting.');
           return;
         }
-        payload = { names: roster, format: 'doubles', teams: populated };
+        payload = {
+          names: roster,
+          format: 'doubles',
+          teams: populated,
+          startingHole: effectiveStartingHole,
+        };
       }
     }
 
@@ -331,6 +351,62 @@ export function RoundSetupScreen({
               onPress={() => onRepairLayout(selection.layout)}
             />
           </View>
+        )}
+
+        {holeNumbers.length > 1 && (
+          <>
+            <View style={[shared.rowBetween, styles.sectionGap]}>
+              <Text style={shared.sectionTitle}>Starting hole</Text>
+              <Text style={shared.caption}>
+                {effectiveStartingHole === 0
+                  ? `Hole ${holeNumbers[0]} (standard)`
+                  : `Shotgun · Hole ${holeNumbers[effectiveStartingHole]}`}
+              </Text>
+            </View>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.startHoleStrip}
+            >
+              {holeNumbers.map((holeNum, idx) => {
+                const active = idx === effectiveStartingHole;
+                return (
+                  <Pressable
+                    key={idx}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Start on hole ${holeNum}`}
+                    accessibilityState={{ selected: active, disabled: locked }}
+                    disabled={locked}
+                    onPress={() => setStartingHole(idx)}
+                    style={[
+                      styles.startHolePill,
+                      {
+                        backgroundColor: active ? colors.primary : colors.surfaceAlt,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                      locked && shared.dim,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.startHoleText,
+                        { color: active ? colors.primaryText : colors.text },
+                      ]}
+                    >
+                      {holeNum}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+            {effectiveStartingHole > 0 && (
+              <Text style={shared.caption}>
+                Shotgun wrap-around: plays Hole {holeNumbers[effectiveStartingHole]} →{' '}
+                {holeNumbers[holeNumbers.length - 1]}, then Hole {holeNumbers[0]} →{' '}
+                {holeNumbers[effectiveStartingHole - 1]}.
+              </Text>
+            )}
+          </>
         )}
       </View>
 
@@ -604,6 +680,17 @@ export function RoundSetupScreen({
 
 const styles = StyleSheet.create({
   sectionGap: { marginTop: 4 },
+  startHoleStrip: { gap: 8, paddingVertical: 2 },
+  startHolePill: {
+    minWidth: 40,
+    height: 38,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  startHoleText: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
   recentWrap: { gap: 6 },
   nameRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   remove: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },

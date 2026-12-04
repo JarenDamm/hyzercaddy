@@ -1,4 +1,5 @@
 import {
+  adjacentHoleIndex,
   createRound,
   createRoundFromCourse,
   decodeRound,
@@ -7,17 +8,21 @@ import {
   extractRosterNames,
   finishRound,
   formatRoundSummary,
+  formatScoreStatsLine,
   isRoundComplete,
   mergeRecentPlayers,
   moveToHole,
   parseRecentPlayers,
   parseStrokes,
+  roundPlayOrder,
+  roundScoreStats,
   sampleCourse,
   setHoleAvailableBaskets,
   setHoleManualSelection,
   setHolePar,
   setScore,
   skipHoleForGroup,
+  teeOrderForHole,
   totals,
   unskipHoleForGroup,
 } from '../src/round';
@@ -251,4 +256,76 @@ test('draws doubles teams randomly with random solo on odd rosters and formats d
   expect(decodeRound(JSON.stringify(round))).toEqual(round);
   expect(formatRoundSummary(round)).toContain('Doubles · Fixed');
   expect(formatRoundSummary(round)).toContain('2 throws / lie');
+});
+
+test('supports custom starting hole wrap-around, PDGA honors tee order, and score breakdown stats', () => {
+  // Shotgun start on Hole 3 (index 2) of 3-hole Practice Pines -> play order [2, 0, 1].
+  let round = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Alex', 'Taylor', 'Sam'],
+    mode: 'fixed',
+    startingHole: 2,
+    newId: () => String(++id),
+  });
+  const [alex, taylor, sam] = round.players;
+
+  expect(round.startingHole).toBe(2);
+  expect(round.currentHole).toBe(2);
+  expect(roundPlayOrder(round)).toEqual([2, 0, 1]);
+  expect(adjacentHoleIndex(round, -1)).toBeNull();
+  expect(adjacentHoleIndex(round, 1)).toBe(0);
+
+  // On starting hole, tee order follows card order (no prior scores).
+  expect(teeOrderForHole(round, 2)).toEqual({
+    orderedPlayerIds: [alex!.id, taylor!.id, sam!.id],
+    boxPlayerId: alex!.id,
+    hasScoreBasedOrder: false,
+  });
+
+  // Score Hole 3 (Par 3): Taylor birdies (2), Alex pars (3), Sam double-bogeys (5).
+  round = setScore(round, 2, alex!.id, 3);
+  round = setScore(round, 2, taylor!.id, 2);
+  round = setScore(round, 2, sam!.id, 5);
+  round = moveToHole(round, 0); // Wrap to Hole 1.
+  expect(adjacentHoleIndex(round, -1)).toBe(2);
+  expect(adjacentHoleIndex(round, 1)).toBe(1);
+
+  // On Hole 1, Taylor has the box (2 < 3 < 5).
+  expect(teeOrderForHole(round, 0)).toEqual({
+    orderedPlayerIds: [taylor!.id, alex!.id, sam!.id],
+    boxPlayerId: taylor!.id,
+    hasScoreBasedOrder: true,
+  });
+
+  // On Hole 1 (Par 3): Alex and Taylor tie with 3, Sam gets an Ace (1).
+  round = setScore(round, 0, alex!.id, 3);
+  round = setScore(round, 0, taylor!.id, 3);
+  round = setScore(round, 0, sam!.id, 1);
+  round = moveToHole(round, 1); // Final hole played (Hole 2).
+  expect(adjacentHoleIndex(round, 1)).toBeNull();
+
+  // On Hole 2: Sam gets box (1), then Taylor beats Alex via tie-back to Hole 3 (2 vs 3).
+  expect(teeOrderForHole(round, 1)).toEqual({
+    orderedPlayerIds: [sam!.id, taylor!.id, alex!.id],
+    boxPlayerId: sam!.id,
+    hasScoreBasedOrder: true,
+  });
+
+  // Verify roundScoreStats + formatted stats line + legacy decode without startingHole.
+  const samStats = roundScoreStats(round, sam!.id);
+  expect(samStats).toEqual({
+    aces: 1,
+    eaglesOrBetter: 1,
+    birdies: 0,
+    pars: 0,
+    bogeys: 0,
+    doubleBogeyPlus: 1,
+    played: 2,
+  });
+  expect(formatScoreStatsLine(samStats)).toBe('1 Ace · 1 Eagle+ · 1 Double+');
+  expect(formatRoundSummary(round)).toContain('1 Birdie · 1 Par');
+
+  const legacyWithoutStart = JSON.parse(JSON.stringify(round)) as Record<string, unknown>;
+  delete legacyWithoutStart.startingHole;
+  expect(decodeRound(JSON.stringify(legacyWithoutStart)).startingHole).toBe(0);
 });

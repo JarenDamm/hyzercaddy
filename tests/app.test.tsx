@@ -702,3 +702,41 @@ test('course setup saves separate OB definition and play procedure and shows bot
   expect(screen.getByText('PLAY PROCEDURE')).toBeVisible();
   expect(screen.getByText('If never in bounds, proceed to short tee or drop zone.')).toBeVisible();
 });
+
+test('shotgun starting hole wraps cleanly, shows honors tee order, and displays round stats in history', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Fixed layout'));
+  await fireEvent.press(screen.getByLabelText('Start on hole 3'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Add player'));
+  await fireEvent.changeText(screen.getByLabelText('Player 2 name'), 'Taylor');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  // Starts on Hole 3 (Home basket) with shotgun indicator.
+  expect(await screen.findByText('Home basket')).toBeVisible();
+  expect(screen.getByText(/Shotgun start H3 · Hole 1 of 3/)).toBeVisible();
+  expect(screen.getByText('TEE ORDER')).toBeVisible();
+
+  // Taylor birdies (2), Alex bogeys (4) on Hole 3 (Par 3).
+  await fireEvent.press(screen.getByLabelText('Increase Alex strokes'));
+  await fireEvent.press(screen.getByLabelText('Decrease Taylor strokes'));
+
+  // Next hole wraps around to Hole 1 (Pine tunnel) and gives Taylor honors (BOX).
+  await fireEvent.press(screen.getByLabelText('Next hole'));
+  expect(await screen.findByText('Pine tunnel')).toBeVisible();
+  expect(screen.getByText(/Shotgun start H3 · Hole 2 of 3/)).toBeVisible();
+  expect(screen.getByText('TEE ORDER (HONORS)')).toBeVisible();
+  expect(screen.getByText('1. Taylor  ·  2. Alex')).toBeVisible();
+
+  // Finish round and verify birdie/bogey stat pills appear on the saved scorecard.
+  await fireEvent.press(screen.getByLabelText('Finish round'));
+  await fireEvent.press(await screen.findByLabelText('Confirm finish round'));
+  await fireEvent.press(await screen.findByLabelText(/View saved scorecard for Practice Pines/));
+
+  expect(await screen.findByText('1 Birdie')).toBeVisible();
+  expect(screen.getByText('1 Bogey')).toBeVisible();
+});
