@@ -758,6 +758,7 @@ function ScorecardShell({
               cloudConfigured={cloudClient.configured}
               refreshNotice={refreshNotice}
               locked={locked}
+              newId={newId}
               onStartRoundForCourse={(course) => {
                 setRoute({ name: 'setup', course });
                 scrollToTop();
@@ -774,6 +775,7 @@ function ScorecardShell({
                 });
                 scrollToTop();
               }}
+              onImportCourse={(imported) => handleSaveCourse(imported, true)}
               onEditCourse={(course) => {
                 setRoute({
                   name: 'courseEditor',

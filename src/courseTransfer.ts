@@ -1,0 +1,356 @@
+import { deflateRaw, inflateRaw } from 'pako';
+import { comboKey, decodeCourse, type Course, type CourseHole, type Position } from './course.ts';
+
+export const COURSE_TRANSFER_PREFIX = 'HC1:';
+// QR Level L supports up to 2,953 bytes; capping at 1,800 keeps modules large enough for fast phone scanning.
+export const MAX_QR_PAYLOAD_LENGTH = 1800;
+
+export type EncodedCourseTransfer = {
+  code: string;
+  length: number;
+  fitsQr: boolean;
+};
+
+type CompactParOverride = [number, number, number];
+// [label, defaultPar, teeLabels, basketLabels, movable(0|1), parOverrides?, obNotes?, playProcedure?, legacyNotes?]
+type CompactHole = [
+  string,
+  number,
+  string[],
+  string[],
+  0 | 1,
+  CompactParOverride[]?,
+  string?,
+  string?,
+  string?,
+];
+
+type CompactCourse = {
+  v: 1;
+  n: string;
+  i: number;
+  c?: string;
+  r?: string;
+  k?: string;
+  l?: string;
+  h: CompactHole[];
+};
+
+const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const B64_LOOKUP = new Uint8Array(128).fill(255);
+for (let i = 0; i < B64_ALPHABET.length; i++) {
+  B64_LOOKUP[B64_ALPHABET.charCodeAt(i)] = i;
+}
+
+function bytesToBase64Url(bytes: Uint8Array): string {
+  let out = '';
+  let i = 0;
+  for (; i + 2 < bytes.length; i += 3) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]!;
+    out +=
+      B64_ALPHABET[(n >> 18) & 63]! +
+      B64_ALPHABET[(n >> 12) & 63]! +
+      B64_ALPHABET[(n >> 6) & 63]! +
+      B64_ALPHABET[n & 63]!;
+  }
+  const rem = bytes.length - i;
+  if (rem === 1) {
+    const n = bytes[i]! << 16;
+    out += B64_ALPHABET[(n >> 18) & 63]! + B64_ALPHABET[(n >> 12) & 63]!;
+  } else if (rem === 2) {
+    const n = (bytes[i]! << 16) | (bytes[i + 1]! << 8);
+    out +=
+      B64_ALPHABET[(n >> 18) & 63]! +
+      B64_ALPHABET[(n >> 12) & 63]! +
+      B64_ALPHABET[(n >> 6) & 63]!;
+  }
+  return out;
+}
+
+function base64UrlToBytes(input: string): Uint8Array {
+  const cleaned = input.replace(/=+$/g, '');
+  const len = cleaned.length;
+  if (len % 4 === 1) {
+    throw new Error('Course share code is incomplete or corrupted.');
+  }
+  const outLen = Math.floor((len * 3) / 4);
+  const out = new Uint8Array(outLen);
+  let outIdx = 0;
+
+  for (let i = 0; i < len; i += 4) {
+    const c0 = cleaned.charCodeAt(i);
+    const c1 = cleaned.charCodeAt(i + 1);
+    const c2 = i + 2 < len ? cleaned.charCodeAt(i + 2) : -1;
+    const c3 = i + 3 < len ? cleaned.charCodeAt(i + 3) : -1;
+
+    const v0 = c0 < 128 ? B64_LOOKUP[c0]! : 255;
+    const v1 = c1 < 128 ? B64_LOOKUP[c1]! : 255;
+    const v2 = c2 === -1 ? 0 : c2 < 128 ? B64_LOOKUP[c2]! : 255;
+    const v3 = c3 === -1 ? 0 : c3 < 128 ? B64_LOOKUP[c3]! : 255;
+    if (v0 === 255 || v1 === 255 || v2 === 255 || v3 === 255) {
+      throw new Error('Course share code contains invalid characters.');
+    }
+
+    const n = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+    out[outIdx++] = (n >> 16) & 255;
+    if (c2 !== -1) out[outIdx++] = (n >> 8) & 255;
+    if (c3 !== -1) out[outIdx++] = n & 255;
+  }
+  return out;
+}
+
+function utf8Encode(text: string): Uint8Array {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(text);
+  }
+  const encoded = unescape(encodeURIComponent(text));
+  const bytes = new Uint8Array(encoded.length);
+  for (let i = 0; i < encoded.length; i++) bytes[i] = encoded.charCodeAt(i);
+  return bytes;
+}
+
+function utf8Decode(bytes: Uint8Array): string {
+  if (typeof TextDecoder !== 'undefined') {
+    return new TextDecoder().decode(bytes);
+  }
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]!);
+  return decodeURIComponent(escape(binary));
+}
+
+export function encodeCourseTransfer(course: Course): EncodedCourseTransfer {
+  const compactHoles: CompactHole[] = course.holes.map((hole) => {
+    const teeIndex = new Map(hole.tees.map((t, idx) => [t.id, idx]));
+    const basketIndex = new Map(hole.baskets.map((b, idx) => [b.id, idx]));
+    const overrides: CompactParOverride[] = [];
+    for (const [key, par] of Object.entries(hole.parOverrides)) {
+      const [teeId, basketId] = key.split(':');
+      const tIdx = teeId ? teeIndex.get(teeId) : undefined;
+      const bIdx = basketId ? basketIndex.get(basketId) : undefined;
+      if (tIdx !== undefined && bIdx !== undefined && Number.isSafeInteger(par) && par >= 1) {
+        overrides.push([tIdx, bIdx, par]);
+      }
+    }
+
+    const tuple: CompactHole = [
+      hole.label,
+      hole.defaultPar,
+      hole.tees.map((t) => t.label),
+      hole.baskets.map((b) => b.label),
+      hole.movableBaskets ? 1 : 0,
+    ];
+    if (
+      overrides.length > 0 ||
+      hole.obNotes.length > 0 ||
+      hole.playProcedure.length > 0 ||
+      hole.notes.length > 0
+    ) {
+      tuple.push(overrides);
+    }
+    if (hole.obNotes.length > 0 || hole.playProcedure.length > 0 || hole.notes.length > 0) {
+      tuple.push(hole.obNotes);
+    }
+    if (hole.playProcedure.length > 0 || hole.notes.length > 0) {
+      tuple.push(hole.playProcedure);
+    }
+    if (hole.notes.length > 0) {
+      tuple.push(hole.notes);
+    }
+    return tuple;
+  });
+
+  const payload: CompactCourse = {
+    v: 1,
+    n: course.name,
+    i: course.intendedHoleCount,
+    ...(course.city ? { c: course.city } : {}),
+    ...(course.region ? { r: course.region } : {}),
+    ...(course.country ? { k: course.country } : {}),
+    ...(course.locationNote ? { l: course.locationNote } : {}),
+    h: compactHoles,
+  };
+
+  const jsonBytes = utf8Encode(JSON.stringify(payload));
+  const compressed = deflateRaw(jsonBytes, { level: 9 });
+  const code = `${COURSE_TRANSFER_PREFIX}${bytesToBase64Url(compressed)}`;
+  return {
+    code,
+    length: code.length,
+    fitsQr: code.length <= MAX_QR_PAYLOAD_LENGTH,
+  };
+}
+
+function assignFreshCourseIds(course: Course, newId: () => string, now: Date): Course {
+  const timestamp = now.toISOString();
+  const holes: CourseHole[] = course.holes.map((hole, idx) => {
+    const teeMap = new Map<string, string>();
+    const basketMap = new Map<string, string>();
+    const tees: Position[] = hole.tees.map((t) => {
+      const id = newId();
+      teeMap.set(t.id, id);
+      return { id, label: t.label };
+    });
+    const baskets: Position[] = hole.baskets.map((b) => {
+      const id = newId();
+      basketMap.set(b.id, id);
+      return { id, label: b.label };
+    });
+    const parOverrides: Record<string, number> = {};
+    for (const [key, par] of Object.entries(hole.parOverrides)) {
+      const [oldTee, oldBasket] = key.split(':');
+      const nextTee = oldTee ? teeMap.get(oldTee) : undefined;
+      const nextBasket = oldBasket ? basketMap.get(oldBasket) : undefined;
+      if (nextTee && nextBasket) {
+        parOverrides[comboKey(nextTee, nextBasket)] = par;
+      }
+    }
+    return {
+      ...hole,
+      id: newId(),
+      number: idx + 1,
+      tees,
+      baskets,
+      parOverrides,
+    };
+  });
+
+  const imported: Course = {
+    schemaVersion: 1,
+    id: newId(),
+    name: course.name,
+    city: course.city,
+    region: course.region,
+    country: course.country,
+    locationNote: course.locationNote,
+    revision: 1,
+    origin: 'local',
+    intendedHoleCount: course.intendedHoleCount,
+    holes,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+  return decodeCourse(JSON.stringify(imported));
+}
+
+export function decodeCourseTransfer(
+  rawInput: string,
+  newId: () => string,
+  now = new Date(),
+): Course {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    throw new Error('Paste a HyzerCaddy course code or scan a course QR code.');
+  }
+
+  // Allow direct raw Course JSON import as a fallback.
+  if (trimmed.startsWith('{')) {
+    const parsed = decodeCourse(trimmed);
+    return assignFreshCourseIds(parsed, newId, now);
+  }
+
+  // Strip whitespace/linebreaks that messaging apps may insert when wrapping long codes.
+  const compact = trimmed.replace(/\s+/g, '');
+  if (!compact.startsWith(COURSE_TRANSFER_PREFIX)) {
+    throw new Error('Not a valid HyzerCaddy course code (expected a code starting with HC1:).');
+  }
+
+  const encodedBody = compact.slice(COURSE_TRANSFER_PREFIX.length);
+  if (!encodedBody) {
+    throw new Error('Course share code is empty.');
+  }
+
+  let rawPayload: unknown;
+  try {
+    const compressed = base64UrlToBytes(encodedBody);
+    const jsonBytes = inflateRaw(compressed);
+    rawPayload = JSON.parse(utf8Decode(jsonBytes));
+  } catch {
+    throw new Error('Could not read that course code. Make sure the entire code was copied or scanned.');
+  }
+
+  if (
+    typeof rawPayload !== 'object' ||
+    rawPayload === null ||
+    Array.isArray(rawPayload) ||
+    (rawPayload as Record<string, unknown>).v !== 1 ||
+    typeof (rawPayload as Record<string, unknown>).n !== 'string' ||
+    !Number.isSafeInteger((rawPayload as Record<string, unknown>).i) ||
+    !Array.isArray((rawPayload as Record<string, unknown>).h)
+  ) {
+    throw new Error('This course code format is not supported by this version of HyzerCaddy.');
+  }
+
+  const data = rawPayload as CompactCourse;
+  const timestamp = now.toISOString();
+
+  const holes: CourseHole[] = data.h.map((tuple, idx) => {
+    if (!Array.isArray(tuple) || tuple.length < 5) {
+      throw new Error('The course code contains invalid hole data.');
+    }
+    const [label, defaultPar, teeLabels, basketLabels, movable, rawOverrides, obNotes, playProcedure, notes] =
+      tuple;
+    if (
+      typeof label !== 'string' ||
+      !Number.isSafeInteger(defaultPar) ||
+      defaultPar < 1 ||
+      !Array.isArray(teeLabels) ||
+      !Array.isArray(basketLabels)
+    ) {
+      throw new Error('The course code contains invalid hole details.');
+    }
+
+    const tees: Position[] = teeLabels.map((tLabel) => ({
+      id: newId(),
+      label: String(tLabel ?? ''),
+    }));
+    const baskets: Position[] = basketLabels.map((bLabel) => ({
+      id: newId(),
+      label: String(bLabel ?? ''),
+    }));
+
+    const parOverrides: Record<string, number> = {};
+    if (Array.isArray(rawOverrides)) {
+      for (const item of rawOverrides) {
+        if (!Array.isArray(item) || item.length !== 3) continue;
+        const [tIdx, bIdx, par] = item;
+        const tee = typeof tIdx === 'number' ? tees[tIdx] : undefined;
+        const basket = typeof bIdx === 'number' ? baskets[bIdx] : undefined;
+        if (tee && basket && typeof par === 'number' && Number.isSafeInteger(par) && par >= 1) {
+          parOverrides[comboKey(tee.id, basket.id)] = par;
+        }
+      }
+    }
+
+    return {
+      id: newId(),
+      number: idx + 1,
+      label,
+      defaultPar,
+      tees,
+      baskets,
+      movableBaskets: movable === 1,
+      parOverrides,
+      obNotes: typeof obNotes === 'string' ? obNotes : '',
+      playProcedure: typeof playProcedure === 'string' ? playProcedure : '',
+      notes: typeof notes === 'string' ? notes : '',
+    };
+  });
+
+  const course: Course = {
+    schemaVersion: 1,
+    id: newId(),
+    name: data.n,
+    city: typeof data.c === 'string' ? data.c : '',
+    region: typeof data.r === 'string' ? data.r : '',
+    country: typeof data.k === 'string' ? data.k : '',
+    locationNote: typeof data.l === 'string' ? data.l : '',
+    revision: 1,
+    origin: 'local',
+    intendedHoleCount: data.i,
+    holes,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+
+  return decodeCourse(JSON.stringify(course));
+}

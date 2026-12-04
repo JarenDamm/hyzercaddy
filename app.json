@@ -29,7 +29,13 @@
     },
     "plugins": [
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow HyzerCaddy to scan course QR codes."
+        }
+      ]
     ],
     "updates": {
       "enabled": false

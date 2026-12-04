@@ -11,6 +11,8 @@ import {
 import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
 import type { Round } from '../round';
 import type { AuthSession } from '../secureSession';
+import { CourseImportModal } from './CourseImportModal';
+import { CourseShareModal } from './CourseShareModal';
 import { Action, Chip, makeSharedStyles, useTheme } from './theme';
 
 type Props = {
@@ -22,9 +24,11 @@ type Props = {
   cloudConfigured: boolean;
   refreshNotice: string;
   locked: boolean;
+  newId: () => string;
   onStartRoundForCourse: (course: Course) => void;
   onOpenCaddyBook: (course: Course) => void;
   onCreateCourse: () => void;
+  onImportCourse: (course: Course) => void;
   onEditCourse: (course: Course) => void;
   onRefreshSharedCourse: (courseId: string) => void;
   onDeleteCourse: (courseId: string) => void;
@@ -41,9 +45,11 @@ export function CoursesScreen({
   cloudConfigured,
   refreshNotice,
   locked,
+  newId,
   onStartRoundForCourse,
   onOpenCaddyBook,
   onCreateCourse,
+  onImportCourse,
   onEditCourse,
   onRefreshSharedCourse,
   onDeleteCourse,
@@ -53,19 +59,31 @@ export function CoursesScreen({
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [shareCourse, setShareCourse] = useState<Course | null>(null);
+  const [showImport, setShowImport] = useState(false);
   const allCourses = [sampleCourse, ...courses];
 
   return (
     <>
       <View style={shared.rowBetween}>
         <Text style={shared.title}>Courses</Text>
-        <Action
-          label="+ New course"
-          variant="secondary"
-          compact
-          disabled={locked}
-          onPress={onCreateCourse}
-        />
+        <View style={shared.row}>
+          <Action
+            label="Import"
+            accessibilityLabel="Import course"
+            variant="ghost"
+            compact
+            disabled={locked}
+            onPress={() => setShowImport(true)}
+          />
+          <Action
+            label="+ New course"
+            variant="secondary"
+            compact
+            disabled={locked}
+            onPress={onCreateCourse}
+          />
+        </View>
       </View>
 
       {!!refreshNotice && (
@@ -165,8 +183,8 @@ export function CoursesScreen({
               )}
             </View>
 
-            {readiness.isComplete && (
-              <View style={shared.row}>
+            <View style={shared.row}>
+              {readiness.isComplete && (
                 <View style={shared.flex}>
                   <Action
                     label={`New layout for ${course.name}`}
@@ -176,8 +194,16 @@ export function CoursesScreen({
                     onPress={() => onCreateLayout(course)}
                   />
                 </View>
-              </View>
-            )}
+              )}
+              <Action
+                label="Share / QR"
+                accessibilityLabel={`Share ${course.name || 'course'} via QR or code`}
+                variant="ghost"
+                compact
+                disabled={locked}
+                onPress={() => setShareCourse(course)}
+              />
+            </View>
 
             {!course.sample && (
               <View style={shared.row}>
@@ -256,6 +282,15 @@ export function CoursesScreen({
           </View>
         );
       })}
+
+      <CourseShareModal course={shareCourse} onClose={() => setShareCourse(null)} />
+      <CourseImportModal
+        visible={showImport}
+        locked={locked}
+        newId={newId}
+        onImportCourse={onImportCourse}
+        onClose={() => setShowImport(false)}
+      />
     </>
   );
 }
