@@ -60,6 +60,7 @@ function memoryStore(initial?: {
     }),
     deleteCourse: jest.fn(async (id: string) => {
       courses = courses.filter((c) => c.id !== id);
+      layouts = layouts.filter((l) => l.courseId !== id);
     }),
     listLayouts: jest.fn(async () => layouts),
     saveLayout: jest.fn(async (layout: PredefinedLayout) => {
@@ -630,4 +631,40 @@ test('course wizard shows per-combination par controls directly and copies them 
   await fireEvent.press(screen.getByLabelText('Start randomized round'));
   await fireEvent.press(await screen.findByLabelText('Randomize hole'));
   expect(await screen.findByText('PAR 5')).toBeVisible();
+});
+
+test('courses can be deleted directly from Home (removing associated layouts) or from Edit Step 1', async () => {
+  const customA = cloneCourse(sampleCourse);
+  customA.id = 'custom-a';
+  customA.name = 'Cedar Flats';
+  delete customA.sample;
+
+  const customB = cloneCourse(sampleCourse);
+  customB.id = 'custom-b';
+  customB.name = 'Birch Hollow';
+  delete customB.sample;
+
+  const layoutA = createLayoutFromCourse(customA, 'Shorts', 'first', () => 'layout-a');
+  const store = memoryStore({ courses: [customA, customB], layouts: [layoutA] });
+
+  await render(<ScorecardApp openStore={async () => store} />);
+
+  // Delete Cedar Flats directly from Home with confirmation (mentions its 1 saved layout).
+  expect(await screen.findByText('Cedar Flats')).toBeVisible();
+  expect(screen.queryByLabelText(`Delete ${sampleCourse.name}`)).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Delete Cedar Flats'));
+  expect(await screen.findByText(/1 saved layout will also be removed/)).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Confirm delete Cedar Flats'));
+
+  await waitFor(() => expect(screen.queryByText('Cedar Flats')).toBeNull());
+  expect(store.getCourses().map((c) => c.id)).toEqual(['custom-b']);
+  expect(store.getLayouts()).toEqual([]);
+
+  // Delete Birch Hollow from Edit Step 1 without navigating to Step 3.
+  await fireEvent.press(screen.getByLabelText('Edit Birch Hollow'));
+  await fireEvent.press(await screen.findByLabelText('Delete course'));
+  await fireEvent.press(await screen.findByLabelText('Confirm delete'));
+
+  await waitFor(() => expect(screen.queryByText('Birch Hollow')).toBeNull());
+  expect(store.getCourses()).toEqual([]);
 });

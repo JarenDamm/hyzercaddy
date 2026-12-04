@@ -204,6 +204,45 @@ export function CourseEditorScreen({
     ? hole.tees.length > 0 && hole.baskets.length > 0 && hole.tees.length * hole.baskets.length > 1
     : false;
 
+  const deleteCourseBlock =
+    !isNew && onDeleteCourse ? (
+      !confirmDelete ? (
+        <Action
+          label="Delete course"
+          variant="danger"
+          compact
+          disabled={locked}
+          onPress={() => setConfirmDelete(true)}
+        />
+      ) : (
+        <View style={shared.errorBox}>
+          <Text style={shared.error}>
+            Delete “{course.name || 'Untitled course'}”? Saved rounds keep their own course snapshots.
+          </Text>
+          <View style={shared.row}>
+            <View style={shared.flex}>
+              <Action
+                label="Confirm delete"
+                variant="danger"
+                compact
+                disabled={locked}
+                onPress={() => onDeleteCourse(course.id)}
+              />
+            </View>
+            <View style={shared.flex}>
+              <Action
+                label="Cancel"
+                variant="secondary"
+                compact
+                disabled={locked}
+                onPress={() => setConfirmDelete(false)}
+              />
+            </View>
+          </View>
+        </View>
+      )
+    ) : null;
+
   return (
     <>
       <SegmentedControl<WizardStep>
@@ -392,6 +431,7 @@ export function CourseEditorScreen({
               <Action label="Back to home" variant="ghost" compact disabled={locked} onPress={onBack} />
             </View>
           </View>
+          {deleteCourseBlock}
         </>
       )}
 
@@ -948,42 +988,7 @@ export function CourseEditorScreen({
                 />
               </View>
             </View>
-            {!isNew && onDeleteCourse && !confirmDelete && (
-              <Action
-                label="Delete course"
-                variant="danger"
-                compact
-                disabled={locked}
-                onPress={() => setConfirmDelete(true)}
-              />
-            )}
-            {confirmDelete && onDeleteCourse && (
-              <View style={shared.errorBox}>
-                <Text style={shared.error}>
-                  Delete “{course.name || 'Untitled course'}”? Saved rounds keep their own course snapshots.
-                </Text>
-                <View style={shared.row}>
-                  <View style={shared.flex}>
-                    <Action
-                      label="Confirm delete"
-                      variant="danger"
-                      compact
-                      disabled={locked}
-                      onPress={() => onDeleteCourse(course.id)}
-                    />
-                  </View>
-                  <View style={shared.flex}>
-                    <Action
-                      label="Cancel"
-                      variant="secondary"
-                      compact
-                      disabled={locked}
-                      onPress={() => setConfirmDelete(false)}
-                    />
-                  </View>
-                </View>
-              </View>
-            )}
+            {deleteCourseBlock}
           </View>
         </>
       )}

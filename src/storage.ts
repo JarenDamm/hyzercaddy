@@ -253,7 +253,19 @@ export function sqliteAppStore(db: Database): AppStore {
     deleteCourse: (courseId) =>
       serial(async () => {
         await initialize();
-        await db.runAsync('DELETE FROM courses WHERE id = ?', courseId);
+        try {
+          await db.execAsync('BEGIN IMMEDIATE');
+          await db.runAsync('DELETE FROM layouts WHERE course_id = ?', courseId);
+          await db.runAsync('DELETE FROM courses WHERE id = ?', courseId);
+          await db.execAsync('COMMIT');
+        } catch (error) {
+          try {
+            await db.execAsync('ROLLBACK');
+          } catch {
+            /* Preserve the delete error. */
+          }
+          throw error;
+        }
       }),
 
     listLayouts: () =>

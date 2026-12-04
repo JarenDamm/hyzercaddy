@@ -268,6 +268,7 @@ function ScorecardShell({
       run: (store) => store.deleteCourse(courseId),
       apply: () => {
         setCourses((prev) => prev.filter((c) => c.id !== courseId));
+        setLayouts((prev) => prev.filter((l) => l.courseId !== courseId));
         setRoute({ name: 'home' });
         scrollToTop();
       },
@@ -492,6 +493,7 @@ function ScorecardShell({
                 scrollToTop();
               }}
               onRefreshSharedCourse={(courseId) => void handleRefreshFromHome(courseId)}
+              onDeleteCourse={handleDeleteCourse}
               onCreateLayout={(course) => {
                 setRoute({
                   name: 'layoutEditor',

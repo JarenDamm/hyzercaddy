@@ -84,6 +84,12 @@ test('real SQLite v2 persists courses, active round, and finished history throug
     assert.equal(await store.loadActiveRound(), null);
     assert.deepEqual(await store.listFinishedRounds(), [finished]);
 
+    // Deleting a course also removes its associated layouts while preserving finished rounds.
+    await store.deleteCourse(course.id);
+    assert.deepEqual(await store.listCourses(), []);
+    assert.deepEqual(await store.listLayouts(), []);
+    assert.deepEqual(await store.listFinishedRounds(), [finished]);
+
     // Corrupt snapshot and future DB version fail closed without overwriting.
     db.exec("UPDATE rounds SET snapshot = 'broken'");
     await assert.rejects(store.listFinishedRounds());

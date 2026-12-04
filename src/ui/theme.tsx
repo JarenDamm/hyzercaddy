@@ -176,12 +176,14 @@ export function useTheme() {
 
 export function Action({
   label,
+  accessibilityLabel,
   onPress,
   disabled = false,
   variant = 'primary',
   compact = false,
 }: {
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   disabled?: boolean;
   variant?: 'primary' | 'secondary' | 'amber' | 'danger' | 'ghost';
@@ -212,7 +214,7 @@ export function Action({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}

@@ -84,9 +84,21 @@ function createWebAppStore(): AppStore {
     },
 
     async deleteCourse(courseId: string): Promise<void> {
-      const map = readMap(KEYS.courses, decodeCourse);
-      map.delete(courseId);
-      writeMap(KEYS.courses, map);
+      const courses = readMap(KEYS.courses, decodeCourse);
+      courses.delete(courseId);
+      writeMap(KEYS.courses, courses);
+
+      const layouts = readMap(KEYS.layouts, decodeLayout);
+      let changed = false;
+      for (const [id, layout] of layouts.entries()) {
+        if (layout.courseId === courseId) {
+          layouts.delete(id);
+          changed = true;
+        }
+      }
+      if (changed) {
+        writeMap(KEYS.layouts, layouts);
+      }
     },
 
     async listLayouts(): Promise<PredefinedLayout[]> {
