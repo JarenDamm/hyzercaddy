@@ -2,11 +2,10 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from './theme';
 
-export type TabName = 'home' | 'round' | 'league' | 'history' | 'cloud';
+export type TabName = 'home' | 'courses' | 'league' | 'history' | 'cloud';
 
 type Props = {
-  activeTab: TabName;
-  hasActiveRound: boolean;
+  activeTab: TabName | 'round';
   finishedCount: number;
   signedIn: boolean;
   disabled: boolean;
@@ -15,7 +14,6 @@ type Props = {
 
 export function BottomTabBar({
   activeTab,
-  hasActiveRound,
   finishedCount,
   signedIn,
   disabled,
@@ -23,14 +21,9 @@ export function BottomTabBar({
 }: Props) {
   const { colors } = useTheme();
 
-  const items: { key: TabName; label: string; icon: string; badge?: string; hidden?: boolean }[] = [
-    { key: 'home', label: 'Courses', icon: '⛳' },
-    {
-      key: 'round',
-      label: 'Round',
-      icon: '●',
-      hidden: !hasActiveRound,
-    },
+  const items: { key: TabName; label: string; icon: string }[] = [
+    { key: 'home', label: 'Home', icon: '⌂' },
+    { key: 'courses', label: 'Courses', icon: '⛳' },
     { key: 'league', label: 'League', icon: '⚑' },
     {
       key: 'history',
@@ -51,35 +44,39 @@ export function BottomTabBar({
         { backgroundColor: colors.tabBg, borderTopColor: colors.border },
       ]}
     >
-      {items
-        .filter((item) => !item.hidden)
-        .map((item) => {
-          const active = activeTab === item.key;
-          const color = active ? colors.primary : colors.muted;
-          return (
-            <Pressable
-              key={item.key}
-              accessibilityRole="tab"
-              accessibilityLabel={item.key === 'cloud' ? 'Shared courses & sign-in' : item.key === 'history' ? `Round history (${finishedCount})` : item.label}
-              accessibilityState={{ selected: active, disabled }}
-              disabled={disabled}
-              onPress={() => onSelect(item.key)}
-              style={({ pressed }) => [styles.tab, (disabled || pressed) && styles.dim]}
+      {items.map((item) => {
+        const active = activeTab === item.key;
+        const color = active ? colors.primary : colors.muted;
+        return (
+          <Pressable
+            key={item.key}
+            accessibilityRole="tab"
+            accessibilityLabel={
+              item.key === 'cloud'
+                ? 'Shared courses & sign-in'
+                : item.key === 'history'
+                  ? `Round history (${finishedCount})`
+                  : item.label
+            }
+            accessibilityState={{ selected: active, disabled }}
+            disabled={disabled}
+            onPress={() => onSelect(item.key)}
+            style={({ pressed }) => [styles.tab, (disabled || pressed) && styles.dim]}
+          >
+            <View
+              style={[
+                styles.pill,
+                active && { backgroundColor: colors.secondaryBg },
+              ]}
             >
-              <View
-                style={[
-                  styles.pill,
-                  active && { backgroundColor: colors.secondaryBg },
-                ]}
-              >
-                <Text style={[styles.icon, { color }]}>{item.icon}</Text>
-                <Text style={[styles.label, { color, fontWeight: active ? '800' : '600' }]}>
-                  {item.label}
-                </Text>
-              </View>
-            </Pressable>
-          );
-        })}
+              <Text style={[styles.icon, { color }]}>{item.icon}</Text>
+              <Text numberOfLines={1} style={[styles.label, { color, fontWeight: active ? '800' : '600' }]}>
+                {item.label}
+              </Text>
+            </View>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

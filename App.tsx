@@ -38,9 +38,20 @@ import {
   type SessionStorage,
 } from './src/secureSession';
 import type { AppStore } from './src/storage';
+import {
+  createEmptyProfile,
+  parseCaddyBook,
+  parsePlayerProfile,
+  removeDiscFromCaddyBook,
+  upsertCaddyEntry,
+  type CaddyBook,
+  type PlayerProfile,
+} from './src/caddy';
 import { BottomTabBar, type TabName } from './src/ui/BottomTabBar';
+import { CaddyBookScreen } from './src/ui/CaddyBookScreen';
 import { CloudScreen } from './src/ui/CloudScreen';
 import { CourseEditorScreen } from './src/ui/CourseEditorScreen';
+import { CoursesScreen } from './src/ui/CoursesScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
 import { HomeScreen } from './src/ui/HomeScreen';
 import { LayoutEditorScreen } from './src/ui/LayoutEditorScreen';
@@ -64,6 +75,8 @@ import {
 
 type Route =
   | { name: 'home' }
+  | { name: 'courses' }
+  | { name: 'caddyBook'; course: Course }
   | { name: 'round' }
   | { name: 'league' }
   | { name: 'setup'; course: Course }
@@ -189,6 +202,8 @@ function ScorecardShell({
   const [leagueEvent, setLeagueEvent] = useState<LeagueEventState>(() =>
     createEmptyLeagueEvent(sampleCourse.id),
   );
+  const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => createEmptyProfile());
+  const [caddyBook, setCaddyBook] = useState<CaddyBook>({});
   const [session, setSession] = useState<AuthSession | null>(null);
   const [refreshNotice, setRefreshNotice] = useState('');
   const [route, setRoute] = useState<Route>({ name: 'home' });
@@ -218,6 +233,8 @@ function ScorecardShell({
           savedRecentPlayers,
           savedLeagueHoles,
           savedLeagueEvent,
+          savedProfile,
+          savedCaddyBook,
         ] = await Promise.all([
           opened.loadActiveRound(),
           opened.listCourses(),
@@ -228,6 +245,8 @@ function ScorecardShell({
           opened.getPreference('recent_players').catch(() => null),
           opened.getPreference('league_priority_holes').catch(() => null),
           opened.getPreference('league_event_v1').catch(() => null),
+          opened.getPreference('player_profile_v1').catch(() => null),
+          opened.getPreference('caddy_book_v1').catch(() => null),
         ]);
         if (!live) return;
         storeRef.current = opened;
@@ -240,6 +259,8 @@ function ScorecardShell({
         setRecentPlayers(parseRecentPlayers(savedRecentPlayers));
         setSavedPriorityHoles(parsePriorityHolesMap(savedLeagueHoles));
         setLeagueEvent(parseLeagueEventState(savedLeagueEvent, sampleCourse.id));
+        setPlayerProfile(parsePlayerProfile(savedProfile));
+        setCaddyBook(parseCaddyBook(savedCaddyBook));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
       })
@@ -392,6 +413,52 @@ function ScorecardShell({
     });
   }
 
+  function handleUpdateProfile(updater: (current: PlayerProfile) => PlayerProfile) {
+    setPlayerProfile((current) => {
+      const next = updater(current);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('player_profile_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
+  function handleRemoveDisc(discId: string) {
+    handleUpdateProfile((current) => ({
+      ...current,
+      bag: current.bag.filter((d) => d.id !== discId),
+    }));
+    setCaddyBook((current) => {
+      const next = removeDiscFromCaddyBook(current, discId);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('caddy_book_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
+  function handleSaveCaddyEntry(
+    courseId: string,
+    holeId: string,
+    targetKey: string,
+    discIds: string[],
+    note: string,
+  ) {
+    setCaddyBook((current) => {
+      const next = upsertCaddyEntry(current, courseId, holeId, targetKey, discIds, note);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('caddy_book_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
   function handleSaveCourse(course: Course, done: boolean) {
     void executeWrite({
       message: '',
@@ -399,7 +466,7 @@ function ScorecardShell({
       apply: () => {
         setCourses((prev) => [course, ...prev.filter((c) => c.id !== course.id)]);
         if (done) {
-          setRoute({ name: 'home' });
+          setRoute({ name: 'courses' });
           scrollToTop();
         } else {
           setRoute({ name: 'courseEditor', course, isNew: false });
@@ -415,7 +482,7 @@ function ScorecardShell({
       apply: () => {
         setCourses((prev) => prev.filter((c) => c.id !== courseId));
         setLayouts((prev) => prev.filter((l) => l.courseId !== courseId));
-        setRoute({ name: 'home' });
+        setRoute({ name: 'courses' });
         scrollToTop();
       },
     });
@@ -427,7 +494,7 @@ function ScorecardShell({
       run: (store) => store.saveLayout(layout),
       apply: () => {
         setLayouts((prev) => [layout, ...prev.filter((l) => l.id !== layout.id)]);
-        setRoute({ name: 'home' });
+        setRoute({ name: 'courses' });
         scrollToTop();
       },
     });
@@ -439,7 +506,7 @@ function ScorecardShell({
       run: (store) => store.deleteLayout(layoutId),
       apply: () => {
         setLayouts((prev) => prev.filter((l) => l.id !== layoutId));
-        setRoute({ name: 'home' });
+        setRoute({ name: 'courses' });
         scrollToTop();
       },
     });
@@ -507,6 +574,7 @@ function ScorecardShell({
   const locked = busy || pending !== null;
   const showBottomTabs =
     route.name === 'home' ||
+    route.name === 'courses' ||
     route.name === 'round' ||
     route.name === 'league' ||
     route.name === 'history' ||
@@ -614,17 +682,51 @@ function ScorecardShell({
             <HomeScreen
               activeRound={activeRound}
               courses={courses}
-              layouts={layouts}
-              session={session}
-              cloudConfigured={cloudClient.configured}
-              refreshNotice={refreshNotice}
+              finishedRounds={finishedRounds}
+              profile={playerProfile}
               locked={locked}
+              newId={newId}
+              onUpdateProfile={handleUpdateProfile}
+              onRemoveDisc={handleRemoveDisc}
               onResumeRound={() => {
                 setRoute({ name: 'round' });
                 scrollToTop();
               }}
               onStartRoundForCourse={(course) => {
                 setRoute({ name: 'setup', course });
+                scrollToTop();
+              }}
+              onOpenCaddyBook={(course) => {
+                setRoute({ name: 'caddyBook', course });
+                scrollToTop();
+              }}
+              onGoToCourses={() => {
+                setRoute({ name: 'courses' });
+                scrollToTop();
+              }}
+              onGoToLeague={() => {
+                setRoute({ name: 'league' });
+                scrollToTop();
+              }}
+            />
+          )}
+
+          {route.name === 'courses' && (
+            <CoursesScreen
+              activeRound={activeRound}
+              courses={courses}
+              layouts={layouts}
+              caddyBook={caddyBook}
+              session={session}
+              cloudConfigured={cloudClient.configured}
+              refreshNotice={refreshNotice}
+              locked={locked}
+              onStartRoundForCourse={(course) => {
+                setRoute({ name: 'setup', course });
+                scrollToTop();
+              }}
+              onOpenCaddyBook={(course) => {
+                setRoute({ name: 'caddyBook', course });
                 scrollToTop();
               }}
               onCreateCourse={() => {
@@ -666,11 +768,30 @@ function ScorecardShell({
             />
           )}
 
+          {route.name === 'caddyBook' && (
+            <CaddyBookScreen
+              course={route.course}
+              bag={playerProfile.bag}
+              caddyBook={caddyBook}
+              locked={locked}
+              onSaveEntry={handleSaveCaddyEntry}
+              onGoToBag={() => {
+                setRoute({ name: 'home' });
+                scrollToTop();
+              }}
+              onBack={() => {
+                setRoute({ name: 'courses' });
+                scrollToTop();
+              }}
+            />
+          )}
+
           {route.name === 'setup' && (
             <RoundSetupScreen
               course={route.course}
               layouts={layouts.filter((l) => l.courseId === route.course.id)}
               recentPlayers={recentPlayers}
+              defaultPlayerName={playerProfile.displayName}
               hasActiveRound={activeRound !== null}
               busy={busy}
               locked={locked}
@@ -687,7 +808,7 @@ function ScorecardShell({
                 scrollToTop();
               }}
               onCancel={() => {
-                setRoute({ name: 'home' });
+                setRoute({ name: 'courses' });
                 scrollToTop();
               }}
             />
@@ -696,6 +817,8 @@ function ScorecardShell({
           {route.name === 'round' && activeRound && (
             <ScorecardScreen
               round={activeRound}
+              bag={playerProfile.bag}
+              caddyBook={caddyBook}
               busy={busy}
               locked={locked}
               hasPending={pending !== null}
@@ -703,6 +826,7 @@ function ScorecardShell({
               newId={newId}
               rng={rng}
               onCommitRound={commitRound}
+              onSaveCaddyEntry={handleSaveCaddyEntry}
               onFinishSuccess={() => {
                 setRoute({ name: 'history' });
                 scrollToTop();
@@ -732,7 +856,7 @@ function ScorecardShell({
               onDeleteCourse={route.isNew ? undefined : handleDeleteCourse}
               onStepChange={scrollToTop}
               onBack={() => {
-                setRoute({ name: 'home' });
+                setRoute({ name: 'courses' });
                 scrollToTop();
               }}
             />
@@ -750,7 +874,7 @@ function ScorecardShell({
               onSaveLayout={handleSaveLayout}
               onDeleteLayout={route.isNew ? undefined : handleDeleteLayout}
               onBack={() => {
-                setRoute({ name: 'home' });
+                setRoute({ name: 'courses' });
                 scrollToTop();
               }}
             />
@@ -796,10 +920,34 @@ function ScorecardShell({
         </ScrollView>
       </KeyboardAvoidingView>
 
+      {showBottomTabs && keyboardHeight === 0 && activeRound && route.name !== 'round' && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Resume active round at ${activeRound.course.name}`}
+          disabled={locked}
+          onPress={() => {
+            setRoute({ name: 'round' });
+            scrollToTop();
+          }}
+          style={({ pressed }) => [
+            styles.activeRoundBar,
+            { backgroundColor: colors.heroBg, borderTopColor: colors.heroBorder },
+            (locked || pressed) && shared.dim,
+          ]}
+        >
+          <Text style={[styles.activeRoundDot, { color: colors.accent }]}>●</Text>
+          <Text numberOfLines={1} style={[styles.activeRoundText, { color: colors.heroText }]}>
+            {activeRound.course.name} · Hole{' '}
+            {activeRound.holes[activeRound.currentHole]?.number ?? activeRound.currentHole + 1}/
+            {activeRound.holes.length}
+          </Text>
+          <Text style={[styles.activeRoundCta, { color: colors.accent }]}>Resume →</Text>
+        </Pressable>
+      )}
+
       {showBottomTabs && keyboardHeight === 0 && (
         <BottomTabBar
-          activeTab={route.name as TabName}
-          hasActiveRound={activeRound !== null}
+          activeTab={route.name as TabName | 'round'}
           finishedCount={finishedRounds.length}
           signedIn={session !== null}
           disabled={locked}
@@ -807,8 +955,8 @@ function ScorecardShell({
             setRoute(
               tab === 'home'
                 ? { name: 'home' }
-                : tab === 'round'
-                  ? { name: 'round' }
+                : tab === 'courses'
+                  ? { name: 'courses' }
                   : tab === 'league'
                     ? { name: 'league' }
                     : tab === 'history'
@@ -902,4 +1050,15 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   themeBtnText: { fontSize: 12, fontWeight: '700' },
+  activeRoundBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderTopWidth: 1,
+  },
+  activeRoundDot: { fontSize: 10 },
+  activeRoundText: { flex: 1, fontSize: 13, fontWeight: '700' },
+  activeRoundCta: { fontSize: 12, fontWeight: '800' },
 });

@@ -29,6 +29,7 @@ export type RoundStatus = 'active' | 'finished';
 
 export type RoundHole = {
   id: string;
+  courseHoleId?: string;
   number: number;
   label: string;
   obNotes: string;
@@ -338,6 +339,7 @@ export function createRoundFromLayout({
 
     return {
       id: entry.id,
+      courseHoleId: courseHole.id,
       number: idx + 1,
       label: courseHole.label.trim() || `Hole ${courseHole.number}`,
       obNotes: courseHole.obNotes,
