@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
   countCourseRandomLayouts,
@@ -25,6 +25,7 @@ type Props = {
   onCreateCourse: () => void;
   onEditCourse: (course: Course) => void;
   onRefreshSharedCourse: (courseId: string) => void;
+  onDeleteCourse: (courseId: string) => void;
   onCreateLayout: (course: Course) => void;
   onEditLayout: (course: Course, layout: PredefinedLayout) => void;
 };
@@ -42,11 +43,13 @@ export function HomeScreen({
   onCreateCourse,
   onEditCourse,
   onRefreshSharedCourse,
+  onDeleteCourse,
   onCreateLayout,
   onEditLayout,
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const allCourses = [sampleCourse, ...courses];
 
   return (
@@ -180,7 +183,7 @@ export function HomeScreen({
               )}
             </View>
 
-            {(canEdit || (isShared && cloudConfigured)) && (
+            {!course.sample && (
               <View style={shared.row}>
                 {canEdit && (
                   <View style={shared.flex}>
@@ -204,6 +207,54 @@ export function HomeScreen({
                     />
                   </View>
                 )}
+                {confirmDeleteId !== course.id && (
+                  <Action
+                    label="Delete"
+                    accessibilityLabel={`Delete ${course.name || 'course'}`}
+                    variant="danger"
+                    compact
+                    disabled={locked}
+                    onPress={() => setConfirmDeleteId(course.id)}
+                  />
+                )}
+              </View>
+            )}
+
+            {!course.sample && confirmDeleteId === course.id && (
+              <View style={shared.errorBox}>
+                <Text style={shared.error}>
+                  {isShared
+                    ? `Remove “${course.name || 'Untitled course'}” from this device?`
+                    : `Delete “${course.name || 'Untitled course'}”?`}{' '}
+                  Saved rounds keep their own snapshots.
+                  {courseLayouts.length > 0
+                    ? ` ${courseLayouts.length} saved ${courseLayouts.length === 1 ? 'layout' : 'layouts'} will also be removed.`
+                    : ''}
+                </Text>
+                <View style={shared.row}>
+                  <View style={shared.flex}>
+                    <Action
+                      label="Confirm delete"
+                      accessibilityLabel={`Confirm delete ${course.name || 'course'}`}
+                      variant="danger"
+                      compact
+                      disabled={locked}
+                      onPress={() => {
+                        setConfirmDeleteId(null);
+                        onDeleteCourse(course.id);
+                      }}
+                    />
+                  </View>
+                  <View style={shared.flex}>
+                    <Action
+                      label="Cancel"
+                      variant="secondary"
+                      compact
+                      disabled={locked}
+                      onPress={() => setConfirmDeleteId(null)}
+                    />
+                  </View>
+                </View>
               </View>
             )}
           </View>
