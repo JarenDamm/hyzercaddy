@@ -4,7 +4,13 @@
     "slug": "hyzercaddy",
     "version": "0.1.0",
     "orientation": "default",
+    "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#163F2D"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.jarendamm.hyzercaddy"
@@ -12,7 +18,14 @@
     "android": {
       "package": "com.jarendamm.hyzercaddy",
       "allowBackup": false,
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#163F2D"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-sqlite",
