@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react-nativ
 import { ScorecardApp } from '../App';
 import type { CloudClient, CourseReport } from '../src/cloud';
 import { cloneCourse, sampleCourse, type Course } from '../src/course';
+import { encodeCourseTransfer } from '../src/courseTransfer';
 import { createLayoutFromCourse, type PredefinedLayout } from '../src/layout';
 import { createRound, moveToHole, setScore, type Round } from '../src/round';
 import type { AuthSession, SessionStorage } from '../src/secureSession';
@@ -14,6 +15,10 @@ jest.mock('expo-secure-store', () => ({
   getItemAsync: jest.fn(async () => null),
   setItemAsync: jest.fn(async () => undefined),
   deleteItemAsync: jest.fn(async () => undefined),
+}));
+jest.mock('expo-camera', () => ({
+  CameraView: () => null,
+  useCameraPermissions: () => [{ granted: false }, jest.fn(async () => ({ granted: false }))],
 }));
 // Load inside the hoisted factory, after Jest has initialized the mock module.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -898,4 +903,37 @@ test('Home profile and disc bag integrate with per-combo Caddy Book on courses a
   expect(await screen.findByText('MY CADDY BOOK · SHORT → SHORT')).toBeVisible();
   expect(screen.getByText('Zone (4 | 3 | 0 | 3)')).toBeVisible();
   expect(screen.getByText('Forehand approach.')).toBeVisible();
+});
+
+test('courses can be shared as an offline QR code and imported via course code onto another device', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  // Prepare an encoded course from another device.
+  const sourceCourse = cloneCourse(sampleCourse);
+  sourceCourse.name = 'Cedar Creek Transfer';
+  delete sourceCourse.sample;
+  const { code } = encodeCourseTransfer(sourceCourse);
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+
+  // Open Share / QR modal for Practice Pines and confirm QR code renders cleanly.
+  await fireEvent.press(await screen.findByLabelText('Share Practice Pines via QR or code'));
+  expect(await screen.findByLabelText('Course QR code')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Close'));
+
+  // Import Cedar Creek Transfer via Paste code (works identically to scanning the QR).
+  await fireEvent.press(screen.getByLabelText('Import course'));
+  await fireEvent.press(await screen.findByLabelText('Paste code'));
+  await fireEvent.changeText(await screen.findByLabelText('Course share code'), code);
+  await fireEvent.press(screen.getByLabelText('Preview course'));
+  expect(await screen.findByText('Cedar Creek Transfer')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Save imported course'));
+
+  // Imported course is persisted locally and visible on Courses.
+  await waitFor(() =>
+    expect(store.getCourses().map((c) => c.name)).toContain('Cedar Creek Transfer'),
+  );
+  expect(await screen.findByText('Cedar Creek Transfer')).toBeVisible();
 });
