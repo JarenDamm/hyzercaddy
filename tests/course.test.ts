@@ -81,6 +81,14 @@ test('resolves combination par overrides and prunes stale overrides', () => {
 
 test('decodeCourse round-trips valid courses and rejects corrupt data', () => {
   expect(decodeCourse(JSON.stringify(sampleCourse))).toEqual(sampleCourse);
+  // Legacy course JSON without obNotes / playProcedure still decodes cleanly with empty defaults.
+  const legacyCourse = {
+    ...sampleCourse,
+    holes: sampleCourse.holes.map(({ obNotes: _ob, playProcedure: _proc, ...rest }) => rest),
+  };
+  const decodedLegacy = decodeCourse(JSON.stringify(legacyCourse));
+  expect(decodedLegacy.holes[0]!.obNotes).toBe('');
+  expect(decodedLegacy.holes[0]!.playProcedure).toBe('');
   expect(() => decodeCourse(JSON.stringify({ ...sampleCourse, schemaVersion: 99 }))).toThrow();
   expect(() =>
     decodeCourse(

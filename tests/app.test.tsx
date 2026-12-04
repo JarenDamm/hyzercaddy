@@ -668,3 +668,37 @@ test('courses can be deleted directly from Home (removing associated layouts) or
   await waitFor(() => expect(screen.queryByText('Birch Hollow')).toBeNull());
   expect(store.getCourses()).toEqual([]);
 });
+
+test('course setup saves separate OB definition and play procedure and shows both on the scorecard', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('+ New course'));
+  await fireEvent.changeText(await screen.findByLabelText('Course name'), 'River Bend');
+  await fireEvent.changeText(screen.getByLabelText('Custom hole count'), '1');
+  await fireEvent.press(screen.getByLabelText('Set count'));
+  await fireEvent.press(screen.getByLabelText('Next: Configure holes'));
+
+  await fireEvent.press(await screen.findByLabelText('Preset: Single'));
+  await fireEvent.changeText(
+    screen.getByLabelText('Hole 1 OB definition'),
+    'Creek and beyond on left; road right.',
+  );
+  await fireEvent.changeText(
+    screen.getByLabelText('Hole 1 play procedure'),
+    'If never in bounds, proceed to short tee or drop zone.',
+  );
+  await fireEvent.press(screen.getByLabelText('Review & save'));
+  await fireEvent.press(await screen.findByLabelText('Save course'));
+
+  const playButtons = await screen.findAllByLabelText('Play course');
+  await fireEvent.press(playButtons[1]!);
+  await fireEvent.changeText(await screen.findByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Start randomized round'));
+
+  expect(await screen.findByText('OB DEFINITION')).toBeVisible();
+  expect(screen.getByText('Creek and beyond on left; road right.')).toBeVisible();
+  expect(screen.getByText('PLAY PROCEDURE')).toBeVisible();
+  expect(screen.getByText('If never in bounds, proceed to short tee or drop zone.')).toBeVisible();
+});
