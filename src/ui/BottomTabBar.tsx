@@ -2,7 +2,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from './theme';
 
-export type TabName = 'home' | 'round' | 'history' | 'cloud';
+export type TabName = 'home' | 'round' | 'league' | 'history' | 'cloud';
 
 type Props = {
   activeTab: TabName;
@@ -31,6 +31,7 @@ export function BottomTabBar({
       icon: '●',
       hidden: !hasActiveRound,
     },
+    { key: 'league', label: 'League', icon: '⚑' },
     {
       key: 'history',
       label: finishedCount > 0 ? `History (${finishedCount})` : 'History',
@@ -98,15 +99,16 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   pill: {
-    flexDirection: 'row',
+    flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
+    gap: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 12,
+    minWidth: 54,
   },
   icon: { fontSize: 13 },
-  label: { fontSize: 12 },
+  label: { fontSize: 11 },
   dim: { opacity: 0.45 },
 });

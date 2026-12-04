@@ -42,7 +42,9 @@ import { CourseEditorScreen } from './src/ui/CourseEditorScreen';
 import { HistoryScreen } from './src/ui/HistoryScreen';
 import { HomeScreen } from './src/ui/HomeScreen';
 import { LayoutEditorScreen } from './src/ui/LayoutEditorScreen';
+import { LeagueScreen } from './src/ui/LeagueScreen';
 import { RoundSetupScreen, type StartRoundPayload } from './src/ui/RoundSetupScreen';
+import type { LeagueCard } from './src/league';
 import { ScorecardScreen } from './src/ui/ScorecardScreen';
 import {
   Action,
@@ -56,6 +58,7 @@ import {
 type Route =
   | { name: 'home' }
   | { name: 'round' }
+  | { name: 'league' }
   | { name: 'setup'; course: Course }
   | { name: 'courseEditor'; course: Course; isNew: boolean }
   | { name: 'layoutEditor'; course: Course; layout: PredefinedLayout; isNew: boolean }
@@ -80,6 +83,23 @@ function parseThemePreference(raw: string | null): ThemePreference {
   return raw === 'dark' || raw === 'light' || raw === 'system' ? raw : 'system';
 }
 
+function parsePriorityHolesMap(raw: string | null): Record<string, number[]> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+    const result: Record<string, number[]> = {};
+    for (const [courseId, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(value)) {
+        result[courseId] = value.filter((item): item is number => typeof item === 'number');
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
 function ScorecardShell({
   openStore = openAppStore,
   cloudClient = defaultCloudClient,
@@ -101,6 +121,7 @@ function ScorecardShell({
   const [layouts, setLayouts] = useState<PredefinedLayout[]>([]);
   const [finishedRounds, setFinishedRounds] = useState<Round[]>([]);
   const [recentPlayers, setRecentPlayers] = useState<string[]>([]);
+  const [savedPriorityHoles, setSavedPriorityHoles] = useState<Record<string, number[]>>({});
   const [session, setSession] = useState<AuthSession | null>(null);
   const [refreshNotice, setRefreshNotice] = useState('');
   const [route, setRoute] = useState<Route>({ name: 'home' });
@@ -128,6 +149,7 @@ function ScorecardShell({
           savedSession,
           savedTheme,
           savedRecentPlayers,
+          savedLeagueHoles,
         ] = await Promise.all([
           opened.loadActiveRound(),
           opened.listCourses(),
@@ -136,6 +158,7 @@ function ScorecardShell({
           sessionStorage.load().catch(() => null),
           opened.getPreference('theme').catch(() => null),
           opened.getPreference('recent_players').catch(() => null),
+          opened.getPreference('league_priority_holes').catch(() => null),
         ]);
         if (!live) return;
         storeRef.current = opened;
@@ -146,6 +169,7 @@ function ScorecardShell({
         setSession(savedSession);
         onLoadedTheme(parseThemePreference(savedTheme));
         setRecentPlayers(parseRecentPlayers(savedRecentPlayers));
+        setSavedPriorityHoles(parsePriorityHolesMap(savedLeagueHoles));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
       })
@@ -245,6 +269,32 @@ function ScorecardShell({
       rememberPlayers(extractRosterNames(nextRound));
       setRoute({ name: 'round' });
       scrollToTop();
+    });
+  }
+
+  function handleStartLeagueCardRound(course: Course, card: LeagueCard, mode: RoundMode) {
+    const names = card.teams.flatMap((t) => t.members);
+    handleStartRound(
+      course,
+      {
+        names,
+        format: 'doubles',
+        teams: card.teams,
+        startingHole: card.startingHoleIndex,
+      },
+      mode,
+    );
+  }
+
+  function handleSavePriorityHoles(courseId: string, indices: number[]) {
+    setSavedPriorityHoles((current) => {
+      const next = { ...current, [courseId]: indices };
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('league_priority_holes', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
     });
   }
 
@@ -364,6 +414,7 @@ function ScorecardShell({
   const showBottomTabs =
     route.name === 'home' ||
     route.name === 'round' ||
+    route.name === 'league' ||
     route.name === 'history' ||
     route.name === 'cloud';
 
@@ -606,6 +657,20 @@ function ScorecardShell({
             />
           )}
 
+          {route.name === 'league' && (
+            <LeagueScreen
+              courses={courses}
+              recentPlayers={recentPlayers}
+              savedPriorityHoles={savedPriorityHoles}
+              hasActiveRound={activeRound !== null}
+              locked={locked}
+              newId={newId}
+              rng={rng}
+              onSavePriorityHoles={handleSavePriorityHoles}
+              onStartCardRound={handleStartLeagueCardRound}
+            />
+          )}
+
           {route.name === 'cloud' && (
             <CloudScreen
               cloud={cloudClient}
@@ -642,9 +707,11 @@ function ScorecardShell({
                 ? { name: 'home' }
                 : tab === 'round'
                   ? { name: 'round' }
-                  : tab === 'history'
-                    ? { name: 'history' }
-                    : { name: 'cloud' },
+                  : tab === 'league'
+                    ? { name: 'league' }
+                    : tab === 'history'
+                      ? { name: 'history' }
+                      : { name: 'cloud' },
             );
             scrollToTop();
           }}
