@@ -597,3 +597,37 @@ test('doubles setup supports randomizing odd rosters with solo rule choice and c
   expect(await screen.findByText('Alex & Taylor')).toBeVisible();
   expect(screen.getByText('Sam')).toBeVisible();
 });
+
+test('course wizard shows per-combination par controls directly and copies them to next hole', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0.99} />);
+  await fireEvent.press(await screen.findByLabelText('+ New course'));
+  await fireEvent.changeText(await screen.findByLabelText('Course name'), 'Timber Trail');
+  await fireEvent.changeText(screen.getByLabelText('Custom hole count'), '2');
+  await fireEvent.press(screen.getByLabelText('Set count'));
+  await fireEvent.press(screen.getByLabelText('Next: Configure holes'));
+
+  // Preset Short/Long immediately reveals per-combination par controls (no toggle required).
+  await fireEvent.press(await screen.findByLabelText('Preset: Short/Long'));
+  await fireEvent.press(await screen.findByLabelText('Increase par for Short to Long')); // 3 -> 4
+  await fireEvent.press(screen.getByLabelText('Increase par for Long to Long')); // 3 -> 4
+  await fireEvent.press(screen.getByLabelText('Increase par for Long to Long')); // 4 -> 5
+
+  // Copy Hole 1 onto Hole 2 preserves remapped combo pars.
+  await fireEvent.press(screen.getByLabelText('Next hole'));
+  await fireEvent.press(await screen.findByLabelText('Copy Hole 1'));
+  await fireEvent.press(screen.getByLabelText('Review & save'));
+
+  expect(await screen.findAllByText(/Par 3–5/)).toHaveLength(2);
+  await fireEvent.press(screen.getByLabelText('Save course'));
+
+  // Start randomized round on Timber Trail (rng = 0.99 picks Long -> Long = Par 5).
+  const playButtons = await screen.findAllByLabelText('Play course');
+  await fireEvent.press(playButtons[1]!);
+  await fireEvent.changeText(await screen.findByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Start randomized round'));
+  await fireEvent.press(await screen.findByLabelText('Randomize hole'));
+  expect(await screen.findByText('PAR 5')).toBeVisible();
+});
