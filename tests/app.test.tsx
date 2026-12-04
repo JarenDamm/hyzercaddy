@@ -84,6 +84,7 @@ test('two guests randomize a hole, use inline + modal scoring, validate input, a
   const openStore = async () => store;
 
   await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} rng={() => 0.99} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('Play course'));
   await fireEvent.changeText(await screen.findByLabelText('Player 1 name'), 'Alex');
   await fireEvent.press(screen.getByLabelText('Add player'));
@@ -124,6 +125,7 @@ test('create a local course via 3-step wizard, finish a round, and review it in 
   const openStore = async () => store;
 
   await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} rng={() => 0} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('+ New course'));
 
   // Step 1: Course info & hole count (no hole editor clutter shown here).
@@ -201,6 +203,7 @@ test('failed first-round creation can retry without changing player identities',
   const openStore = async () => store;
 
   await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('Play course'));
   await fireEvent.changeText(await screen.findByLabelText('Player 1 name'), 'Alex');
   await fireEvent.press(screen.getByLabelText('Start randomized round'));
@@ -287,6 +290,7 @@ test('create a personal layout, start a round from it, and substitute an empty b
   const openStore = async () => store;
 
   await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('New layout for Practice Pines'));
   await fireEvent.changeText(await screen.findByLabelText('Layout name'), 'Shorts Quick');
   await fireEvent.press(screen.getByLabelText('Save layout'));
@@ -321,6 +325,7 @@ test('broken layout blocks starting until repaired in the Layout Editor', async 
   const store = memoryStore({ layouts: [brokenLayout] });
 
   await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('Play course'));
   await fireEvent.press(await screen.findByLabelText('Broken Layout (Needs repair)'));
   expect(await screen.findByLabelText('Repair layout')).toBeVisible();
@@ -502,6 +507,7 @@ test('full scorecard grid jumps directly to any hole, shares summary, and rememb
   const openStore = async () => store;
 
   await render(<ScorecardApp openStore={openStore} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('Play course'));
   await fireEvent.press(screen.getByLabelText('Fixed layout'));
   await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
@@ -532,6 +538,7 @@ test('group can manually override the randomizer tee and basket before scoring',
   let id = 0;
 
   await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('Play course'));
   await fireEvent.changeText(await screen.findByLabelText('Player 1 name'), 'Alex');
   await fireEvent.press(screen.getByLabelText('Start randomized round'));
@@ -559,6 +566,7 @@ test('doubles setup supports randomizing odd rosters with solo rule choice and c
   let id = 0;
 
   await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0.99} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('Play course'));
   await fireEvent.press(await screen.findByLabelText('Doubles'));
   await fireEvent.press(screen.getByLabelText('Fixed layout'));
@@ -604,6 +612,7 @@ test('course wizard shows per-combination par controls directly and copies them 
   let id = 0;
 
   await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0.99} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('+ New course'));
   await fireEvent.changeText(await screen.findByLabelText('Course name'), 'Timber Trail');
   await fireEvent.changeText(screen.getByLabelText('Custom hole count'), '2');
@@ -648,8 +657,9 @@ test('courses can be deleted directly from Home (removing associated layouts) or
   const store = memoryStore({ courses: [customA, customB], layouts: [layoutA] });
 
   await render(<ScorecardApp openStore={async () => store} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
 
-  // Delete Cedar Flats directly from Home with confirmation (mentions its 1 saved layout).
+  // Delete Cedar Flats directly from Courses with confirmation (mentions its 1 saved layout).
   expect(await screen.findByText('Cedar Flats')).toBeVisible();
   expect(screen.queryByLabelText(`Delete ${sampleCourse.name}`)).toBeNull();
   await fireEvent.press(screen.getByLabelText('Delete Cedar Flats'));
@@ -674,6 +684,7 @@ test('course setup saves separate OB definition and play procedure and shows bot
   let id = 0;
 
   await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('+ New course'));
   await fireEvent.changeText(await screen.findByLabelText('Course name'), 'River Bend');
   await fireEvent.changeText(screen.getByLabelText('Custom hole count'), '1');
@@ -708,6 +719,7 @@ test('shotgun starting hole wraps cleanly, shows honors tee order, and displays 
   let id = 0;
 
   await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('Courses'));
   await fireEvent.press(await screen.findByLabelText('Play course'));
   await fireEvent.press(await screen.findByLabelText('Fixed layout'));
   await fireEvent.press(screen.getByLabelText('Start on hole 3'));
@@ -804,4 +816,74 @@ test('league tab splits Player and Director views, tracks CTP flag reports in-ro
   // Switch back to Player view and verify confirmed winner is visible to everyone.
   await fireEvent.press(screen.getByLabelText('Player'));
   expect(await screen.findByText(`Confirmed winner: ${firstIndividual}`)).toBeVisible();
+});
+
+test('Home profile and disc bag integrate with per-combo Caddy Book on courses and live scorecard', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0.99} />);
+
+  // Set player profile name and add two discs to My Bag on Home.
+  await fireEvent.changeText(await screen.findByLabelText('Player profile name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('+ Add disc'));
+  await fireEvent.changeText(screen.getByLabelText('Disc name'), 'Destroyer');
+  await fireEvent.changeText(screen.getByLabelText('Disc brand or plastic'), 'Innova Star');
+  await fireEvent.press(screen.getByLabelText('Distance'));
+  await fireEvent.changeText(screen.getByLabelText('Disc speed'), '12');
+  await fireEvent.changeText(screen.getByLabelText('Disc glide'), '5');
+  await fireEvent.changeText(screen.getByLabelText('Disc turn'), '-1');
+  await fireEvent.changeText(screen.getByLabelText('Disc fade'), '3');
+  await fireEvent.press(screen.getByLabelText('Add to bag'));
+
+  await fireEvent.press(screen.getByLabelText('+ Add disc'));
+  await fireEvent.changeText(screen.getByLabelText('Disc name'), 'Zone');
+  await fireEvent.press(screen.getByLabelText('Putter'));
+  await fireEvent.changeText(screen.getByLabelText('Disc speed'), '4');
+  await fireEvent.changeText(screen.getByLabelText('Disc glide'), '3');
+  await fireEvent.changeText(screen.getByLabelText('Disc turn'), '0');
+  await fireEvent.changeText(screen.getByLabelText('Disc fade'), '3');
+  await fireEvent.press(screen.getByLabelText('Add to bag'));
+
+  expect(await screen.findByText('My Disc Bag (2)')).toBeVisible();
+  expect(screen.getByText('12 | 5 | -1 | 3')).toBeVisible();
+
+  // Open Practice Pines Caddy Book from Home shortcut and save separate plans for Long->Long vs Short->Short.
+  await fireEvent.press(screen.getByLabelText('Open Caddy book for Practice Pines'));
+  await fireEvent.press(await screen.findByLabelText('Caddy combo Long → Long'));
+  await fireEvent.press(screen.getByLabelText('Select disc Destroyer for hole 1'));
+  await fireEvent.changeText(
+    screen.getByLabelText('Personal caddy note for hole 1'),
+    'Hyzer flip right of pine.',
+  );
+
+  await fireEvent.press(screen.getByLabelText('Caddy combo Short → Short'));
+  await fireEvent.press(screen.getByLabelText('Select disc Zone for hole 1'));
+  await fireEvent.changeText(
+    screen.getByLabelText('Personal caddy note for hole 1'),
+    'Forehand approach.',
+  );
+
+  // Back to Courses -> Play Practice Pines; Player 1 auto-fills with "Jaren".
+  await fireEvent.press(screen.getByLabelText('Back to courses'));
+  expect(await screen.findByText('Caddy (1h)')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Play course'));
+  expect(await screen.findByLabelText('Player 1 name')).toHaveProp('value', 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Start randomized round'));
+
+  // Randomize Hole 1 (rng = 0.99 picks Long -> Long): displays Destroyer + Long->Long note.
+  await fireEvent.press(await screen.findByLabelText('Randomize hole'));
+  expect(await screen.findByText('MY CADDY BOOK · LONG → LONG')).toBeVisible();
+  expect(screen.getByText('Destroyer (12 | 5 | -1 | 3)')).toBeVisible();
+  expect(screen.getByText('Hyzer flip right of pine.')).toBeVisible();
+
+  // Switch manually to Short -> Short: Caddy Book switches dynamically to Zone + Short->Short note.
+  await fireEvent.press(screen.getByLabelText('Pick manually'));
+  await fireEvent.press(screen.getByLabelText('Manual tee Short'));
+  await fireEvent.press(screen.getByLabelText('Manual basket Short'));
+  await fireEvent.press(screen.getByLabelText('Apply manual selection'));
+
+  expect(await screen.findByText('MY CADDY BOOK · SHORT → SHORT')).toBeVisible();
+  expect(screen.getByText('Zone (4 | 3 | 0 | 3)')).toBeVisible();
+  expect(screen.getByText('Forehand approach.')).toBeVisible();
 });

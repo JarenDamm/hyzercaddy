@@ -31,6 +31,7 @@ type Props = {
   course: Course;
   layouts: PredefinedLayout[];
   recentPlayers: string[];
+  defaultPlayerName?: string;
   hasActiveRound: boolean;
   busy: boolean;
   locked: boolean;
@@ -45,6 +46,7 @@ export function RoundSetupScreen({
   course,
   layouts,
   recentPlayers,
+  defaultPlayerName = '',
   hasActiveRound,
   busy,
   locked,
@@ -60,7 +62,7 @@ export function RoundSetupScreen({
   const [format, setFormat] = useState<RoundFormat>('singles');
   const [selection, setSelection] = useState<Selection>({ kind: 'random' });
   const [startingHole, setStartingHole] = useState(0);
-  const [names, setNames] = useState(['']);
+  const [names, setNames] = useState([defaultPlayerName.trim()]);
   const [teamMode, setTeamMode] = useState<TeamSetupMode>('randomize');
   const [drawnTeams, setDrawnTeams] = useState<DoublesTeamInput[] | null>(null);
   const [manualTeams, setManualTeams] = useState<DoublesTeamInput[]>([{ members: [] }, { members: [] }]);

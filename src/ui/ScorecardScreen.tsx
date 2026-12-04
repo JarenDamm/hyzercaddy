@@ -13,6 +13,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
+  caddyTargetKey,
+  formatFlightNumbers,
+  getExactCaddyEntry,
+  resolveCaddyEntry,
+  type CaddyBook,
+  type Disc,
+} from '../caddy';
+import {
   countCourseRandomLayouts,
   formatCombinationCount,
   resolveCombinationPar,
@@ -58,6 +66,8 @@ type Editor = { playerId: string; holeIndex: number; text: string; error?: strin
 
 type Props = {
   round: Round;
+  bag: Disc[];
+  caddyBook: CaddyBook;
   busy: boolean;
   locked: boolean;
   hasPending: boolean;
@@ -65,12 +75,21 @@ type Props = {
   newId?: () => string;
   rng?: () => number;
   onCommitRound: (next: Round, onSuccess?: () => void) => void;
+  onSaveCaddyEntry: (
+    courseId: string,
+    holeId: string,
+    targetKey: string,
+    discIds: string[],
+    note: string,
+  ) => void;
   onFinishSuccess: () => void;
   onBackHome: () => void;
 };
 
 export function ScorecardScreen({
   round,
+  bag,
+  caddyBook,
   busy,
   locked,
   hasPending,
@@ -78,6 +97,7 @@ export function ScorecardScreen({
   newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   rng = Math.random,
   onCommitRound,
+  onSaveCaddyEntry,
   onFinishSuccess,
 }: Props) {
   const { colors } = useTheme();
@@ -89,6 +109,7 @@ export function ScorecardScreen({
   const [showAvailability, setShowAvailability] = useState(false);
   const [subState, setSubState] = useState<{ basketId: string; par: number } | null>(null);
   const [manualState, setManualState] = useState<{ teeId: string; basketId: string; par: number } | null>(null);
+  const [editingCaddy, setEditingCaddy] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -189,6 +210,30 @@ export function ScorecardScreen({
     : [];
   const latestCtpReport = holeCtpReports[holeCtpReports.length - 1] ?? null;
   const individualPlayers = isCtpHole ? Array.from(new Set(extractRosterNames(round))) : [];
+
+  const courseHoleId = hole.courseHoleId ?? hole.id;
+  const currentCaddyTargetKey = caddyTargetKey(hole.tee?.id ?? null, hole.basket?.id ?? null);
+  const resolvedCaddy = resolveCaddyEntry(
+    caddyBook,
+    round.course.id,
+    courseHoleId,
+    hole.tee?.id ?? null,
+    hole.basket?.id ?? null,
+  );
+  const exactCaddy = getExactCaddyEntry(
+    caddyBook,
+    round.course.id,
+    courseHoleId,
+    currentCaddyTargetKey,
+  );
+  const discById = new Map(bag.map((d) => [d.id, d]));
+  const resolvedDiscs = resolvedCaddy
+    ? resolvedCaddy.entry.discIds
+        .map((id) => discById.get(id))
+        .filter((d): d is Disc => d !== undefined)
+    : [];
+  const editingDiscIds = exactCaddy?.discIds ?? [];
+  const editingNote = exactCaddy?.note ?? '';
 
   return (
     <>
@@ -628,6 +673,151 @@ export function ScorecardScreen({
         </View>
       )}
 
+      {/* Personal Caddy Book (Private Disc Picks + Shot Notes) */}
+      {(resolvedCaddy || editingCaddy) ? (
+        <View style={shared.card}>
+          <View style={shared.rowBetween}>
+            <View style={shared.flex}>
+              <Text style={shared.eyebrow}>
+                MY CADDY BOOK
+                {hasSelection
+                  ? resolvedCaddy?.source === 'hole' && !editingCaddy
+                    ? ' · HOLE DEFAULT'
+                    : ` · ${hole.tee!.label.toUpperCase()} → ${hole.basket!.label.toUpperCase()}`
+                  : ' · HOLE DEFAULT'}
+              </Text>
+            </View>
+            <Chip
+              label={editingCaddy ? 'Done' : 'Edit'}
+              accessibilityLabel={editingCaddy ? 'Finish editing caddy note' : 'Edit caddy note'}
+              selected={editingCaddy}
+              disabled={locked}
+              onPress={() => setEditingCaddy((v) => !v)}
+            />
+          </View>
+
+          {!editingCaddy && resolvedCaddy && (
+            <>
+              {resolvedDiscs.length > 0 && (
+                <View style={shared.wrapRow}>
+                  {resolvedDiscs.map((disc) => {
+                    const flights = formatFlightNumbers(disc);
+                    return (
+                      <View
+                        key={disc.id}
+                        style={[
+                          styles.caddyDiscPill,
+                          { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.caddyDiscDot,
+                            { backgroundColor: disc.color, borderColor: colors.border },
+                          ]}
+                        />
+                        <Text style={[styles.caddyDiscText, { color: colors.text }]}>
+                          {disc.name}
+                          {flights ? ` (${flights})` : ''}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+              {!!resolvedCaddy.entry.note.trim() && (
+                <Text style={[styles.caddyNoteText, { color: colors.text }]}>
+                  {resolvedCaddy.entry.note}
+                </Text>
+              )}
+            </>
+          )}
+
+          {editingCaddy && (
+            <>
+              {bag.length > 0 ? (
+                <View style={shared.wrapRow}>
+                  {bag.map((disc) => {
+                    const selected = editingDiscIds.includes(disc.id);
+                    return (
+                      <Pressable
+                        key={disc.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Pick ${disc.name} from bag`}
+                        accessibilityState={{ selected, disabled: locked }}
+                        disabled={locked}
+                        onPress={() => {
+                          const nextIds = selected
+                            ? editingDiscIds.filter((id) => id !== disc.id)
+                            : [...editingDiscIds, disc.id];
+                          onSaveCaddyEntry(
+                            round.course.id,
+                            courseHoleId,
+                            currentCaddyTargetKey,
+                            nextIds,
+                            editingNote,
+                          );
+                        }}
+                        style={[
+                          styles.caddyDiscPill,
+                          {
+                            backgroundColor: selected ? colors.primary : colors.surfaceAlt,
+                            borderColor: selected ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.caddyDiscDot,
+                            { backgroundColor: disc.color, borderColor: colors.border },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.caddyDiscText,
+                            { color: selected ? colors.primaryText : colors.text },
+                          ]}
+                        >
+                          {disc.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : (
+                <Text style={shared.caption}>Add discs to My Bag on the Home tab to tag discs here.</Text>
+              )}
+              <TextInput
+                accessibilityLabel="Scorecard caddy note"
+                placeholder="Personal shot note for this combo…"
+                placeholderTextColor={colors.muted}
+                value={editingNote}
+                editable={!locked}
+                multiline
+                style={[shared.input, styles.caddyNoteInput]}
+                onChangeText={(note) =>
+                  onSaveCaddyEntry(
+                    round.course.id,
+                    courseHoleId,
+                    currentCaddyTargetKey,
+                    editingDiscIds,
+                    note,
+                  )
+                }
+              />
+            </>
+          )}
+        </View>
+      ) : (
+        <View style={shared.wrapRow}>
+          <Chip
+            label="+ My Caddy note & disc"
+            disabled={locked}
+            onPress={() => setEditingCaddy(true)}
+          />
+        </View>
+      )}
+
       {subState && canSubstitute && hole.tee && (
         <View style={shared.card}>
           <Text style={shared.sectionTitle}>Substitute occupied basket</Text>
@@ -930,6 +1120,7 @@ export function ScorecardScreen({
                 () => {
                   setManualState(null);
                   setSubState(null);
+                  setEditingCaddy(false);
                 },
               );
             }}
@@ -946,6 +1137,7 @@ export function ScorecardScreen({
                 () => {
                   setManualState(null);
                   setSubState(null);
+                  setEditingCaddy(false);
                 },
               );
             }}
@@ -1147,6 +1339,19 @@ const styles = StyleSheet.create({
   ctpCard: { gap: 8 },
   ctpStatus: { fontSize: 12, fontWeight: '800' },
   holeRulesBox: { gap: 8 },
+  caddyDiscPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  caddyDiscDot: { width: 10, height: 10, borderRadius: 999, borderWidth: 1 },
+  caddyDiscText: { fontSize: 12, fontWeight: '700' },
+  caddyNoteText: { fontSize: 14, lineHeight: 20 },
+  caddyNoteInput: { minHeight: 62, textAlignVertical: 'top' },
   ruleSection: { gap: 3 },
   ruleSectionDivider: { borderTopWidth: 1, paddingTop: 8 },
   selection: { fontSize: 20, fontWeight: '800', marginTop: 2 },
