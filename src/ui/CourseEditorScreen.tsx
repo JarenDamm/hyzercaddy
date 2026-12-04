@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { SharedCourseSummary } from '../cloud';
 import {
   comboKey,
@@ -76,11 +76,13 @@ export function CourseEditorScreen({
   const hole = course.holes[activeIdx];
 
   function goToStep(next: WizardStep) {
+    Keyboard.dismiss();
     setStep(next);
     onStepChange?.();
   }
 
   function selectHole(index: number) {
+    Keyboard.dismiss();
     setSelectedHoleIdx(index);
     onStepChange?.();
   }
@@ -100,6 +102,7 @@ export function CourseEditorScreen({
   }
 
   function requestHoleCount(nextCount: number) {
+    Keyboard.dismiss();
     if (!Number.isSafeInteger(nextCount) || nextCount < 1 || nextCount > 99) {
       setCountError('Enter a whole number between 1 and 99.');
       return;
@@ -122,6 +125,7 @@ export function CourseEditorScreen({
   }
 
   function applyBulkPresetToBlankHoles(label: string, teeLabels: string[], basketLabels: string[]) {
+    Keyboard.dismiss();
     let filled = 0;
     updateCourse((current) => ({
       ...current,
@@ -144,6 +148,7 @@ export function CourseEditorScreen({
   }
 
   function applyQuickPreset(teeLabels: string[], basketLabels: string[]) {
+    Keyboard.dismiss();
     updateHole((h) => ({
       ...h,
       tees: teeLabels.map((label) => ({ id: newId(), label })),
@@ -153,6 +158,7 @@ export function CourseEditorScreen({
   }
 
   function copyPreviousHole() {
+    Keyboard.dismiss();
     if (activeIdx <= 0) return;
     const prev = course.holes[activeIdx - 1];
     if (!prev) return;
@@ -273,6 +279,7 @@ export function CourseEditorScreen({
               placeholderTextColor={colors.muted}
               value={course.name}
               editable={!locked}
+              returnKeyType="done"
               style={shared.input}
               onChangeText={(name) => updateCourse((c) => ({ ...c, name }))}
             />
@@ -283,6 +290,7 @@ export function CourseEditorScreen({
                 placeholderTextColor={colors.muted}
                 value={course.city}
                 editable={!locked}
+                returnKeyType="done"
                 style={shared.input}
                 onChangeText={(city) => updateCourse((c) => ({ ...c, city }))}
               />
@@ -292,6 +300,7 @@ export function CourseEditorScreen({
                 placeholderTextColor={colors.muted}
                 value={course.region}
                 editable={!locked}
+                returnKeyType="done"
                 style={shared.input}
                 onChangeText={(region) => updateCourse((c) => ({ ...c, region }))}
               />
@@ -302,6 +311,7 @@ export function CourseEditorScreen({
               placeholderTextColor={colors.muted}
               value={course.locationNote}
               editable={!locked}
+              returnKeyType="done"
               style={shared.input}
               onChangeText={(locationNote) => updateCourse((c) => ({ ...c, locationNote }))}
             />
@@ -328,6 +338,7 @@ export function CourseEditorScreen({
                 placeholderTextColor={colors.muted}
                 value={holeCountText}
                 editable={!locked}
+                returnKeyType="done"
                 style={shared.input}
                 onChangeText={(text) => {
                   setHoleCountText(text);
@@ -536,7 +547,10 @@ export function CourseEditorScreen({
                   accessibilityRole="button"
                   accessibilityLabel="Decrease default par"
                   disabled={locked || hole.defaultPar <= 1}
-                  onPress={() => updateHole((h) => ({ ...h, defaultPar: Math.max(1, h.defaultPar - 1) }))}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    updateHole((h) => ({ ...h, defaultPar: Math.max(1, h.defaultPar - 1) }));
+                  }}
                   style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }, (locked || hole.defaultPar <= 1) && shared.dim]}
                 >
                   <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>−</Text>
@@ -546,7 +560,10 @@ export function CourseEditorScreen({
                   accessibilityRole="button"
                   accessibilityLabel="Increase default par"
                   disabled={locked || hole.defaultPar >= 12}
-                  onPress={() => updateHole((h) => ({ ...h, defaultPar: Math.min(12, h.defaultPar + 1) }))}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    updateHole((h) => ({ ...h, defaultPar: Math.min(12, h.defaultPar + 1) }));
+                  }}
                   style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }, (locked || hole.defaultPar >= 12) && shared.dim]}
                 >
                   <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>+</Text>
@@ -560,6 +577,7 @@ export function CourseEditorScreen({
               placeholderTextColor={colors.muted}
               value={hole.label}
               editable={!locked}
+              returnKeyType="done"
               style={shared.input}
               onChangeText={(label) => updateHole((h) => ({ ...h, label }))}
             />
@@ -573,6 +591,7 @@ export function CourseEditorScreen({
                   placeholderTextColor={colors.muted}
                   value={tee.label}
                   editable={!locked}
+                  returnKeyType="done"
                   style={shared.input}
                   onChangeText={(label) =>
                     updateHole((h) => ({
@@ -621,6 +640,7 @@ export function CourseEditorScreen({
                   placeholderTextColor={colors.muted}
                   value={basket.label}
                   editable={!locked}
+                  returnKeyType="done"
                   style={shared.input}
                   onChangeText={(label) =>
                     updateHole((h) => ({
@@ -667,7 +687,10 @@ export function CourseEditorScreen({
                 label={hole.movableBaskets ? 'Movable' : 'Permanent'}
                 selected={hole.movableBaskets}
                 disabled={locked}
-                onPress={() => updateHole((h) => ({ ...h, movableBaskets: !h.movableBaskets }))}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  updateHole((h) => ({ ...h, movableBaskets: !h.movableBaskets }));
+                }}
               />
             </View>
 
@@ -716,15 +739,16 @@ export function CourseEditorScreen({
                             accessibilityRole="button"
                             accessibilityLabel={`Decrease par for ${teeName} to ${basketName}`}
                             disabled={locked || currentPar <= 1}
-                            onPress={() =>
+                            onPress={() => {
+                              Keyboard.dismiss();
                               updateHole((h) => {
                                 const next = Math.max(1, currentPar - 1);
                                 const nextOverrides = { ...h.parOverrides };
                                 if (next === h.defaultPar) delete nextOverrides[key];
                                 else nextOverrides[key] = next;
                                 return { ...h, parOverrides: nextOverrides };
-                              })
-                            }
+                              });
+                            }}
                             style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
                           >
                             <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>−</Text>
@@ -734,15 +758,16 @@ export function CourseEditorScreen({
                             accessibilityRole="button"
                             accessibilityLabel={`Increase par for ${teeName} to ${basketName}`}
                             disabled={locked || currentPar >= 12}
-                            onPress={() =>
+                            onPress={() => {
+                              Keyboard.dismiss();
                               updateHole((h) => {
                                 const next = Math.min(12, currentPar + 1);
                                 const nextOverrides = { ...h.parOverrides };
                                 if (next === h.defaultPar) delete nextOverrides[key];
                                 else nextOverrides[key] = next;
                                 return { ...h, parOverrides: nextOverrides };
-                              })
-                            }
+                              });
+                            }}
                             style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
                           >
                             <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>+</Text>
