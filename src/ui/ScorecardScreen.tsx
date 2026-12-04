@@ -528,10 +528,39 @@ export function ScorecardScreen({
         </View>
       )}
 
-      {!!hole.notes.trim() && (
-        <View style={shared.noteBox}>
-          <Text style={shared.noteTitle}>HOLE NOTES</Text>
-          <Text style={shared.noteText}>{hole.notes}</Text>
+      {(!!hole.obNotes.trim() || !!hole.playProcedure.trim() || !!hole.notes.trim()) && (
+        <View style={[shared.noteBox, styles.holeRulesBox]}>
+          {!!hole.obNotes.trim() && (
+            <View style={styles.ruleSection}>
+              <Text style={[shared.noteTitle, { color: colors.danger }]}>OB DEFINITION</Text>
+              <Text style={shared.noteText}>{hole.obNotes}</Text>
+            </View>
+          )}
+          {!!hole.playProcedure.trim() && (
+            <View
+              style={[
+                styles.ruleSection,
+                !!hole.obNotes.trim() && [styles.ruleSectionDivider, { borderTopColor: colors.border }],
+              ]}
+            >
+              <Text style={shared.noteTitle}>PLAY PROCEDURE</Text>
+              <Text style={shared.noteText}>{hole.playProcedure}</Text>
+            </View>
+          )}
+          {!!hole.notes.trim() && (
+            <View
+              style={[
+                styles.ruleSection,
+                (!!hole.obNotes.trim() || !!hole.playProcedure.trim()) && [
+                  styles.ruleSectionDivider,
+                  { borderTopColor: colors.border },
+                ],
+              ]}
+            >
+              <Text style={shared.noteTitle}>HOLE NOTES</Text>
+              <Text style={shared.noteText}>{hole.notes}</Text>
+            </View>
+          )}
         </View>
       )}
 
@@ -1023,6 +1052,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.04)',
   },
   targetDivider: { width: 1, height: 34 },
+  holeRulesBox: { gap: 8 },
+  ruleSection: { gap: 3 },
+  ruleSectionDivider: { borderTopWidth: 1, paddingTop: 8 },
   selection: { fontSize: 20, fontWeight: '800', marginTop: 2 },
   availTitle: { fontSize: 14, fontWeight: '700' },
   playerCard: {

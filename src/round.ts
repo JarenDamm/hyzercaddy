@@ -31,6 +31,8 @@ export type RoundHole = {
   id: string;
   number: number;
   label: string;
+  obNotes: string;
+  playProcedure: string;
   notes: string;
   defaultPar: number;
   parOverrides: Record<string, number>;
@@ -197,6 +199,8 @@ export function createRoundFromCourse({
       id: hole.id,
       number: hole.number,
       label: hole.label.trim() || `Hole ${hole.number}`,
+      obNotes: hole.obNotes,
+      playProcedure: hole.playProcedure,
       notes: hole.notes,
       defaultPar: hole.defaultPar,
       parOverrides: { ...hole.parOverrides },
@@ -273,6 +277,8 @@ export function createRoundFromLayout({
       id: entry.id,
       number: idx + 1,
       label: courseHole.label.trim() || `Hole ${courseHole.number}`,
+      obNotes: courseHole.obNotes,
+      playProcedure: courseHole.playProcedure,
       notes: courseHole.notes,
       defaultPar: courseHole.defaultPar,
       parOverrides: { ...courseHole.parOverrides },
@@ -801,6 +807,8 @@ function decodeV1Round(round: Record<string, unknown>): Round {
       id,
       number: i + 1,
       label: hole.label as string,
+      obNotes: '',
+      playProcedure: '',
       notes: '',
       defaultPar: hole.par as number,
       parOverrides: {},
@@ -891,6 +899,8 @@ export function decodeRound(json: string): Round {
       !isNamed(hole, 'label') ||
       !Number.isSafeInteger(hole.number) ||
       (hole.number as number) < 1 ||
+      (hole.obNotes !== undefined && typeof hole.obNotes !== 'string') ||
+      (hole.playProcedure !== undefined && typeof hole.playProcedure !== 'string') ||
       typeof hole.notes !== 'string' ||
       !Number.isSafeInteger(hole.defaultPar) ||
       (hole.defaultPar as number) < 1 ||
@@ -928,6 +938,8 @@ export function decodeRound(json: string): Round {
     layout: (round.layout as { id: string; name: string } | null | undefined) ?? null,
     holes: (round.holes as RoundHole[]).map((hole) => ({
       ...hole,
+      obNotes: hole.obNotes ?? '',
+      playProcedure: hole.playProcedure ?? '',
       plannedBasket: hole.plannedBasket ?? null,
       substituted: hole.substituted ?? false,
       manualOverride: hole.manualOverride ?? false,

@@ -12,6 +12,8 @@ export type CourseHole = {
   baskets: Position[];
   movableBaskets: boolean;
   parOverrides: Record<string, number>;
+  obNotes: string;
+  playProcedure: string;
   notes: string;
 };
 
@@ -67,6 +69,8 @@ export function isHoleReady(hole: CourseHole): boolean {
 export function hasHoleContent(hole: CourseHole): boolean {
   return (
     hole.label.trim().length > 0 ||
+    hole.obNotes.trim().length > 0 ||
+    hole.playProcedure.trim().length > 0 ||
     hole.notes.trim().length > 0 ||
     hole.tees.some((tee) => tee.label.trim().length > 0) ||
     hole.baskets.some((basket) => basket.label.trim().length > 0) ||
@@ -178,6 +182,8 @@ export function createBlankHole(number: number, newId: () => string): CourseHole
     baskets: [],
     movableBaskets: false,
     parOverrides: {},
+    obNotes: '',
+    playProcedure: '',
     notes: '',
   };
 }
@@ -299,7 +305,9 @@ export const sampleCourse: Course = {
       parOverrides: {
         'fb418395-da76-48ac-aadc-3f0940058431:dc3cd704-bd6e-4721-a58d-780c32162711': 4,
       },
-      notes: 'Mando left of the marked pine off the tee.',
+      obNotes: '',
+      playProcedure: 'Mando left of the marked pine off the tee. Missed mando proceeds to drop zone with penalty.',
+      notes: '',
     },
     {
       id: 'ac2c6e03-d874-4244-8efb-4a80b4b495b2',
@@ -319,7 +327,9 @@ export const sampleCourse: Course = {
       parOverrides: {
         'fb418395-da76-48ac-aadc-3f0940058432:dc3cd704-bd6e-4721-a58d-780c32162712': 3,
       },
-      notes: 'Watch for walkers on the paved path right of the fairway (OB).',
+      obNotes: 'Paved path and beyond right of the fairway is OB.',
+      playProcedure: 'Standard OB rules from last point in bounds. Watch for walkers on the path.',
+      notes: '',
     },
     {
       id: 'ac2c6e03-d874-4244-8efb-4a80b4b495b3',
@@ -336,6 +346,8 @@ export const sampleCourse: Course = {
       ],
       movableBaskets: false,
       parOverrides: {},
+      obNotes: '',
+      playProcedure: '',
       notes: '',
     },
   ],
@@ -398,6 +410,8 @@ export function decodeCourse(json: string): Course {
       !hole.baskets.every(isValidPosition) ||
       typeof hole.movableBaskets !== 'boolean' ||
       !isObject(hole.parOverrides) ||
+      (hole.obNotes !== undefined && typeof hole.obNotes !== 'string') ||
+      (hole.playProcedure !== undefined && typeof hole.playProcedure !== 'string') ||
       typeof hole.notes !== 'string'
     ) {
       throw new Error('The saved course contains invalid hole data.');
@@ -415,5 +429,12 @@ export function decodeCourse(json: string): Course {
     }
   }
 
-  return raw as Course;
+  return {
+    ...(raw as Course),
+    holes: (raw.holes as CourseHole[]).map((hole) => ({
+      ...hole,
+      obNotes: hole.obNotes ?? '',
+      playProcedure: hole.playProcedure ?? '',
+    })),
+  };
 }

@@ -59,7 +59,6 @@ export function CourseEditorScreen({
   const [pendingResize, setPendingResize] = useState<{ count: number; removedConfigured: number } | null>(null);
   const [countError, setCountError] = useState('');
   const [bulkNotice, setBulkNotice] = useState('');
-  const [showNotesInput, setShowNotesInput] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [duplicates, setDuplicates] = useState<SharedCourseSummary[] | null>(null);
   const [publishBusy, setPublishBusy] = useState(false);
@@ -78,13 +77,11 @@ export function CourseEditorScreen({
 
   function goToStep(next: WizardStep) {
     setStep(next);
-    setShowNotesInput(false);
     onStepChange?.();
   }
 
   function selectHole(index: number) {
     setSelectedHoleIdx(index);
-    setShowNotesInput(false);
     onStepChange?.();
   }
 
@@ -758,25 +755,36 @@ export function CourseEditorScreen({
               </View>
             )}
 
-            <View style={shared.wrapRow}>
-              <Chip
-                label={
-                  showNotesInput || hole.notes.trim().length > 0
-                    ? 'Hide hole notes'
-                    : '+ Add hole notes'
-                }
-                selected={showNotesInput || hole.notes.trim().length > 0}
-                disabled={locked}
-                onPress={() => setShowNotesInput((v) => !v)}
-              />
-            </View>
+            <Text style={[styles.subLabel, { color: colors.text }]}>OB definition (optional)</Text>
+            <TextInput
+              accessibilityLabel={`Hole ${hole.number} OB definition`}
+              placeholder="e.g. Paved path and beyond right; creek left of fairway"
+              placeholderTextColor={colors.muted}
+              value={hole.obNotes}
+              editable={!locked}
+              multiline
+              style={[shared.input, styles.notesInput]}
+              onChangeText={(obNotes) => updateHole((h) => ({ ...h, obNotes }))}
+            />
 
-            {(showNotesInput || hole.notes.trim().length > 0) && (
+            <Text style={[styles.subLabel, { color: colors.text }]}>Play procedure (optional)</Text>
+            <TextInput
+              accessibilityLabel={`Hole ${hole.number} play procedure`}
+              placeholder="e.g. If never in bounds, proceed to short tee or drop zone"
+              placeholderTextColor={colors.muted}
+              value={hole.playProcedure}
+              editable={!locked}
+              multiline
+              style={[shared.input, styles.notesInput]}
+              onChangeText={(playProcedure) => updateHole((h) => ({ ...h, playProcedure }))}
+            />
+
+            {hole.notes.trim().length > 0 && (
               <>
-                <Text style={[styles.subLabel, { color: colors.text }]}>Hole notes (optional)</Text>
+                <Text style={[styles.subLabel, { color: colors.text }]}>General notes (legacy)</Text>
                 <TextInput
                   accessibilityLabel={`Hole ${hole.number} notes`}
-                  placeholder="Mandos, OB boundaries, walking paths…"
+                  placeholder="Additional hole notes…"
                   placeholderTextColor={colors.muted}
                   value={hole.notes}
                   editable={!locked}
