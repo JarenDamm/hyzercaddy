@@ -59,7 +59,6 @@ export function CourseEditorScreen({
   const [pendingResize, setPendingResize] = useState<{ count: number; removedConfigured: number } | null>(null);
   const [countError, setCountError] = useState('');
   const [bulkNotice, setBulkNotice] = useState('');
-  const [showOverrides, setShowOverrides] = useState(false);
   const [showNotesInput, setShowNotesInput] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [duplicates, setDuplicates] = useState<SharedCourseSummary[] | null>(null);
@@ -79,14 +78,12 @@ export function CourseEditorScreen({
 
   function goToStep(next: WizardStep) {
     setStep(next);
-    setShowOverrides(false);
     setShowNotesInput(false);
     onStepChange?.();
   }
 
   function selectHole(index: number) {
     setSelectedHoleIdx(index);
-    setShowOverrides(false);
     setShowNotesInput(false);
     onStepChange?.();
   }
@@ -162,14 +159,44 @@ export function CourseEditorScreen({
     if (activeIdx <= 0) return;
     const prev = course.holes[activeIdx - 1];
     if (!prev) return;
-    updateHole((h) => ({
-      ...h,
-      defaultPar: prev.defaultPar,
-      movableBaskets: prev.movableBaskets,
-      tees: prev.tees.map((t) => ({ id: newId(), label: t.label })),
-      baskets: prev.baskets.map((b) => ({ id: newId(), label: b.label })),
-      parOverrides: {},
-    }));
+    updateHole((h) => {
+      const teeIdMap = new Map<string, string>();
+      const basketIdMap = new Map<string, string>();
+      const nextTees = prev.tees.map((t) => {
+        const id = newId();
+        teeIdMap.set(t.id, id);
+        return { id, label: t.label };
+      });
+      const nextBaskets = prev.baskets.map((b) => {
+        const id = newId();
+        basketIdMap.set(b.id, id);
+        return { id, label: b.label };
+      });
+      const remappedOverrides: Record<string, number> = {};
+      for (const [key, par] of Object.entries(prev.parOverrides)) {
+        const [oldTee, oldBasket] = key.split(':');
+        const newTee = oldTee ? teeIdMap.get(oldTee) : undefined;
+        const newBasket = oldBasket ? basketIdMap.get(oldBasket) : undefined;
+        if (newTee && newBasket) {
+          remappedOverrides[comboKey(newTee, newBasket)] = par;
+        }
+      }
+      return {
+        ...h,
+        defaultPar: prev.defaultPar,
+        movableBaskets: prev.movableBaskets,
+        tees: nextTees,
+        baskets: nextBaskets,
+        parOverrides: remappedOverrides,
+      };
+    });
+  }
+
+  function holeParSummary(item: CourseHole): string {
+    const pars = [item.defaultPar, ...Object.values(item.parOverrides)];
+    const min = Math.min(...pars);
+    const max = Math.max(...pars);
+    return min === max ? `Par ${min}` : `Par ${min}–${max}`;
   }
 
   const overrideCount = hole ? Object.keys(hole.parOverrides).length : 0;
@@ -607,49 +634,50 @@ export function CourseEditorScreen({
               />
             </View>
 
-            <View style={shared.wrapRow}>
-              {hasMultipleCombos && (
-                <Chip
-                  label={
-                    showOverrides
-                      ? 'Hide par overrides'
-                      : `Par overrides${overrideCount > 0 ? ` (${overrideCount})` : ''}`
-                  }
-                  selected={showOverrides || overrideCount > 0}
-                  disabled={locked}
-                  onPress={() => setShowOverrides((v) => !v)}
-                />
-              )}
-              <Chip
-                label={
-                  showNotesInput || hole.notes.trim().length > 0
-                    ? 'Hide hole notes'
-                    : '+ Add hole notes'
-                }
-                selected={showNotesInput || hole.notes.trim().length > 0}
-                disabled={locked}
-                onPress={() => setShowNotesInput((v) => !v)}
-              />
-            </View>
-
-            {showOverrides && hasMultipleCombos && (
-              <View style={[styles.overrideBlock, { backgroundColor: colors.surfaceAlt }]}>
-                <Text style={[styles.subLabel, { color: colors.text }]}>Combination par overrides</Text>
+            {hasMultipleCombos && (
+              <View
+                style={[
+                  styles.overrideBlock,
+                  { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                ]}
+              >
+                <View style={shared.rowBetween}>
+                  <Text style={[styles.subLabel, { color: colors.text, marginTop: 0 }]}>
+                    Par per Tee → Basket
+                  </Text>
+                  <Text style={shared.caption}>
+                    {overrideCount > 0 ? `${overrideCount} custom` : `All default (${hole.defaultPar})`}
+                  </Text>
+                </View>
+                <Text style={shared.caption}>
+                  Adjust par for any specific tee &amp; basket combo (e.g. Short → Short 3, Short → Long 4, Long → Long 5).
+                </Text>
                 {hole.tees.map((tee) =>
                   hole.baskets.map((basket) => {
                     const key = comboKey(tee.id, basket.id);
                     const currentPar = hole.parOverrides[key] ?? hole.defaultPar;
                     const isOverridden = hole.parOverrides[key] !== undefined;
+                    const teeName = tee.label.trim() || 'Tee';
+                    const basketName = basket.label.trim() || 'Basket';
                     return (
-                      <View key={key} style={shared.rowBetween}>
-                        <Text style={shared.caption}>
-                          {(tee.label.trim() || 'Tee')} → {(basket.label.trim() || 'Basket')}
-                          {isOverridden ? ' (custom)' : ''}
-                        </Text>
+                      <View
+                        key={key}
+                        style={[styles.comboParRow, { borderTopColor: colors.border }]}
+                      >
+                        <View style={shared.flex}>
+                          <Text style={[styles.comboLabel, { color: colors.text }]}>
+                            {teeName} → {basketName}
+                          </Text>
+                          {isOverridden && (
+                            <Text style={[styles.customTag, { color: colors.accentSoftText }]}>
+                              Custom par
+                            </Text>
+                          )}
+                        </View>
                         <View style={shared.row}>
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`Decrease par for ${tee.label} to ${basket.label}`}
+                            accessibilityLabel={`Decrease par for ${teeName} to ${basketName}`}
                             disabled={locked || currentPar <= 1}
                             onPress={() =>
                               updateHole((h) => {
@@ -667,7 +695,7 @@ export function CourseEditorScreen({
                           <Text style={[styles.miniPar, { color: colors.text }]}>{currentPar}</Text>
                           <Pressable
                             accessibilityRole="button"
-                            accessibilityLabel={`Increase par for ${tee.label} to ${basket.label}`}
+                            accessibilityLabel={`Increase par for ${teeName} to ${basketName}`}
                             disabled={locked || currentPar >= 12}
                             onPress={() =>
                               updateHole((h) => {
@@ -689,6 +717,19 @@ export function CourseEditorScreen({
                 )}
               </View>
             )}
+
+            <View style={shared.wrapRow}>
+              <Chip
+                label={
+                  showNotesInput || hole.notes.trim().length > 0
+                    ? 'Hide hole notes'
+                    : '+ Add hole notes'
+                }
+                selected={showNotesInput || hole.notes.trim().length > 0}
+                disabled={locked}
+                onPress={() => setShowNotesInput((v) => !v)}
+              />
+            </View>
 
             {(showNotesInput || hole.notes.trim().length > 0) && (
               <>
@@ -772,7 +813,7 @@ export function CourseEditorScreen({
                     </Text>
                     <Text style={shared.caption}>
                       {ready
-                        ? `Par ${item.defaultPar} · ${item.tees.length}T × ${item.baskets.length}B${item.movableBaskets ? ' · Movable' : ''}`
+                        ? `${holeParSummary(item)} · ${item.tees.length}T × ${item.baskets.length}B${item.movableBaskets ? ' · Movable' : ''}`
                         : 'Needs at least 1 named tee and 1 named basket'}
                     </Text>
                   </View>
@@ -985,7 +1026,17 @@ const styles = StyleSheet.create({
   miniPar: { fontSize: 15, fontWeight: '800', minWidth: 22, textAlign: 'center', fontVariant: ['tabular-nums'] },
   removeBtn: { minWidth: 42, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
   removeText: { fontSize: 25 },
-  overrideBlock: { gap: 8, padding: 12, borderRadius: 12 },
+  overrideBlock: { gap: 8, padding: 12, borderRadius: 12, borderWidth: 1 },
+  comboParRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+  },
+  comboLabel: { fontSize: 14, fontWeight: '700' },
+  customTag: { fontSize: 11, fontWeight: '700' },
   notesInput: { minHeight: 72, textAlignVertical: 'top' },
   reviewRow: {
     flexDirection: 'row',
