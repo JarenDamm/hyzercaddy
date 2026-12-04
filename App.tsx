@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
+  type ImageSourcePropType,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -78,6 +80,63 @@ type Props = {
   newId?: () => string;
   rng?: () => number;
 };
+
+const brandIcon = require('./assets/icon.png') as ImageSourcePropType;
+
+function BrandMark({
+  onPress,
+  disabled,
+  large = false,
+}: {
+  onPress?: () => void;
+  disabled?: boolean;
+  large?: boolean;
+}) {
+  const { colors } = useTheme();
+  const content = (
+    <View style={styles.brandLockup}>
+      <View
+        style={[
+          styles.brandIconWrap,
+          large && styles.brandIconWrapLarge,
+          { borderColor: colors.isDark ? colors.heroBorder : colors.primary },
+        ]}
+      >
+        <Image
+          source={brandIcon}
+          accessibilityIgnoresInvertColors
+          style={large ? styles.brandIconLarge : styles.brandIcon}
+        />
+      </View>
+      <View style={styles.brandTextWrap}>
+        <Text style={[styles.brandWordmark, large && styles.brandWordmarkLarge, { color: colors.text }]}>
+          HYZER
+          <Text style={{ color: colors.primary }}>CADDY</Text>
+          <Text style={{ color: colors.accent }}>.</Text>
+        </Text>
+        <View style={styles.brandSubRow}>
+          <View style={[styles.brandSwoopPrimary, { backgroundColor: colors.primary }]} />
+          <View style={[styles.brandSwoopAccent, { backgroundColor: colors.accent }]} />
+          <Text style={[styles.brandTagline, { color: colors.muted }]}>DISC GOLF</Text>
+        </View>
+      </View>
+    </View>
+  );
+
+  if (!onPress) return content;
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="HyzerCaddy home"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => pressed && styles.brandPressed}
+    >
+      {content}
+    </Pressable>
+  );
+}
 
 function parseThemePreference(raw: string | null): ThemePreference {
   return raw === 'dark' || raw === 'light' || raw === 'system' ? raw : 'system';
@@ -439,7 +498,7 @@ function ScorecardShell({
       <SafeAreaView style={shared.safe}>
         <StatusBar style={colors.isDark ? 'light' : 'dark'} />
         <View style={shared.center}>
-          <Text style={shared.brand}>HyzerCaddy</Text>
+          <BrandMark large />
           {loadError ? (
             <>
               <Text style={shared.error}>
@@ -482,9 +541,13 @@ function ScorecardShell({
 
       {/* Crisp Fixed Top Bar */}
       <View style={shared.header}>
-        <Text style={shared.brand}>
-          HyzerCaddy<Text style={shared.brandDot}> ●</Text>
-        </Text>
+        <BrandMark
+          disabled={locked}
+          onPress={() => {
+            setRoute({ name: 'home' });
+            scrollToTop();
+          }}
+        />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`Switch theme, currently ${preference}`}
@@ -746,6 +809,52 @@ const styles = StyleSheet.create({
     maxWidth: 460,
     borderLeftWidth: 1,
     borderRightWidth: 1,
+  },
+  brandLockup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  brandPressed: { opacity: 0.72 },
+  brandIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    overflow: 'hidden',
+    backgroundColor: '#163F2D',
+  },
+  brandIconWrapLarge: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+  },
+  brandIcon: { width: '100%', height: '100%' },
+  brandIconLarge: { width: '100%', height: '100%' },
+  brandTextWrap: { gap: 2 },
+  brandWordmark: {
+    fontSize: 19,
+    fontWeight: '900',
+    fontStyle: 'italic',
+    letterSpacing: -0.4,
+    lineHeight: 20,
+  },
+  brandWordmarkLarge: {
+    fontSize: 26,
+    lineHeight: 28,
+  },
+  brandSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  brandSwoopPrimary: { width: 16, height: 2.5, borderRadius: 99 },
+  brandSwoopAccent: { width: 8, height: 2.5, borderRadius: 99 },
+  brandTagline: {
+    fontSize: 8.5,
+    fontWeight: '800',
+    letterSpacing: 1.8,
+    marginLeft: 2,
   },
   themeBtn: {
     borderWidth: 1,
