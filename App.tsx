@@ -15,7 +15,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { randomUUID } from 'expo-crypto';
 import { defaultCloudClient, type CloudClient } from './src/cloud';
-import { cloneCourse, createCourseDraft, type Course } from './src/course';
+import { cloneCourse, createCourseDraft, sampleCourse, type Course } from './src/course';
 import { openAppStore } from './src/deviceStore';
 import {
   cloneLayout,
@@ -46,7 +46,12 @@ import { HomeScreen } from './src/ui/HomeScreen';
 import { LayoutEditorScreen } from './src/ui/LayoutEditorScreen';
 import { LeagueScreen } from './src/ui/LeagueScreen';
 import { RoundSetupScreen, type StartRoundPayload } from './src/ui/RoundSetupScreen';
-import type { LeagueCard } from './src/league';
+import {
+  createEmptyLeagueEvent,
+  parseLeagueEventState,
+  type LeagueCard,
+  type LeagueEventState,
+} from './src/league';
 import { ScorecardScreen } from './src/ui/ScorecardScreen';
 import {
   Action,
@@ -181,6 +186,9 @@ function ScorecardShell({
   const [finishedRounds, setFinishedRounds] = useState<Round[]>([]);
   const [recentPlayers, setRecentPlayers] = useState<string[]>([]);
   const [savedPriorityHoles, setSavedPriorityHoles] = useState<Record<string, number[]>>({});
+  const [leagueEvent, setLeagueEvent] = useState<LeagueEventState>(() =>
+    createEmptyLeagueEvent(sampleCourse.id),
+  );
   const [session, setSession] = useState<AuthSession | null>(null);
   const [refreshNotice, setRefreshNotice] = useState('');
   const [route, setRoute] = useState<Route>({ name: 'home' });
@@ -209,6 +217,7 @@ function ScorecardShell({
           savedTheme,
           savedRecentPlayers,
           savedLeagueHoles,
+          savedLeagueEvent,
         ] = await Promise.all([
           opened.loadActiveRound(),
           opened.listCourses(),
@@ -218,6 +227,7 @@ function ScorecardShell({
           opened.getPreference('theme').catch(() => null),
           opened.getPreference('recent_players').catch(() => null),
           opened.getPreference('league_priority_holes').catch(() => null),
+          opened.getPreference('league_event_v1').catch(() => null),
         ]);
         if (!live) return;
         storeRef.current = opened;
@@ -229,6 +239,7 @@ function ScorecardShell({
         onLoadedTheme(parseThemePreference(savedTheme));
         setRecentPlayers(parseRecentPlayers(savedRecentPlayers));
         setSavedPriorityHoles(parsePriorityHolesMap(savedLeagueHoles));
+        setLeagueEvent(parseLeagueEventState(savedLeagueEvent, sampleCourse.id));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
       })
@@ -293,13 +304,19 @@ function ScorecardShell({
     }
   }
 
-  function handleStartRound(course: Course, payload: StartRoundPayload, mode: RoundMode) {
+  function handleStartRound(
+    course: Course,
+    payload: StartRoundPayload,
+    mode: RoundMode,
+    ctpHoleIndices?: number[],
+  ) {
     const nextRound = createRoundFromCourse({
       course,
       names: payload.names,
       format: payload.format,
       teams: payload.teams,
       startingHole: payload.startingHole,
+      ctpHoleIndices,
       mode,
       newId,
     });
@@ -331,7 +348,12 @@ function ScorecardShell({
     });
   }
 
-  function handleStartLeagueCardRound(course: Course, card: LeagueCard, mode: RoundMode) {
+  function handleStartLeagueCardRound(
+    course: Course,
+    card: LeagueCard,
+    mode: RoundMode,
+    ctpHoleIndices: number[],
+  ) {
     const names = card.teams.flatMap((t) => t.members);
     handleStartRound(
       course,
@@ -342,7 +364,20 @@ function ScorecardShell({
         startingHole: card.startingHoleIndex,
       },
       mode,
+      ctpHoleIndices,
     );
+  }
+
+  function handleUpdateLeagueEvent(updater: (current: LeagueEventState) => LeagueEventState) {
+    setLeagueEvent((current) => {
+      const next = updater(current);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('league_event_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
   }
 
   function handleSavePriorityHoles(courseId: string, indices: number[]) {
@@ -665,6 +700,7 @@ function ScorecardShell({
               locked={locked}
               hasPending={pending !== null}
               saveProblem={saveProblem}
+              newId={newId}
               rng={rng}
               onCommitRound={commitRound}
               onFinishSuccess={() => {
@@ -723,12 +759,15 @@ function ScorecardShell({
           {route.name === 'league' && (
             <LeagueScreen
               courses={courses}
+              rounds={activeRound ? [activeRound, ...finishedRounds] : finishedRounds}
               recentPlayers={recentPlayers}
               savedPriorityHoles={savedPriorityHoles}
+              leagueEvent={leagueEvent}
               hasActiveRound={activeRound !== null}
               locked={locked}
               newId={newId}
               rng={rng}
+              onUpdateLeagueEvent={handleUpdateLeagueEvent}
               onSavePriorityHoles={handleSavePriorityHoles}
               onStartCardRound={handleStartLeagueCardRound}
             />

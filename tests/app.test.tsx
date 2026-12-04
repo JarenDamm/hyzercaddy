@@ -741,15 +741,22 @@ test('shotgun starting hole wraps cleanly, shows honors tee order, and displays 
   expect(screen.getByText('1 Bogey')).toBeVisible();
 });
 
-test('league shotgun draw checks in players, forms doubles cards, and launches a shotgun card scorecard', async () => {
+test('league tab splits Player and Director views, tracks CTP flag reports in-round, and confirms winners', async () => {
   const store = memoryStore();
   let id = 0;
 
   await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0.99} />);
   await fireEvent.press(await screen.findByLabelText('League'));
-  expect(await screen.findByText('Master Shotgun Draw')).toBeVisible();
 
-  // Check in 9 players (5 teams -> 2 cards on Practice Pines 3h: H1 gets 2 teams, H2 gets 3 teams or vice versa).
+  // Lands on calm Player view first before a draw exists.
+  expect(await screen.findByText('No league draw active yet')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Open Director setup'));
+  expect(await screen.findByText('Director Console')).toBeVisible();
+
+  // Director designates Hole 2 as a CTP prize hole.
+  await fireEvent.press(screen.getByLabelText('Toggle CTP hole 2'));
+
+  // Check in 9 players (5 teams -> 2 cards on Practice Pines 3h).
   const players = ['Alex', 'Taylor', 'Sam', 'Jordan', 'Casey', 'Pat', 'Riley', 'Morgan', 'Drew'];
   for (const name of players) {
     await fireEvent.changeText(screen.getByLabelText('Check-in player name'), name);
@@ -762,17 +769,39 @@ test('league shotgun draw checks in players, forms doubles cards, and launches a
   await fireEvent.press(unpaidChips[0]!);
   expect(await screen.findByText('1/9 paid ($5 pot)')).toBeVisible();
 
-  // Run master randomize.
+  // Run master randomize and toggle solo option.
   await fireEvent.press(screen.getByLabelText('Master randomize teams & cards'));
   expect(await screen.findByText('SHOTGUN DRAW READY')).toBeVisible();
   expect(screen.getByText('2 cards · 5 teams')).toBeVisible();
-
-  // Switch solo option to 2 throws / lie and launch Starting Hole 2 scorecard.
   await fireEvent.press(screen.getByLabelText('2 throws / lie'));
+
+  // Switch to Player view, verify CTP hole and launch Hole 2 scorecard.
+  await fireEvent.press(screen.getByLabelText('Player'));
+  expect(await screen.findByText('CTP H2')).toBeVisible();
   await fireEvent.press(screen.getByLabelText('Start Hole 2 scorecard'));
 
-  // Launches directly into doubles shotgun round starting on Hole 2 (Meadow bend).
+  // Launches directly into doubles shotgun round starting on Hole 2 (Meadow bend) with CTP banner.
   expect(await screen.findByText('Meadow bend')).toBeVisible();
   expect(screen.getByText(/Shotgun start H2 · Hole 1 of 3/)).toBeVisible();
   expect(screen.getByText(/DOUBLES · RANDOMIZED/)).toBeVisible();
+  expect(screen.getByText('⚑ CTP PRIZE HOLE')).toBeVisible();
+
+  // Log individual CTP flag claim on Hole 2 (uses individual player names even in doubles).
+  const firstIndividual = store.getActive()!.players[0]!.members![0]!;
+  await fireEvent.press(screen.getByLabelText(`Report CTP flag for ${firstIndividual}`));
+  expect(await screen.findByText(`Flag: ${firstIndividual}`)).toBeVisible();
+
+  // Return to League -> Director view and confirm the CTP winner.
+  await fireEvent.press(screen.getByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Director'));
+  await fireEvent.press(
+    await screen.findByLabelText(`Confirm Hole 2 CTP winner ${firstIndividual}`),
+  );
+  expect(
+    await screen.findByText(`CONFIRMED: ${firstIndividual.toUpperCase()}`),
+  ).toBeVisible();
+
+  // Switch back to Player view and verify confirmed winner is visible to everyone.
+  await fireEvent.press(screen.getByLabelText('Player'));
+  expect(await screen.findByText(`Confirmed winner: ${firstIndividual}`)).toBeVisible();
 });

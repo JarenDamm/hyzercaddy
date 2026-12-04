@@ -1,11 +1,19 @@
 import {
+  collectCtpReportsForCourse,
   computeBackwardGaps,
   defaultPriorityHoles,
   distributeTeamsToStartingHoles,
   formatLeagueDrawSummary,
+  parseLeagueEventState,
   runMasterShotgunDraw,
 } from '../src/league';
-import type { DoublesTeamInput } from '../src/round';
+import {
+  createRoundFromCourse,
+  decodeRound,
+  recordCtpClaim,
+  sampleCourse,
+  type DoublesTeamInput,
+} from '../src/round';
 
 function makeTeams(count: number): DoublesTeamInput[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -83,9 +91,53 @@ test('master shotgun draw pairs odd rosters with random solo and formats shareab
   expect(soloTeams).toHaveLength(1);
   expect(soloTeams[0]!.soloRule).toBe('mulligan');
 
-  const summary = formatLeagueDrawSummary('Cedar Creek', result, '9/9 paid ($45 pot)');
+  const summary = formatLeagueDrawSummary('Cedar Creek', result, '9/9 paid ($45 pot)', [4, 12]);
   expect(summary).toContain('HyzerCaddy Doubles Draw — Cedar Creek');
+  expect(summary).toContain('CTP Holes: Hole 4, Hole 12');
   expect(summary).toContain('Hole 17 (3 teams · 16-hole gap behind):');
   expect(summary).toContain('[Solo: 1 mulligan / hole]');
   expect(summary).toContain('9/9 paid ($45 pot)');
+});
+
+test('records and retains individual CTP reports on designated holes across shotgun starts', () => {
+  let id = 0;
+  let round = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Alex', 'Taylor', 'Sam', 'Jordan'],
+    format: 'doubles',
+    teams: [{ members: ['Alex', 'Taylor'] }, { members: ['Sam', 'Jordan'] }],
+    mode: 'fixed',
+    startingHole: 2,
+    ctpHoleIndices: [1], // Hole 2 is CTP
+    newId: () => String(++id),
+  });
+
+  // Non-CTP hole rejects CTP claim.
+  expect(() => recordCtpClaim(round, 0, 'Alex', () => String(++id))).toThrow(/not marked as a CTP/i);
+
+  // Two individual claims on Hole 2 are both retained in chronological order.
+  round = recordCtpClaim(round, 1, 'Alex', () => String(++id), new Date('2026-12-04T12:00:00.000Z'));
+  round = recordCtpClaim(round, 1, 'Jordan', () => String(++id), new Date('2026-12-04T12:05:00.000Z'));
+  expect(round.ctpReports).toHaveLength(2);
+  expect(round.ctpReports.map((r) => r.playerName)).toEqual(['Alex', 'Jordan']);
+  expect(decodeRound(JSON.stringify(round)).ctpReports).toHaveLength(2);
+
+  const collected = collectCtpReportsForCourse(sampleCourse.id, [round]);
+  expect(collected[1]?.map((r) => r.playerName)).toEqual(['Alex', 'Jordan']);
+
+  // Persisted league event state parses safely.
+  const parsed = parseLeagueEventState(
+    JSON.stringify({
+      courseId: sampleCourse.id,
+      ctpHoleIndices: [1],
+      attendees: [{ id: 'a1', name: 'Alex', paid: true }],
+      buyInText: '5',
+      roundMode: 'random',
+      drawResult: null,
+      confirmedCtpWinners: { '1': 'Jordan' },
+    }),
+    sampleCourse.id,
+  );
+  expect(parsed.ctpHoleIndices).toEqual([1]);
+  expect(parsed.confirmedCtpWinners['1']).toBe('Jordan');
 });

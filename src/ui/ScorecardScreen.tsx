@@ -20,6 +20,7 @@ import {
 import {
   adjacentHoleIndex,
   drawHoleSelection,
+  extractRosterNames,
   finishRound,
   formatRelativePar,
   formatRoundSummary,
@@ -29,6 +30,7 @@ import {
   moveToHole,
   parseStrokes,
   playOrderPosition,
+  recordCtpClaim,
   setHoleAvailableBaskets,
   setHoleManualSelection,
   setHolePar,
@@ -60,6 +62,7 @@ type Props = {
   locked: boolean;
   hasPending: boolean;
   saveProblem: React.ReactNode;
+  newId?: () => string;
   rng?: () => number;
   onCommitRound: (next: Round, onSuccess?: () => void) => void;
   onFinishSuccess: () => void;
@@ -72,6 +75,7 @@ export function ScorecardScreen({
   locked,
   hasPending,
   saveProblem,
+  newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   rng = Math.random,
   onCommitRound,
   onFinishSuccess,
@@ -179,6 +183,12 @@ export function ScorecardScreen({
   const startHoleNumber = round.holes[round.startingHole]?.number ?? 1;
   const teeOrder = teeOrderForHole(round, round.currentHole);
   const playerMap = new Map(round.players.map((p) => [p.id, p]));
+  const isCtpHole = round.ctpHoleIndices.includes(round.currentHole);
+  const holeCtpReports = isCtpHole
+    ? round.ctpReports.filter((r) => r.holeIndex === round.currentHole)
+    : [];
+  const latestCtpReport = holeCtpReports[holeCtpReports.length - 1] ?? null;
+  const individualPlayers = isCtpHole ? Array.from(new Set(extractRosterNames(round))) : [];
 
   return (
     <>
@@ -539,6 +549,46 @@ export function ScorecardScreen({
               onPress={() => setManualState(null)}
             />
           </View>
+        </View>
+      )}
+
+      {isCtpHole && (
+        <View
+          style={[
+            shared.noteBox,
+            styles.ctpCard,
+            { borderColor: colors.accent, borderWidth: 1.5 },
+          ]}
+        >
+          <View style={shared.rowBetween}>
+            <Text style={shared.noteTitle}>⚑ CTP PRIZE HOLE</Text>
+            <Text style={[styles.ctpStatus, { color: colors.accentSoftText }]}>
+              {latestCtpReport ? `Flag: ${latestCtpReport.playerName}` : 'No flag yet'}
+            </Text>
+          </View>
+          <Text style={shared.noteText}>
+            Tap the individual player on this card who set or moved the CTP flag:
+          </Text>
+          <View style={shared.wrapRow}>
+            {individualPlayers.map((playerName) => (
+              <Chip
+                key={playerName}
+                label={playerName}
+                accessibilityLabel={`Report CTP flag for ${playerName}`}
+                selected={latestCtpReport?.playerName === playerName}
+                disabled={locked}
+                onPress={() =>
+                  safeUpdate(() => recordCtpClaim(round, round.currentHole, playerName, newId))
+                }
+              />
+            ))}
+          </View>
+          {holeCtpReports.length > 0 && (
+            <Text style={[shared.caption, { color: colors.accentSoftText }]}>
+              Flag log: {holeCtpReports.map((r) => r.playerName).join(' → ')} · Director confirms
+              final winner
+            </Text>
+          )}
         </View>
       )}
 
@@ -1094,6 +1144,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.04)',
   },
   targetDivider: { width: 1, height: 34 },
+  ctpCard: { gap: 8 },
+  ctpStatus: { fontSize: 12, fontWeight: '800' },
   holeRulesBox: { gap: 8 },
   ruleSection: { gap: 3 },
   ruleSectionDivider: { borderTopWidth: 1, paddingTop: 8 },
