@@ -66,10 +66,13 @@ import {
 import { ScorecardScreen } from './src/ui/ScorecardScreen';
 import {
   Action,
+  COLOR_THEMES,
   makeSharedStyles,
+  parseColorTheme,
   ThemeProvider,
   useKeyboardHeight,
   useTheme,
+  type ColorThemeId,
   type ThemePreference,
 } from './src/ui/theme';
 
@@ -184,10 +187,15 @@ function ScorecardShell({
   newId = randomUUID,
   rng = Math.random,
   onLoadedTheme,
-}: Props & { onLoadedTheme: (pref: ThemePreference) => void }) {
-  const { colors, preference, cyclePreference } = useTheme();
+  onLoadedColorTheme,
+}: Props & {
+  onLoadedTheme: (pref: ThemePreference) => void;
+  onLoadedColorTheme: (id: ColorThemeId) => void;
+}) {
+  const { colors, preference, setPreference, cyclePreference, colorTheme, setColorTheme } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
   const keyboardHeight = useKeyboardHeight();
+  const [showColorPicker, setShowColorPicker] = useState(false);
 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -230,6 +238,7 @@ function ScorecardShell({
           savedHistory,
           savedSession,
           savedTheme,
+          savedColorTheme,
           savedRecentPlayers,
           savedLeagueHoles,
           savedLeagueEvent,
@@ -242,6 +251,7 @@ function ScorecardShell({
           opened.listFinishedRounds(),
           sessionStorage.load().catch(() => null),
           opened.getPreference('theme').catch(() => null),
+          opened.getPreference('color_theme').catch(() => null),
           opened.getPreference('recent_players').catch(() => null),
           opened.getPreference('league_priority_holes').catch(() => null),
           opened.getPreference('league_event_v1').catch(() => null),
@@ -256,6 +266,7 @@ function ScorecardShell({
         setFinishedRounds(savedHistory);
         setSession(savedSession);
         onLoadedTheme(parseThemePreference(savedTheme));
+        onLoadedColorTheme(parseColorTheme(savedColorTheme));
         setRecentPlayers(parseRecentPlayers(savedRecentPlayers));
         setSavedPriorityHoles(parsePriorityHolesMap(savedLeagueHoles));
         setLeagueEvent(parseLeagueEventState(savedLeagueEvent, sampleCourse.id));
@@ -271,7 +282,7 @@ function ScorecardShell({
     return () => {
       live = false;
     };
-  }, [openStore, sessionStorage, loadAttempt, onLoadedTheme]);
+  }, [openStore, sessionStorage, loadAttempt, onLoadedTheme, onLoadedColorTheme]);
 
   async function executeWrite(write: PendingWrite) {
     if (writing.current || !storeRef.current) return;
@@ -290,12 +301,26 @@ function ScorecardShell({
     }
   }
 
+  function handleSelectThemeMode(next: ThemePreference) {
+    setPreference(next);
+    if (storeRef.current) {
+      void storeRef.current.setPreference('theme', next).catch(() => undefined);
+    }
+  }
+
   function handleCycleTheme() {
     const next: ThemePreference =
       preference === 'system' ? 'dark' : preference === 'dark' ? 'light' : 'system';
     cyclePreference();
     if (storeRef.current) {
       void storeRef.current.setPreference('theme', next).catch(() => undefined);
+    }
+  }
+
+  function handleSelectColorTheme(next: ColorThemeId) {
+    setColorTheme(next);
+    if (storeRef.current) {
+      void storeRef.current.setPreference('color_theme', next).catch(() => undefined);
     }
   }
 
@@ -651,19 +676,81 @@ function ScorecardShell({
             scrollToTop();
           }}
         />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Switch theme, currently ${preference}`}
-          onPress={handleCycleTheme}
-          style={({ pressed }) => [
-            styles.themeBtn,
-            { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
-            pressed && shared.dim,
+        <View style={styles.headerControls}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Choose color theme, currently ${colorTheme}`}
+            onPress={() => setShowColorPicker((v) => !v)}
+            style={({ pressed }) => [
+              styles.colorBtn,
+              {
+                backgroundColor: showColorPicker ? colors.secondaryBg : colors.surfaceAlt,
+                borderColor: showColorPicker ? colors.primary : colors.border,
+              },
+              pressed && shared.dim,
+            ]}
+          >
+            <View style={[styles.colorDot, { backgroundColor: colors.primary }]} />
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Switch theme, currently ${preference}`}
+            onPress={handleCycleTheme}
+            style={({ pressed }) => [
+              styles.themeBtn,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+              pressed && shared.dim,
+            ]}
+          >
+            <Text style={[styles.themeBtnText, { color: colors.text }]}>{themeBadge}</Text>
+          </Pressable>
+        </View>
+      </View>
+
+      {showColorPicker && (
+        <View
+          style={[
+            styles.colorPickerBar,
+            { backgroundColor: colors.surface, borderBottomColor: colors.border },
           ]}
         >
-          <Text style={[styles.themeBtnText, { color: colors.text }]}>{themeBadge}</Text>
-        </Pressable>
-      </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.colorPickerList}
+          >
+            {COLOR_THEMES.map((item) => {
+              const active = item.id === colorTheme;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Color theme ${item.name}`}
+                  accessibilityState={{ selected: active }}
+                  onPress={() => handleSelectColorTheme(item.id)}
+                  style={[
+                    styles.palettePill,
+                    {
+                      backgroundColor: active ? colors.secondaryBg : colors.surfaceAlt,
+                      borderColor: active ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <View style={[styles.colorDot, { backgroundColor: item.swatch }]} />
+                  <Text
+                    style={[
+                      styles.palettePillText,
+                      { color: active ? colors.primary : colors.text },
+                    ]}
+                  >
+                    {item.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
 
       <KeyboardAvoidingView
         style={shared.flex}
@@ -688,6 +775,8 @@ function ScorecardShell({
               newId={newId}
               onUpdateProfile={handleUpdateProfile}
               onRemoveDisc={handleRemoveDisc}
+              onSelectThemeMode={handleSelectThemeMode}
+              onSelectColorTheme={handleSelectColorTheme}
               onResumeRound={() => {
                 setRoute({ name: 'round' });
                 scrollToTop();
@@ -974,9 +1063,19 @@ function ScorecardShell({
 
 export function ScorecardApp(props: Props) {
   const [preference, setPreference] = useState<ThemePreference>('system');
+  const [colorTheme, setColorTheme] = useState<ColorThemeId>('forest');
   return (
-    <ThemeProvider preference={preference} setPreference={setPreference}>
-      <ScorecardShell {...props} onLoadedTheme={setPreference} />
+    <ThemeProvider
+      preference={preference}
+      setPreference={setPreference}
+      colorTheme={colorTheme}
+      setColorTheme={setColorTheme}
+    >
+      <ScorecardShell
+        {...props}
+        onLoadedTheme={setPreference}
+        onLoadedColorTheme={setColorTheme}
+      />
     </ThemeProvider>
   );
 }
@@ -1043,6 +1142,28 @@ const styles = StyleSheet.create({
     letterSpacing: 1.8,
     marginLeft: 2,
   },
+  headerControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  colorBtn: {
+    width: 32,
+    height: 30,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  colorDot: { width: 13, height: 13, borderRadius: 999 },
+  colorPickerBar: { borderBottomWidth: 1, paddingVertical: 8, paddingHorizontal: 14 },
+  colorPickerList: { gap: 8, alignItems: 'center' },
+  palettePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1.5,
+  },
+  palettePillText: { fontSize: 12, fontWeight: '700' },
   themeBtn: {
     borderWidth: 1,
     paddingHorizontal: 11,

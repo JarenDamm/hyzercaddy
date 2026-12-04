@@ -21,6 +21,27 @@ export function useKeyboardHeight(): number {
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark';
+export type ColorThemeId = 'forest' | 'ocean' | 'sunset' | 'violet' | 'canyon' | 'mono';
+
+export type ColorThemeDefinition = {
+  id: ColorThemeId;
+  name: string;
+  swatch: string;
+  accent: string;
+  light: ThemeColors;
+  dark: ThemeColors;
+};
+
+export function parseColorTheme(raw: string | null): ColorThemeId {
+  return raw === 'forest' ||
+    raw === 'ocean' ||
+    raw === 'sunset' ||
+    raw === 'violet' ||
+    raw === 'canyon' ||
+    raw === 'mono'
+    ? raw
+    : 'forest';
+}
 
 export type ThemeColors = {
   isDark: boolean;
@@ -127,11 +148,244 @@ export const darkPalette: ThemeColors = {
   tabBg: '#101A16',
 };
 
+export const COLOR_THEMES: ColorThemeDefinition[] = [
+  {
+    id: 'forest',
+    name: 'Forest',
+    swatch: '#2BB673',
+    accent: '#F5C451',
+    light: lightPalette,
+    dark: darkPalette,
+  },
+  {
+    id: 'ocean',
+    name: 'Ocean',
+    swatch: '#3B82F6',
+    accent: '#F5C451',
+    light: {
+      ...lightPalette,
+      bg: '#F2F5FA',
+      surfaceAlt: '#E6EEF9',
+      border: '#D4DFEE',
+      heroBg: '#122C59',
+      heroBorder: '#1E4484',
+      heroMuted: '#BDD2F5',
+      text: '#0F1C33',
+      muted: '#52637F',
+      primary: '#1D4ED8',
+      primaryText: '#FFFFFF',
+      secondaryBg: '#E3ECFB',
+      secondaryText: '#1E3A8A',
+      parBg: '#E6EEF9',
+      parText: '#1E3A8A',
+      parBorder: '#C3D6F3',
+    },
+    dark: {
+      ...darkPalette,
+      bg: '#0A0F1A',
+      surface: '#11192B',
+      surfaceAlt: '#18233A',
+      border: '#243352',
+      heroBg: '#102447',
+      heroBorder: '#234680',
+      heroMuted: '#9FBCE8',
+      text: '#EEF3FC',
+      muted: '#8DA0BF',
+      primary: '#3B82F6',
+      primaryText: '#FFFFFF',
+      secondaryBg: '#1A2942',
+      secondaryText: '#DBEAFE',
+      parBg: '#18253C',
+      parText: '#E2ECFC',
+      parBorder: '#293D61',
+      tabBg: '#0D1422',
+    },
+  },
+  {
+    id: 'sunset',
+    name: 'Ember',
+    swatch: '#F97316',
+    accent: '#F5C451',
+    light: {
+      ...lightPalette,
+      bg: '#FAF5F2',
+      surfaceAlt: '#F5EAE3',
+      border: '#E8D8CE',
+      heroBg: '#4A1F10',
+      heroBorder: '#73311A',
+      heroMuted: '#F3C8B5',
+      text: '#26140D',
+      muted: '#73584C',
+      primary: '#C2410C',
+      primaryText: '#FFFFFF',
+      secondaryBg: '#FBECE3',
+      secondaryText: '#7C2D12',
+      parBg: '#F4EAE4',
+      parText: '#5C2B17',
+      parBorder: '#E5CFC2',
+    },
+    dark: {
+      ...darkPalette,
+      bg: '#120D0B',
+      surface: '#1D1512',
+      surfaceAlt: '#291E19',
+      border: '#3C2C24',
+      heroBg: '#3A1D12',
+      heroBorder: '#6B321C',
+      heroMuted: '#E4B39D',
+      text: '#F7EFEA',
+      muted: '#AE9488',
+      primary: '#F97316',
+      primaryText: '#1A0B03',
+      secondaryBg: '#2C1F19',
+      secondaryText: '#FFEDD5',
+      parBg: '#271E19',
+      parText: '#F2E6DF',
+      parBorder: '#433229',
+      tabBg: '#17100D',
+    },
+  },
+  {
+    id: 'violet',
+    name: 'Dusk',
+    swatch: '#8B5CF6',
+    accent: '#F5C451',
+    light: {
+      ...lightPalette,
+      bg: '#F6F4FA',
+      surfaceAlt: '#EEE9F8',
+      border: '#DFD7F0',
+      heroBg: '#2B1D54',
+      heroBorder: '#452E82',
+      heroMuted: '#C9BDF0',
+      text: '#1A1330',
+      muted: '#645A7F',
+      primary: '#6D28D9',
+      primaryText: '#FFFFFF',
+      secondaryBg: '#EDE6FC',
+      secondaryText: '#4C1D95',
+      parBg: '#ECE8F7',
+      parText: '#3B256B',
+      parBorder: '#D4C8EE',
+    },
+    dark: {
+      ...darkPalette,
+      bg: '#0E0B16',
+      surface: '#171324',
+      surfaceAlt: '#221C34',
+      border: '#322A4D',
+      heroBg: '#231847',
+      heroBorder: '#402C7A',
+      heroMuted: '#BCB0E3',
+      text: '#F2EFFA',
+      muted: '#9D93B8',
+      primary: '#8B5CF6',
+      primaryText: '#FFFFFF',
+      secondaryBg: '#241D3A',
+      secondaryText: '#EDE9FE',
+      parBg: '#211C33',
+      parText: '#EAE5F7',
+      parBorder: '#372E54',
+      tabBg: '#120E1C',
+    },
+  },
+  {
+    id: 'canyon',
+    name: 'Teal',
+    swatch: '#06B6D4',
+    accent: '#F59E0B',
+    light: {
+      ...lightPalette,
+      bg: '#F2F7F8',
+      surfaceAlt: '#E4F1F4',
+      border: '#CFE2E7',
+      heroBg: '#0E3A45',
+      heroBorder: '#185868',
+      heroMuted: '#B3D9E2',
+      text: '#0E242A',
+      muted: '#4D6A73',
+      primary: '#0E7490',
+      primaryText: '#FFFFFF',
+      secondaryBg: '#E0F2F6',
+      secondaryText: '#155E75',
+      parBg: '#E5F1F4',
+      parText: '#164E63',
+      parBorder: '#C0DCE3',
+    },
+    dark: {
+      ...darkPalette,
+      bg: '#091316',
+      surface: '#101F24',
+      surfaceAlt: '#182D34',
+      border: '#233F49',
+      heroBg: '#0F2E36',
+      heroBorder: '#1D5260',
+      heroMuted: '#99C7D4',
+      text: '#ECF6F8',
+      muted: '#86A7B2',
+      primary: '#06B6D4',
+      primaryText: '#04181D',
+      secondaryBg: '#162E35',
+      secondaryText: '#CFFAFE',
+      parBg: '#162B32',
+      parText: '#E2F2F5',
+      parBorder: '#284853',
+      tabBg: '#0C181C',
+    },
+  },
+  {
+    id: 'mono',
+    name: 'Carbon',
+    swatch: '#52525B',
+    accent: '#F5C451',
+    light: {
+      ...lightPalette,
+      bg: '#F4F4F5',
+      surfaceAlt: '#E8E8EC',
+      border: '#D4D4DC',
+      heroBg: '#18181B',
+      heroBorder: '#32323A',
+      heroMuted: '#BDBDC6',
+      text: '#111113',
+      muted: '#5D5D66',
+      primary: '#18181B',
+      primaryText: '#FFFFFF',
+      secondaryBg: '#E4E4E7',
+      secondaryText: '#18181B',
+      parBg: '#E7E7EB',
+      parText: '#27272A',
+      parBorder: '#CFCFD7',
+    },
+    dark: {
+      ...darkPalette,
+      bg: '#09090B',
+      surface: '#141417',
+      surfaceAlt: '#1E1E22',
+      border: '#2E2E34',
+      heroBg: '#1B1B20',
+      heroBorder: '#383842',
+      heroMuted: '#A8A8B3',
+      text: '#F4F4F5',
+      muted: '#94949F',
+      primary: '#F4F4F5',
+      primaryText: '#09090B',
+      secondaryBg: '#242429',
+      secondaryText: '#E4E4E7',
+      parBg: '#1F1F24',
+      parText: '#E4E4E7',
+      parBorder: '#34343D',
+      tabBg: '#0E0E11',
+    },
+  },
+];
+
 type ThemeContextValue = {
   colors: ThemeColors;
   preference: ThemePreference;
   setPreference: (pref: ThemePreference) => void;
   cyclePreference: () => void;
+  colorTheme: ColorThemeId;
+  setColorTheme: (id: ColorThemeId) => void;
 };
 
 const ThemeContext = createContext<ThemeContextValue>({
@@ -139,33 +393,43 @@ const ThemeContext = createContext<ThemeContextValue>({
   preference: 'system',
   setPreference: () => undefined,
   cyclePreference: () => undefined,
+  colorTheme: 'forest',
+  setColorTheme: () => undefined,
 });
 
 export function ThemeProvider({
   preference,
   setPreference,
+  colorTheme = 'forest',
+  setColorTheme = () => undefined,
   children,
 }: {
   preference: ThemePreference;
   setPreference: (pref: ThemePreference) => void;
+  colorTheme?: ColorThemeId;
+  setColorTheme?: (id: ColorThemeId) => void;
   children: React.ReactNode;
 }) {
   const systemScheme = useColorScheme();
   const value = useMemo<ThemeContextValue>(() => {
     const resolvedDark =
       preference === 'dark' || (preference === 'system' && systemScheme === 'dark');
+    const selectedTheme =
+      COLOR_THEMES.find((t) => t.id === colorTheme) ?? COLOR_THEMES[0]!;
     const cyclePreference = () => {
       const next: ThemePreference =
         preference === 'system' ? 'dark' : preference === 'dark' ? 'light' : 'system';
       setPreference(next);
     };
     return {
-      colors: resolvedDark ? darkPalette : lightPalette,
+      colors: resolvedDark ? selectedTheme.dark : selectedTheme.light,
       preference,
       setPreference,
       cyclePreference,
+      colorTheme,
+      setColorTheme,
     };
-  }, [preference, setPreference, systemScheme]);
+  }, [preference, setPreference, colorTheme, setColorTheme, systemScheme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

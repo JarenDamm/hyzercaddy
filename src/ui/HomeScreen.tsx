@@ -12,7 +12,16 @@ import {
 } from '../caddy';
 import { courseReadiness, sampleCourse, type Course } from '../course';
 import { formatRelativePar, type Round } from '../round';
-import { Action, Chip, makeSharedStyles, useTheme } from './theme';
+import {
+  Action,
+  Chip,
+  COLOR_THEMES,
+  makeSharedStyles,
+  SegmentedControl,
+  useTheme,
+  type ColorThemeId,
+  type ThemePreference,
+} from './theme';
 
 type Props = {
   activeRound: Round | null;
@@ -23,6 +32,8 @@ type Props = {
   newId: () => string;
   onUpdateProfile: (updater: (current: PlayerProfile) => PlayerProfile) => void;
   onRemoveDisc: (discId: string) => void;
+  onSelectThemeMode: (mode: ThemePreference) => void;
+  onSelectColorTheme: (id: ColorThemeId) => void;
   onResumeRound: () => void;
   onStartRoundForCourse: (course: Course) => void;
   onOpenCaddyBook: (course: Course) => void;
@@ -65,13 +76,15 @@ export function HomeScreen({
   newId,
   onUpdateProfile,
   onRemoveDisc,
+  onSelectThemeMode,
+  onSelectColorTheme,
   onResumeRound,
   onStartRoundForCourse,
   onOpenCaddyBook,
   onGoToCourses,
   onGoToLeague,
 }: Props) {
-  const { colors } = useTheme();
+  const { colors, preference, colorTheme } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
 
   const [discEditor, setDiscEditor] = useState<DiscDraft | null>(null);
@@ -478,6 +491,53 @@ export function HomeScreen({
           </View>
         </View>
       </View>
+
+      {/* Appearance & Color Themes */}
+      <View style={shared.card}>
+        <Text style={shared.sectionTitle}>Appearance &amp; color theme</Text>
+        <SegmentedControl<ThemePreference>
+          options={[
+            { value: 'system', label: 'Auto' },
+            { value: 'dark', label: 'Dark' },
+            { value: 'light', label: 'Light' },
+          ]}
+          value={preference}
+          disabled={locked}
+          onChange={onSelectThemeMode}
+        />
+        <View style={shared.wrapRow}>
+          {COLOR_THEMES.map((item) => {
+            const selected = item.id === colorTheme;
+            return (
+              <Pressable
+                key={item.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Select ${item.name} color theme`}
+                accessibilityState={{ selected }}
+                disabled={locked}
+                onPress={() => onSelectColorTheme(item.id)}
+                style={[
+                  styles.themeSwatchPill,
+                  {
+                    backgroundColor: selected ? colors.secondaryBg : colors.surfaceAlt,
+                    borderColor: selected ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                <View style={[styles.themeDot, { backgroundColor: item.swatch }]} />
+                <Text
+                  style={[
+                    styles.themeSwatchText,
+                    { color: selected ? colors.primary : colors.text },
+                  ]}
+                >
+                  {item.name}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
     </>
   );
 }
@@ -519,4 +579,15 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   flightPillText: { fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  themeSwatchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1.5,
+  },
+  themeDot: { width: 14, height: 14, borderRadius: 999 },
+  themeSwatchText: { fontSize: 13, fontWeight: '700' },
 });

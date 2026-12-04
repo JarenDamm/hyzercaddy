@@ -498,6 +498,16 @@ test('dark mode theme toggle persists preference across app restart', async () =
   await screen.unmount();
   await render(<ScorecardApp openStore={openStore} />);
   expect(await screen.findByLabelText('Switch theme, currently dark')).toBeVisible();
+
+  // Select a new color theme from the header palette drawer and verify persistence across restart.
+  await fireEvent.press(screen.getByLabelText('Choose color theme, currently forest'));
+  await fireEvent.press(await screen.findByLabelText('Color theme Ocean'));
+  expect(await screen.findByLabelText('Choose color theme, currently ocean')).toBeVisible();
+  expect(store.setPreference).toHaveBeenCalledWith('color_theme', 'ocean');
+
+  await screen.unmount();
+  await render(<ScorecardApp openStore={openStore} />);
+  expect(await screen.findByLabelText('Choose color theme, currently ocean')).toBeVisible();
 });
 
 test('full scorecard grid jumps directly to any hole, shares summary, and remembers recent players', async () => {
