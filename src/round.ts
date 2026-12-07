@@ -60,6 +60,18 @@ export type CtpReport = {
   recordedAt: string;
 };
 
+export type RoundLiveLeagueLink = {
+  eventId: string;
+  eventCode: string;
+  format: 'doubles' | 'bag-tags';
+  title: string;
+  cardId: string;
+  cardIndex: number;
+  startingHoleNumber: number;
+  scorekeeperCode: string;
+  clientVersion: number;
+};
+
 export type Round = {
   schemaVersion: 2;
   id: string;
@@ -76,6 +88,7 @@ export type Round = {
   currentHole: number;
   ctpHoleIndices: number[];
   ctpReports: CtpReport[];
+  liveLeague?: RoundLiveLeagueLink | null;
 };
 
 export type CreateRoundOptions = {
@@ -86,6 +99,7 @@ export type CreateRoundOptions = {
   teams?: DoublesTeamInput[];
   startingHole?: number;
   ctpHoleIndices?: number[];
+  liveLeague?: RoundLiveLeagueLink | null;
   newId: () => string;
   now?: Date;
 };
@@ -98,6 +112,7 @@ export type CreateRoundFromLayoutOptions = {
   teams?: DoublesTeamInput[];
   startingHole?: number;
   ctpHoleIndices?: number[];
+  liveLeague?: RoundLiveLeagueLink | null;
   newId: () => string;
   now?: Date;
 };
@@ -231,6 +246,7 @@ export function createRoundFromCourse({
   teams,
   startingHole = 0,
   ctpHoleIndices,
+  liveLeague,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -298,6 +314,7 @@ export function createRoundFromCourse({
     currentHole: startIdx,
     ctpHoleIndices: validCtpHoles,
     ctpReports: [],
+    ...(liveLeague ? { liveLeague: { ...liveLeague } } : {}),
   };
 }
 
@@ -309,6 +326,7 @@ export function createRoundFromLayout({
   teams,
   startingHole = 0,
   ctpHoleIndices,
+  liveLeague,
   newId,
   now = new Date(),
 }: CreateRoundFromLayoutOptions): Round {
@@ -384,6 +402,7 @@ export function createRoundFromLayout({
     currentHole: startIdx,
     ctpHoleIndices: validCtpHoles,
     ctpReports: [],
+    ...(liveLeague ? { liveLeague: { ...liveLeague } } : {}),
   };
 }
 
@@ -1216,6 +1235,31 @@ export function decodeRound(json: string): Round {
         .map((r) => ({ ...r }))
     : [];
 
+  const rawLive = round.liveLeague;
+  const decodedLiveLeague: RoundLiveLeagueLink | undefined =
+    isObject(rawLive) &&
+    typeof rawLive.eventId === 'string' &&
+    typeof rawLive.eventCode === 'string' &&
+    (rawLive.format === 'doubles' || rawLive.format === 'bag-tags') &&
+    typeof rawLive.title === 'string' &&
+    typeof rawLive.cardId === 'string' &&
+    typeof rawLive.cardIndex === 'number' &&
+    typeof rawLive.startingHoleNumber === 'number' &&
+    typeof rawLive.scorekeeperCode === 'string' &&
+    typeof rawLive.clientVersion === 'number'
+      ? {
+          eventId: rawLive.eventId,
+          eventCode: rawLive.eventCode,
+          format: rawLive.format,
+          title: rawLive.title,
+          cardId: rawLive.cardId,
+          cardIndex: rawLive.cardIndex,
+          startingHoleNumber: rawLive.startingHoleNumber,
+          scorekeeperCode: rawLive.scorekeeperCode,
+          clientVersion: rawLive.clientVersion,
+        }
+      : undefined;
+
   return {
     ...(round as Round),
     format: (round.format as RoundFormat | undefined) ?? 'singles',
@@ -1223,6 +1267,7 @@ export function decodeRound(json: string): Round {
     startingHole: (round.startingHole as number | undefined) ?? 0,
     ctpHoleIndices: Array.from(new Set(rawCtpHoles)).sort((a, b) => a - b),
     ctpReports: rawCtpReports,
+    ...(decodedLiveLeague ? { liveLeague: decodedLiveLeague } : {}),
     holes: (round.holes as RoundHole[]).map((hole) => ({
       ...hole,
       obNotes: hole.obNotes ?? '',

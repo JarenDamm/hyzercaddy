@@ -51,6 +51,12 @@ import {
   type Round,
   type Score,
 } from '../round';
+import {
+  buildLiveScoresFromRound,
+  formatLiveSyncStatus,
+  type LiveLeagueEventSnapshot,
+} from '../liveLeague';
+import { LiveLeagueStandingsPanel } from './LiveLeagueStandingsPanel';
 import { ScorecardGridModal } from './ScorecardGridModal';
 import {
   Action,
@@ -58,16 +64,22 @@ import {
   makeSharedStyles,
   relativeTone,
   scoreTone,
+  SegmentedControl,
   useKeyboardHeight,
   useTheme,
 } from './theme';
 
 type Editor = { playerId: string; holeIndex: number; text: string; error?: string };
+type ScorecardViewMode = 'card' | 'standings';
 
 type Props = {
   round: Round;
   bag: Disc[];
   caddyBook: CaddyBook;
+  liveSnapshot?: LiveLeagueEventSnapshot | null;
+  livePendingCount?: number;
+  liveLastError?: string | null;
+  liveSyncing?: boolean;
   busy: boolean;
   locked: boolean;
   hasPending: boolean;
@@ -82,6 +94,8 @@ type Props = {
     discIds: string[],
     note: string,
   ) => void;
+  onRefreshLiveLeague?: () => void;
+  onSyncLiveLeague?: () => void;
   onFinishSuccess: () => void;
   onBackHome: () => void;
 };
@@ -90,6 +104,10 @@ export function ScorecardScreen({
   round,
   bag,
   caddyBook,
+  liveSnapshot = null,
+  livePendingCount = 0,
+  liveLastError = null,
+  liveSyncing = false,
   busy,
   locked,
   hasPending,
@@ -98,6 +116,8 @@ export function ScorecardScreen({
   rng = Math.random,
   onCommitRound,
   onSaveCaddyEntry,
+  onRefreshLiveLeague,
+  onSyncLiveLeague,
   onFinishSuccess,
 }: Props) {
   const { colors } = useTheme();
@@ -105,6 +125,7 @@ export function ScorecardScreen({
   const keyboardHeight = useKeyboardHeight();
 
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [viewMode, setViewMode] = useState<ScorecardViewMode>('card');
   const [showParEditor, setShowParEditor] = useState(false);
   const [showAvailability, setShowAvailability] = useState(false);
   const [subState, setSubState] = useState<{ basketId: string; par: number } | null>(null);
@@ -235,9 +256,95 @@ export function ScorecardScreen({
   const editingDiscIds = exactCaddy?.discIds ?? [];
   const editingNote = exactCaddy?.note ?? '';
 
+  const liveLink = round.liveLeague ?? null;
+  const matchedLiveCard =
+    liveLink && liveSnapshot
+      ? liveSnapshot.cards.find((c) => c.id === liveLink.cardId) ?? null
+      : null;
+  const localLiveScores = liveLink
+    ? buildLiveScoresFromRound(round, matchedLiveCard?.participants)
+    : [];
+  const liveSyncInfo =
+    liveLink && liveSnapshot
+      ? formatLiveSyncStatus(liveSnapshot.fetchedAt, livePendingCount, liveLastError)
+      : null;
+
   return (
     <>
-      {/* Sleek Hole Header */}
+      {/* In-Round My Card | League Scores Toggle (preserves current hole & scoring state) */}
+      {liveLink && liveSnapshot && (
+        <View style={styles.liveToggleWrap}>
+          <SegmentedControl<ScorecardViewMode>
+            options={[
+              { value: 'card', label: 'My Card' },
+              { value: 'standings', label: 'League Scores' },
+            ]}
+            value={viewMode}
+            disabled={locked}
+            onChange={(nextMode) => {
+              setViewMode(nextMode);
+              if (nextMode === 'standings' && onRefreshLiveLeague) {
+                onRefreshLiveLeague();
+              }
+            }}
+          />
+          {viewMode === 'card' && liveSyncInfo && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open live league standings"
+              onPress={() => {
+                setViewMode('standings');
+                onRefreshLiveLeague?.();
+              }}
+              style={[
+                styles.liveMiniBar,
+                {
+                  backgroundColor:
+                    liveSyncInfo.tone === 'offline' ? colors.bogeyBg : colors.surfaceAlt,
+                  borderColor:
+                    liveSyncInfo.tone === 'offline' ? colors.bogeyBorder : colors.border,
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.liveMiniBadge,
+                  {
+                    color:
+                      liveSyncInfo.tone === 'offline' ? colors.bogeyText : colors.primary,
+                  },
+                ]}
+              >
+                {liveSyncInfo.badge} · {liveLink.eventCode}
+              </Text>
+              <Text numberOfLines={1} style={[styles.liveMiniText, { color: colors.muted }]}>
+                {livePendingCount > 0
+                  ? `${livePendingCount} unsynced · Tap for standings`
+                  : 'Tap for League Scores →'}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {viewMode === 'standings' && liveLink && liveSnapshot ? (
+        <LiveLeagueStandingsPanel
+          snapshot={liveSnapshot}
+          myCardId={liveLink.cardId}
+          localOverlay={{
+            cardId: liveLink.cardId,
+            scores: localLiveScores,
+            unsynced: livePendingCount > 0,
+          }}
+          pendingSyncCount={livePendingCount}
+          lastSyncError={liveLastError}
+          syncing={liveSyncing}
+          onRefresh={() => onRefreshLiveLeague?.()}
+          onSyncNow={() => onSyncLiveLeague?.()}
+        />
+      ) : (
+        <>
+          {/* Sleek Hole Header */}
       <View style={styles.roundHeader}>
         <View style={shared.flex}>
           <Text style={shared.eyebrow}>
@@ -1154,6 +1261,8 @@ export function ScorecardScreen({
       />
 
       {!editor && saveProblem}
+        </>
+      )}
 
       {/* Exact Score / Skip / Clear Modal */}
       <Modal
@@ -1412,4 +1521,17 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
   scoreInput: { flex: 0, fontSize: 30, textAlign: 'center', minHeight: 68 },
+  liveToggleWrap: { gap: 8 },
+  liveMiniBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  liveMiniBadge: { fontSize: 11, fontWeight: '900', letterSpacing: 0.5 },
+  liveMiniText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
 });

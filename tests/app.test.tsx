@@ -3,6 +3,7 @@ import { Share } from 'react-native';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { ScorecardApp } from '../App';
 import type { CloudClient, CourseReport } from '../src/cloud';
+import type { LiveLeagueClient, LiveLeagueEventSnapshot } from '../src/liveLeague';
 import { cloneCourse, sampleCourse, type Course } from '../src/course';
 import { encodeCourseTransfer } from '../src/courseTransfer';
 import { createLayoutFromCourse, type PredefinedLayout } from '../src/layout';
@@ -991,4 +992,144 @@ test('bag tag league issues tags, previews and publishes cards, and applies tie-
   await fireEvent.press(screen.getByLabelText('Player'));
   expect(await screen.findByText('Taylor (52): #5 → #4')).toBeVisible();
   expect(screen.getByText('Jordan (52): #20 → #5')).toBeVisible();
+});
+
+test('scorekeeper claims live card, toggles My Card | League Scores preserving hole, and syncs queued offline scores', async () => {
+  const store = memoryStore();
+  let id = 0;
+  let online = false;
+
+  const baseSnapshot: LiveLeagueEventSnapshot = {
+    id: 'evt-live-1',
+    eventCode: 'HZ7K2M',
+    format: 'doubles',
+    title: 'Pine Ridge Doubles',
+    courseId: sampleCourse.id,
+    courseName: sampleCourse.name,
+    courseSnapshot: sampleCourse,
+    roundMode: 'fixed',
+    ctpHoleIndices: [1],
+    confirmedCtpWinners: {},
+    status: 'live',
+    updatedAt: new Date().toISOString(),
+    fetchedAt: new Date().toISOString(),
+    cards: [
+      {
+        id: 'card-1',
+        cardIndex: 0,
+        startingHoleIndex: 0,
+        startingHoleNumber: 1,
+        participants: [{ name: 'Alex & Taylor', members: ['Alex', 'Taylor'] }],
+        scores: [
+          {
+            participantName: 'Alex & Taylor',
+            strokes: 2,
+            relativePar: -1,
+            holesCompleted: 1,
+            totalHoles: sampleCourse.holes.length,
+            finished: false,
+          },
+        ],
+        submissionVersion: 1,
+        lastSubmittedAt: new Date().toISOString(),
+      },
+      {
+        id: 'card-2',
+        cardIndex: 1,
+        startingHoleIndex: 1,
+        startingHoleNumber: 2,
+        participants: [{ name: 'Sam & Jordan', members: ['Sam', 'Jordan'] }],
+        scores: [],
+        submissionVersion: 0,
+        lastSubmittedAt: null,
+      },
+    ],
+    ctpReports: [],
+  };
+
+  let serverSnapshot = baseSnapshot;
+
+  const liveClient: LiveLeagueClient = {
+    configured: true,
+    publishEvent: jest.fn(),
+    getEvent: jest.fn(async () => {
+      if (!online) throw new Error('Offline — showing cached league scores.');
+      return { ...serverSnapshot, fetchedAt: new Date().toISOString() };
+    }),
+    claimCard: jest.fn(async (eventCode, scorekeeperCode) => {
+      if (eventCode !== 'HZ7K2M' || scorekeeperCode !== 'K9P4') {
+        throw new Error('Invalid code');
+      }
+      return {
+        cardId: 'card-2',
+        cardIndex: 1,
+        startingHoleNumber: 2,
+        snapshot: { ...serverSnapshot, fetchedAt: new Date().toISOString() },
+      };
+    }),
+    submitCardProgress: jest.fn(async (input) => {
+      if (!online) {
+        throw new Error('Offline — saved locally and will sync when connectivity returns.');
+      }
+      serverSnapshot = {
+        ...serverSnapshot,
+        updatedAt: new Date().toISOString(),
+        fetchedAt: new Date().toISOString(),
+        cards: serverSnapshot.cards.map((card) =>
+          card.id === input.cardId
+            ? {
+                ...card,
+                scores: input.scores,
+                submissionVersion: input.clientVersion,
+                lastSubmittedAt: new Date().toISOString(),
+              }
+            : card,
+        ),
+      };
+      return serverSnapshot;
+    }),
+    updateDirectorState: jest.fn(async () => serverSnapshot),
+  };
+
+  await render(
+    <ScorecardApp
+      openStore={async () => store}
+      liveLeagueClient={liveClient}
+      newId={() => String(++id)}
+    />,
+  );
+
+  // Join & claim Card 2 (Starting Hole 2) from League Player view without signing in.
+  await fireEvent.press(await screen.findByLabelText('League'));
+  await fireEvent.changeText(await screen.findByLabelText('Live event code'), 'hz7k2m');
+  await fireEvent.changeText(screen.getByLabelText('Card scorekeeper code'), 'k9p4');
+  await fireEvent.press(screen.getByLabelText('Claim and score live card'));
+
+  // Launches scorecard on Hole 2 with My Card | League Scores toggle.
+  expect(await screen.findByText(/Hole 2/)).toBeVisible();
+  expect(screen.getByLabelText('My Card')).toBeVisible();
+  expect(screen.getByLabelText('League Scores')).toBeVisible();
+
+  // Record birdie on Hole 2 while offline -> stays queued locally.
+  await fireEvent.press(screen.getByLabelText('Decrease Sam & Jordan strokes'));
+  expect(await screen.findByLabelText(/Edit Sam & Jordan score, hole 2, \d+ strokes/)).toBeVisible();
+
+  // Toggle to League Scores while offline -> shows provisional standings + OFFLINE · CACHED + UNSYNCED + Sync now.
+  await fireEvent.press(screen.getByLabelText('League Scores'));
+  expect(await screen.findByText('OFFLINE · CACHED')).toBeVisible();
+  expect(screen.getByText('Alex & Taylor')).toBeVisible();
+  expect(screen.getByText('Sam & Jordan')).toBeVisible();
+  expect(screen.getByText('UNSYNCED')).toBeVisible();
+  expect(screen.getByLabelText('Sync now (1)')).toBeVisible();
+
+  // Toggle back to My Card -> Hole 2 and entered score are completely preserved.
+  await fireEvent.press(screen.getByLabelText('My Card'));
+  expect(await screen.findByLabelText(/Edit Sam & Jordan score, hole 2, \d+ strokes/)).toBeVisible();
+
+  // Reconnect and open League Scores -> auto-flushes queued offline sync and transitions to LIVE cleanly.
+  online = true;
+  await fireEvent.press(screen.getByLabelText('League Scores'));
+  expect(await screen.findByText('LIVE')).toBeVisible();
+  expect(screen.queryByText('UNSYNCED')).toBeNull();
+  expect(liveClient.submitCardProgress).toHaveBeenCalled();
 });

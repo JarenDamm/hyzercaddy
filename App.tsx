@@ -31,8 +31,21 @@ import {
   mergeRecentPlayers,
   parseRecentPlayers,
   type Round,
+  type RoundLiveLeagueLink,
   type RoundMode,
 } from './src/round';
+import {
+  buildLiveScoresFromRound,
+  createEmptyLiveLeagueLocalState,
+  defaultLiveLeagueClient,
+  enqueueLiveSyncItem,
+  parseLiveLeagueLocalState,
+  type LiveLeagueClient,
+  type LiveLeagueEventSnapshot,
+  type LiveLeagueLocalState,
+  type LiveLeagueSyncQueueItem,
+  type PublishLiveLeaguePayload,
+} from './src/liveLeague';
 import {
   deviceSessionStorage,
   type AuthSession,
@@ -105,6 +118,7 @@ type PendingWrite = {
 type Props = {
   openStore?: () => Promise<AppStore>;
   cloudClient?: CloudClient;
+  liveLeagueClient?: LiveLeagueClient;
   sessionStorage?: SessionStorage;
   newId?: () => string;
   rng?: () => number;
@@ -191,6 +205,7 @@ function parsePriorityHolesMap(raw: string | null): Record<string, number[]> {
 function ScorecardShell({
   openStore = openAppStore,
   cloudClient = defaultCloudClient,
+  liveLeagueClient = defaultLiveLeagueClient,
   sessionStorage = deviceSessionStorage,
   newId = randomUUID,
   rng = Math.random,
@@ -221,6 +236,12 @@ function ScorecardShell({
   const [bagTagState, setBagTagState] = useState<BagTagLeagueState>(() =>
     createEmptyBagTagState(),
   );
+  const [liveLeagueState, setLiveLeagueState] = useState<LiveLeagueLocalState>(() =>
+    createEmptyLiveLeagueLocalState(),
+  );
+  const liveLeagueStateRef = useRef<LiveLeagueLocalState>(liveLeagueState);
+  const [liveLeagueSyncing, setLiveLeagueSyncing] = useState(false);
+  const liveFlushRunning = useRef(false);
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => createEmptyProfile());
   const [caddyBook, setCaddyBook] = useState<CaddyBook>({});
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -255,6 +276,7 @@ function ScorecardShell({
           savedLeagueHoles,
           savedLeagueEvent,
           savedBagTags,
+          savedLiveLeague,
           savedProfile,
           savedCaddyBook,
         ] = await Promise.all([
@@ -269,6 +291,7 @@ function ScorecardShell({
           opened.getPreference('league_priority_holes').catch(() => null),
           opened.getPreference('league_event_v1').catch(() => null),
           opened.getPreference('bag_tag_league_v1').catch(() => null),
+          opened.getPreference('live_league_state_v1').catch(() => null),
           opened.getPreference('player_profile_v1').catch(() => null),
           opened.getPreference('caddy_book_v1').catch(() => null),
         ]);
@@ -285,6 +308,9 @@ function ScorecardShell({
         setSavedPriorityHoles(parsePriorityHolesMap(savedLeagueHoles));
         setLeagueEvent(parseLeagueEventState(savedLeagueEvent, sampleCourse.id));
         setBagTagState(parseBagTagLeagueState(savedBagTags));
+        const parsedLive = parseLiveLeagueLocalState(savedLiveLeague);
+        liveLeagueStateRef.current = parsedLive;
+        setLiveLeagueState(parsedLive);
         setPlayerProfile(parsePlayerProfile(savedProfile));
         setCaddyBook(parseCaddyBook(savedCaddyBook));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
@@ -340,16 +366,288 @@ function ScorecardShell({
     scrollToTop();
   }
 
+  function updateLiveLeagueState(updater: (current: LiveLeagueLocalState) => LiveLeagueLocalState) {
+    const next = updater(liveLeagueStateRef.current);
+    liveLeagueStateRef.current = next;
+    setLiveLeagueState(next);
+    if (storeRef.current) {
+      void storeRef.current
+        .setPreference('live_league_state_v1', JSON.stringify(next))
+        .catch(() => undefined);
+    }
+  }
+
+  function applyLiveSnapshotToState(snapshot: LiveLeagueEventSnapshot) {
+    updateLiveLeagueState((curr) => ({
+      ...curr,
+      hosted:
+        curr.hosted && curr.hosted.snapshot.eventCode === snapshot.eventCode
+          ? { ...curr.hosted, snapshot }
+          : curr.hosted,
+      joined:
+        curr.joined && curr.joined.snapshot.eventCode === snapshot.eventCode
+          ? { ...curr.joined, snapshot }
+          : curr.joined,
+      lastSyncError: null,
+    }));
+  }
+
+  async function flushLiveSyncQueue() {
+    if (!liveLeagueClient.configured || liveFlushRunning.current) return;
+    if (liveLeagueStateRef.current.pendingSyncs.length === 0) return;
+    liveFlushRunning.current = true;
+    setLiveLeagueSyncing(true);
+    try {
+      while (liveLeagueStateRef.current.pendingSyncs.length > 0) {
+        const item = liveLeagueStateRef.current.pendingSyncs[0]!;
+        try {
+          const fresh = await liveLeagueClient.submitCardProgress({
+            eventCode: item.eventCode,
+            cardId: item.cardId,
+            scorekeeperCode: item.scorekeeperCode,
+            scores: item.scores,
+            ctpReports: item.ctpReports,
+            clientVersion: item.clientVersion,
+            session,
+          });
+          updateLiveLeagueState((curr) => ({
+            ...curr,
+            hosted:
+              curr.hosted && curr.hosted.snapshot.eventCode === fresh.eventCode
+                ? { ...curr.hosted, snapshot: fresh }
+                : curr.hosted,
+            joined:
+              curr.joined && curr.joined.snapshot.eventCode === fresh.eventCode
+                ? { ...curr.joined, snapshot: fresh }
+                : curr.joined,
+            pendingSyncs: curr.pendingSyncs.filter(
+              (entry) =>
+                !(
+                  entry.eventCode === item.eventCode &&
+                  entry.cardId === item.cardId &&
+                  entry.clientVersion <= item.clientVersion
+                ),
+            ),
+            lastSyncError: null,
+          }));
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message
+              : 'Offline — saved locally and will sync when connectivity returns.';
+          updateLiveLeagueState((curr) => ({ ...curr, lastSyncError: message }));
+          break;
+        }
+      }
+    } finally {
+      liveFlushRunning.current = false;
+      setLiveLeagueSyncing(false);
+    }
+  }
+
+  function enqueueAndSyncLiveRound(round: Round) {
+    const link = round.liveLeague;
+    if (!link) return;
+    const snap =
+      (liveLeagueStateRef.current.hosted?.snapshot.eventCode === link.eventCode
+        ? liveLeagueStateRef.current.hosted.snapshot
+        : null) ??
+      (liveLeagueStateRef.current.joined?.snapshot.eventCode === link.eventCode
+        ? liveLeagueStateRef.current.joined.snapshot
+        : null);
+    const matchedCard = snap?.cards.find((c) => c.id === link.cardId);
+    const item: LiveLeagueSyncQueueItem = {
+      eventCode: link.eventCode,
+      cardId: link.cardId,
+      scorekeeperCode: link.scorekeeperCode,
+      scores: buildLiveScoresFromRound(round, matchedCard?.participants),
+      ctpReports: round.ctpReports,
+      clientVersion: link.clientVersion,
+      queuedAt: new Date().toISOString(),
+    };
+    updateLiveLeagueState((curr) => ({
+      ...curr,
+      pendingSyncs: enqueueLiveSyncItem(curr.pendingSyncs, item),
+    }));
+    void flushLiveSyncQueue();
+  }
+
+  async function handlePublishLiveEvent(payload: PublishLiveLeaguePayload) {
+    setLiveLeagueSyncing(true);
+    try {
+      const result = await liveLeagueClient.publishEvent(payload, session);
+      updateLiveLeagueState((curr) => ({
+        ...curr,
+        hosted: {
+          snapshot: result.snapshot,
+          directorSecret: result.directorSecret,
+          cardCodes: result.cardCodes,
+        },
+        lastSyncError: null,
+      }));
+    } finally {
+      setLiveLeagueSyncing(false);
+    }
+  }
+
+  async function handleJoinLiveEvent(eventCode: string) {
+    setLiveLeagueSyncing(true);
+    try {
+      const snapshot = await liveLeagueClient.getEvent(eventCode);
+      updateLiveLeagueState((curr) => ({
+        ...curr,
+        joined: {
+          snapshot,
+          ...(curr.joined && curr.joined.snapshot.eventCode === snapshot.eventCode
+            ? {
+                claimedCardId: curr.joined.claimedCardId,
+                scorekeeperCode: curr.joined.scorekeeperCode,
+              }
+            : {}),
+        },
+        lastSyncError: null,
+      }));
+    } finally {
+      setLiveLeagueSyncing(false);
+    }
+  }
+
+  async function handleClaimLiveCard(eventCode: string, scorekeeperCode: string) {
+    setLiveLeagueSyncing(true);
+    try {
+      const claimed = await liveLeagueClient.claimCard(eventCode, scorekeeperCode);
+      const { snapshot, cardId, cardIndex, startingHoleNumber } = claimed;
+      const card = snapshot.cards.find((c) => c.id === cardId);
+      if (!card) {
+        throw new Error('Could not find that card in the live event.');
+      }
+
+      // Ensure the event's course snapshot is saved locally so offline play works immediately.
+      const courseSnap = snapshot.courseSnapshot;
+      if (
+        storeRef.current &&
+        courseSnap.id !== sampleCourse.id &&
+        !courses.some((c) => c.id === courseSnap.id)
+      ) {
+        await storeRef.current.saveCourse(courseSnap);
+        setCourses((prev) => [courseSnap, ...prev.filter((c) => c.id !== courseSnap.id)]);
+      }
+
+      updateLiveLeagueState((curr) => ({
+        ...curr,
+        joined: {
+          snapshot,
+          claimedCardId: cardId,
+          scorekeeperCode: scorekeeperCode.trim().toUpperCase(),
+        },
+        lastSyncError: null,
+      }));
+
+      const liveLink: RoundLiveLeagueLink = {
+        eventId: snapshot.id,
+        eventCode: snapshot.eventCode,
+        format: snapshot.format,
+        title: snapshot.title,
+        cardId,
+        cardIndex,
+        startingHoleNumber,
+        scorekeeperCode: scorekeeperCode.trim().toUpperCase(),
+        clientVersion: card.submissionVersion,
+      };
+
+      if (snapshot.format === 'doubles') {
+        const teams = card.participants.map((p) => ({
+          members: p.members && p.members.length > 0 ? [...p.members] : [p.name],
+          name: p.name,
+          ...(p.soloRule ? { soloRule: p.soloRule } : {}),
+        }));
+        handleStartRound(
+          courseSnap,
+          {
+            names: teams.flatMap((t) => t.members),
+            format: 'doubles',
+            teams,
+            startingHole: card.startingHoleIndex,
+          },
+          snapshot.roundMode,
+          snapshot.ctpHoleIndices,
+          liveLink,
+        );
+      } else {
+        handleStartRound(
+          courseSnap,
+          {
+            names: card.participants.map((p) => p.name),
+            format: 'singles',
+            startingHole: card.startingHoleIndex,
+          },
+          snapshot.roundMode,
+          snapshot.ctpHoleIndices,
+          liveLink,
+        );
+      }
+    } finally {
+      setLiveLeagueSyncing(false);
+    }
+  }
+
+  async function handleRefreshLiveEvent(eventCode: string) {
+    if (!liveLeagueClient.configured) return;
+    await flushLiveSyncQueue();
+    setLiveLeagueSyncing(true);
+    try {
+      const fresh = await liveLeagueClient.getEvent(eventCode);
+      applyLiveSnapshotToState(fresh);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Offline — showing cached league scores.';
+      updateLiveLeagueState((curr) => ({ ...curr, lastSyncError: message }));
+    } finally {
+      setLiveLeagueSyncing(false);
+    }
+  }
+
+  function handleSyncLiveConfirmedCtpWinners(winners: Record<string, string>) {
+    const hosted = liveLeagueStateRef.current.hosted;
+    if (!hosted || !liveLeagueClient.configured) return;
+    void liveLeagueClient
+      .updateDirectorState({
+        eventCode: hosted.snapshot.eventCode,
+        directorSecret: hosted.directorSecret,
+        confirmedCtpWinners: winners,
+        session,
+      })
+      .then((fresh) => applyLiveSnapshotToState(fresh))
+      .catch(() => undefined);
+  }
+
   function commitRound(next: Round, onSuccess?: () => void) {
+    const roundToSave: Round = next.liveLeague
+      ? {
+          ...next,
+          liveLeague: {
+            ...next.liveLeague,
+            clientVersion: (next.liveLeague.clientVersion || 0) + 1,
+          },
+        }
+      : next;
     void executeWrite({
       message: '',
-      run: (store) => store.saveRound(next),
+      run: (store) => store.saveRound(roundToSave),
       apply: () => {
-        if (next.status === 'finished') {
+        if (roundToSave.status === 'finished') {
           setActiveRound(null);
-          setFinishedRounds((prev) => [next, ...prev.filter((r) => r.id !== next.id)]);
+          setFinishedRounds((prev) => [
+            roundToSave,
+            ...prev.filter((r) => r.id !== roundToSave.id),
+          ]);
         } else {
-          setActiveRound(next);
+          setActiveRound(roundToSave);
+        }
+        if (roundToSave.liveLeague) {
+          enqueueAndSyncLiveRound(roundToSave);
         }
         onSuccess?.();
       },
@@ -371,6 +669,7 @@ function ScorecardShell({
     payload: StartRoundPayload,
     mode: RoundMode,
     ctpHoleIndices?: number[],
+    liveLeague?: RoundLiveLeagueLink | null,
   ) {
     const nextRound = createRoundFromCourse({
       course,
@@ -379,6 +678,7 @@ function ScorecardShell({
       teams: payload.teams,
       startingHole: payload.startingHole,
       ctpHoleIndices,
+      liveLeague,
       mode,
       newId,
     });
@@ -410,6 +710,35 @@ function ScorecardShell({
     });
   }
 
+  function resolveHostedLiveLink(
+    format: 'doubles' | 'bag-tags',
+    courseId: string,
+    startingHoleIndex: number,
+  ): RoundLiveLeagueLink | null {
+    const hosted = liveLeagueStateRef.current.hosted;
+    if (
+      !hosted ||
+      hosted.snapshot.format !== format ||
+      hosted.snapshot.courseId !== courseId
+    ) {
+      return null;
+    }
+    const card = hosted.snapshot.cards.find((c) => c.startingHoleIndex === startingHoleIndex);
+    if (!card) return null;
+    const scorekeeperCode = hosted.cardCodes[card.id] ?? hosted.directorSecret;
+    return {
+      eventId: hosted.snapshot.id,
+      eventCode: hosted.snapshot.eventCode,
+      format,
+      title: hosted.snapshot.title,
+      cardId: card.id,
+      cardIndex: card.cardIndex,
+      startingHoleNumber: card.startingHoleNumber,
+      scorekeeperCode,
+      clientVersion: card.submissionVersion,
+    };
+  }
+
   function handleStartLeagueCardRound(
     course: Course,
     card: LeagueCard,
@@ -417,6 +746,7 @@ function ScorecardShell({
     ctpHoleIndices: number[],
   ) {
     const names = card.teams.flatMap((t) => t.members);
+    const liveLink = resolveHostedLiveLink('doubles', course.id, card.startingHoleIndex);
     handleStartRound(
       course,
       {
@@ -427,6 +757,7 @@ function ScorecardShell({
       },
       mode,
       ctpHoleIndices,
+      liveLink,
     );
   }
 
@@ -436,6 +767,7 @@ function ScorecardShell({
     mode: RoundMode,
     ctpHoleIndices: number[],
   ) {
+    const liveLink = resolveHostedLiveLink('bag-tags', course.id, card.startingHoleIndex);
     handleStartRound(
       course,
       {
@@ -445,6 +777,7 @@ function ScorecardShell({
       },
       mode,
       ctpHoleIndices,
+      liveLink,
     );
   }
 
@@ -895,29 +1228,52 @@ function ScorecardShell({
             />
           )}
 
-          {route.name === 'round' && activeRound && (
-            <ScorecardScreen
-              round={activeRound}
-              bag={playerProfile.bag}
-              caddyBook={caddyBook}
-              busy={busy}
-              locked={locked}
-              hasPending={pending !== null}
-              saveProblem={saveProblem}
-              newId={newId}
-              rng={rng}
-              onCommitRound={commitRound}
-              onSaveCaddyEntry={handleSaveCaddyEntry}
-              onFinishSuccess={() => {
-                setRoute({ name: 'history' });
-                scrollToTop();
-              }}
-              onBackHome={() => {
-                setRoute({ name: 'home' });
-                scrollToTop();
-              }}
-            />
-          )}
+          {route.name === 'round' && activeRound && (() => {
+            const activeLiveCode = activeRound.liveLeague?.eventCode;
+            const activeLiveSnapshot = activeLiveCode
+              ? (liveLeagueState.joined?.snapshot.eventCode === activeLiveCode
+                  ? liveLeagueState.joined.snapshot
+                  : null) ??
+                (liveLeagueState.hosted?.snapshot.eventCode === activeLiveCode
+                  ? liveLeagueState.hosted.snapshot
+                  : null)
+              : null;
+            const activeLivePendingCount = activeLiveCode
+              ? liveLeagueState.pendingSyncs.filter((item) => item.eventCode === activeLiveCode)
+                  .length
+              : 0;
+            return (
+              <ScorecardScreen
+                round={activeRound}
+                bag={playerProfile.bag}
+                caddyBook={caddyBook}
+                liveSnapshot={activeLiveSnapshot}
+                livePendingCount={activeLivePendingCount}
+                liveLastError={liveLeagueState.lastSyncError}
+                liveSyncing={liveLeagueSyncing}
+                busy={busy}
+                locked={locked}
+                hasPending={pending !== null}
+                saveProblem={saveProblem}
+                newId={newId}
+                rng={rng}
+                onCommitRound={commitRound}
+                onSaveCaddyEntry={handleSaveCaddyEntry}
+                onRefreshLiveLeague={
+                  activeLiveCode ? () => void handleRefreshLiveEvent(activeLiveCode) : undefined
+                }
+                onSyncLiveLeague={() => void flushLiveSyncQueue()}
+                onFinishSuccess={() => {
+                  setRoute({ name: 'history' });
+                  scrollToTop();
+                }}
+                onBackHome={() => {
+                  setRoute({ name: 'home' });
+                  scrollToTop();
+                }}
+              />
+            );
+          })()}
 
           {route.name === 'courseEditor' && (
             <CourseEditorScreen
@@ -969,6 +1325,9 @@ function ScorecardShell({
               savedPriorityHoles={savedPriorityHoles}
               leagueEvent={leagueEvent}
               bagTagState={bagTagState}
+              liveLeagueState={liveLeagueState}
+              liveConfigured={liveLeagueClient.configured}
+              liveSyncing={liveLeagueSyncing}
               hasActiveRound={activeRound !== null}
               locked={locked}
               newId={newId}
@@ -978,6 +1337,15 @@ function ScorecardShell({
               onSavePriorityHoles={handleSavePriorityHoles}
               onStartCardRound={handleStartLeagueCardRound}
               onStartBagTagCardRound={handleStartBagTagCardRound}
+              onPublishLiveEvent={handlePublishLiveEvent}
+              onJoinLiveEvent={handleJoinLiveEvent}
+              onClaimLiveCard={handleClaimLiveCard}
+              onRefreshLiveEvent={handleRefreshLiveEvent}
+              onSyncLiveLeague={flushLiveSyncQueue}
+              onLeaveJoinedLiveEvent={() =>
+                updateLiveLeagueState((curr) => ({ ...curr, joined: null }))
+              }
+              onSyncLiveConfirmedCtpWinners={handleSyncLiveConfirmedCtpWinners}
             />
           )}
 

@@ -16,6 +16,13 @@ import {
 } from '../bagTags';
 import type { Course } from '../course';
 import type { LeagueRole } from '../league';
+import {
+  buildBagTagPublishPayload,
+  extractLiveBagTagScores,
+  formatLiveEventShareText,
+  type HostedLiveLeague,
+  type PublishLiveLeaguePayload,
+} from '../liveLeague';
 import type { Round, RoundMode } from '../round';
 import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
 
@@ -27,6 +34,10 @@ type Props = {
   roundMode: RoundMode;
   rounds: Round[];
   bagTagState: BagTagLeagueState;
+  liveHosted: HostedLiveLeague | null;
+  liveConfigured: boolean;
+  liveSyncing: boolean;
+  liveError: string | null;
   locked: boolean;
   newId: () => string;
   rng?: () => number;
@@ -38,6 +49,8 @@ type Props = {
     mode: RoundMode,
     ctpHoleIndices: number[],
   ) => void;
+  onPublishLiveEvent: (payload: PublishLiveLeaguePayload) => Promise<void>;
+  onRefreshLiveEvent: (eventCode: string) => Promise<void>;
 };
 
 export function BagTagPanel({
@@ -48,12 +61,18 @@ export function BagTagPanel({
   roundMode,
   rounds,
   bagTagState,
+  liveHosted,
+  liveConfigured,
+  liveSyncing,
+  liveError,
   locked,
   newId,
   rng = Math.random,
   onSwitchRole,
   onUpdateBagTagState,
   onStartBagTagCardRound,
+  onPublishLiveEvent,
+  onRefreshLiveEvent,
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
@@ -65,6 +84,8 @@ export function BagTagPanel({
 
   const { settings, members, checkIns, scores, assignment, history } = bagTagState;
   const checkInLocked = assignment !== null;
+  const activeBagTagLive =
+    liveHosted && liveHosted.snapshot.format === 'bag-tags' ? liveHosted : null;
 
   const eligibleCount = useMemo(
     () =>
@@ -598,6 +619,97 @@ export function BagTagPanel({
             />
           )}
 
+          {assignment.published && liveConfigured && (
+            <View
+              style={[
+                styles.cardBox,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+              ]}
+            >
+              <View style={shared.rowBetween}>
+                <View style={shared.flex}>
+                  <Text style={shared.eyebrow}>LIVE MULTI-CARD SYNC</Text>
+                  <Text style={[styles.cardHoleTitle, { color: colors.text }]}>
+                    {activeBagTagLive
+                      ? `Live Code: ${activeBagTagLive.snapshot.eventCode}`
+                      : 'Go live for multi-phone scoring'}
+                  </Text>
+                </View>
+              </View>
+              {activeBagTagLive ? (
+                <>
+                  <Text style={shared.caption}>
+                    Share Event Code {activeBagTagLive.snapshot.eventCode} for live standings and
+                    each hole’s 4-character scorekeeper code below:
+                  </Text>
+                  {activeBagTagLive.snapshot.cards.map((liveCard) => (
+                    <Text key={liveCard.id} style={shared.caption}>
+                      • Hole {liveCard.startingHoleNumber}: Code{' '}
+                      {activeBagTagLive.cardCodes[liveCard.id] ?? '—'} (
+                      {liveCard.participants.map((p) => p.name).join(', ')})
+                    </Text>
+                  ))}
+                  {!!liveError && <Text style={shared.error}>{liveError}</Text>}
+                  <View style={shared.row}>
+                    <View style={shared.flex}>
+                      <Action
+                        label="Share codes"
+                        accessibilityLabel="Share live bag tag codes"
+                        variant="secondary"
+                        compact
+                        disabled={locked}
+                        onPress={() => {
+                          void Share.share({
+                            message: formatLiveEventShareText(
+                              activeBagTagLive.snapshot,
+                              activeBagTagLive.cardCodes,
+                            ),
+                          }).catch(() => undefined);
+                        }}
+                      />
+                    </View>
+                    <View style={shared.flex}>
+                      <Action
+                        label={liveSyncing ? 'Refreshing…' : 'Refresh live'}
+                        accessibilityLabel="Refresh live bag tag scores"
+                        variant="secondary"
+                        compact
+                        disabled={locked || liveSyncing}
+                        onPress={() => {
+                          void onRefreshLiveEvent(activeBagTagLive.snapshot.eventCode);
+                        }}
+                      />
+                    </View>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text style={shared.caption}>
+                    Publish to cloud so every card can keep score on their own phone and toggle
+                    live league standings without creating accounts.
+                  </Text>
+                  {!!liveError && <Text style={shared.error}>{liveError}</Text>}
+                  <Action
+                    label={liveSyncing ? 'Going live…' : 'Go live (Event & Card codes)'}
+                    accessibilityLabel="Go live with bag tag event"
+                    variant="secondary"
+                    compact
+                    disabled={locked || liveSyncing}
+                    onPress={() => {
+                      const payload = buildBagTagPublishPayload({
+                        course,
+                        cards: assignment.cards,
+                        roundMode,
+                        ctpHoleIndices,
+                      });
+                      void onPublishLiveEvent(payload);
+                    }}
+                  />
+                </>
+              )}
+            </View>
+          )}
+
           <Action
             label="Clear cards & reopen check-in"
             variant="ghost"
@@ -627,15 +739,21 @@ export function BagTagPanel({
               compact
               disabled={locked}
               onPress={() =>
-                onUpdateBagTagState((curr) => ({
-                  ...curr,
-                  scores: autofillBagTagScoresFromRounds(
+                onUpdateBagTagState((curr) => {
+                  const fromRounds = autofillBagTagScoresFromRounds(
                     assignment,
                     course.id,
                     rounds,
                     curr.scores,
-                  ),
-                }))
+                  );
+                  const fromLive = activeBagTagLive
+                    ? extractLiveBagTagScores(activeBagTagLive.snapshot)
+                    : {};
+                  return {
+                    ...curr,
+                    scores: { ...fromRounds, ...fromLive },
+                  };
+                })
               }
             />
           </View>
