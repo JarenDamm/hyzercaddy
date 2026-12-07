@@ -1091,6 +1091,12 @@ test('scorekeeper claims live card, toggles My Card | League Scores preserving h
       return serverSnapshot;
     }),
     updateDirectorState: jest.fn(async () => serverSnapshot),
+    reissueCardCode: jest.fn(async () => ({
+      cardId: 'card-2',
+      scorekeeperCode: 'Z8M2',
+      snapshot: serverSnapshot,
+    })),
+    directorOverrideCardScores: jest.fn(async () => serverSnapshot),
   };
 
   await render(
@@ -1341,4 +1347,134 @@ test('director saves reusable league template, archives completed doubles night,
   expect(await screen.findByText('League archive (1)')).toBeVisible();
   expect(screen.getByText(/CTP winners: H2 Taylor/)).toBeVisible();
   expect(screen.queryByText(/\$15 pot/)).toBeNull();
+});
+
+test('director manages live controls (reissue code, score override, finalize) and scorekeeper joins via HCL1 QR', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  let liveSnapshot: LiveLeagueEventSnapshot = {
+    id: 'evt-ctrl-1',
+    eventCode: 'HZ9M4T',
+    format: 'doubles',
+    title: 'Practice Pines Doubles',
+    courseId: sampleCourse.id,
+    courseName: sampleCourse.name,
+    courseSnapshot: sampleCourse,
+    roundMode: 'fixed',
+    ctpHoleIndices: [],
+    confirmedCtpWinners: {},
+    status: 'live',
+    updatedAt: new Date().toISOString(),
+    fetchedAt: new Date().toISOString(),
+    cards: [
+      {
+        id: 'card-h1',
+        cardIndex: 0,
+        startingHoleIndex: 0,
+        startingHoleNumber: 1,
+        participants: [{ name: 'Alex & Taylor', members: ['Alex', 'Taylor'] }],
+        scores: [],
+        submissionVersion: 0,
+        lastSubmittedAt: null,
+      },
+    ],
+    ctpReports: [],
+  };
+
+  let activeCode = 'K9P4';
+
+  const liveClient: LiveLeagueClient = {
+    configured: true,
+    publishEvent: jest.fn(async () => ({
+      snapshot: liveSnapshot,
+      directorSecret: 'dir-sec',
+      cardCodes: { 'card-h1': activeCode },
+    })),
+    getEvent: jest.fn(async () => liveSnapshot),
+    claimCard: jest.fn(async (eventCode, scorekeeperCode) => {
+      if (eventCode !== 'HZ9M4T' || scorekeeperCode !== activeCode) {
+        throw new Error('Invalid or revoked code');
+      }
+      return {
+        cardId: 'card-h1',
+        cardIndex: 0,
+        startingHoleNumber: 1,
+        snapshot: liveSnapshot,
+      };
+    }),
+    submitCardProgress: jest.fn(async () => liveSnapshot),
+    updateDirectorState: jest.fn(async (input) => {
+      liveSnapshot = {
+        ...liveSnapshot,
+        status: input.status ?? liveSnapshot.status,
+        updatedAt: new Date().toISOString(),
+        fetchedAt: new Date().toISOString(),
+      };
+      return liveSnapshot;
+    }),
+    reissueCardCode: jest.fn(async () => {
+      activeCode = 'Z8M2';
+      return { cardId: 'card-h1', scorekeeperCode: activeCode, snapshot: liveSnapshot };
+    }),
+    directorOverrideCardScores: jest.fn(async (input) => {
+      liveSnapshot = {
+        ...liveSnapshot,
+        cards: liveSnapshot.cards.map((c) =>
+          c.id === input.cardId ? { ...c, scores: input.scores, submissionVersion: c.submissionVersion + 1 } : c,
+        ),
+      };
+      return liveSnapshot;
+    }),
+  };
+
+  await render(
+    <ScorecardApp
+      openStore={async () => store}
+      liveLeagueClient={liveClient}
+      newId={() => `ctrl-${++id}`}
+      rng={() => 0.1}
+    />,
+  );
+
+  await fireEvent.press(await screen.findByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Director'));
+
+  // Check in 2 players, run draw, Go Live.
+  for (const name of ['Alex', 'Taylor']) {
+    await fireEvent.changeText(screen.getByLabelText('Check-in player name'), name);
+    await fireEvent.press(screen.getByLabelText('Add player to league check-in'));
+  }
+  await fireEvent.press(screen.getByLabelText('Master randomize teams & cards'));
+  await fireEvent.press(await screen.findByLabelText('Go live with doubles event'));
+
+  expect(await screen.findByText('Hole 1 · Code K9P4')).toBeVisible();
+
+  // Reissue card code -> updates to Z8M2 immediately.
+  await fireEvent.press(screen.getByLabelText('Reissue Hole 1 scorekeeper code'));
+  expect(await screen.findByText('Hole 1 · Code Z8M2')).toBeVisible();
+
+  // Director score override.
+  await fireEvent.press(screen.getByLabelText('Edit Hole 1 live scores'));
+  await fireEvent.changeText(screen.getByLabelText('Director override strokes for Alex & Taylor'), '9');
+  await fireEvent.changeText(screen.getByLabelText('Director override relative par for Alex & Taylor'), '-1');
+  await fireEvent.press(screen.getByLabelText('Save director score correction for Hole 1'));
+  expect(await screen.findByText(/Saved director score correction for Hole 1/)).toBeVisible();
+
+  // Finalize live event.
+  await fireEvent.press(screen.getByLabelText('Finalize live league event'));
+  expect(await screen.findByText('FINALIZED')).toBeVisible();
+
+  // Player scans/pastes Card QR (HCL1:HZ9M4T:Z8M2) -> claims & launches Hole 1 scorecard directly!
+  await fireEvent.press(screen.getByLabelText('Player'));
+  await fireEvent.press(await screen.findByLabelText('Scan live league QR code'));
+  const pasteTab = screen.queryByLabelText('Paste QR code');
+  if (pasteTab) {
+    await fireEvent.press(pasteTab);
+  }
+  await fireEvent.changeText(await screen.findByLabelText('Live league QR code'), 'HCL1:HZ9M4T:Z8M2');
+  await fireEvent.press(screen.getByLabelText('Join from QR code'));
+
+  expect(await screen.findByLabelText('My Card')).toBeVisible();
+  expect(screen.getByLabelText('League Scores')).toBeVisible();
 });

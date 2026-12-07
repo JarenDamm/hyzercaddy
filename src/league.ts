@@ -2,6 +2,7 @@ import type { BagTagSettings } from './bagTags.ts';
 import type { Course } from './course.ts';
 import {
   drawDoublesTeams,
+  drawPooledDoublesTeams,
   formatSoloRuleLabel,
   formatTeamName,
   type CtpReport,
@@ -12,6 +13,7 @@ import {
 
 export type LeagueRole = 'player' | 'director';
 export type LeagueTemplateFormat = 'doubles' | 'bag-tags';
+export type SkillPool = 'A' | 'B';
 
 export type LeagueTemplate = {
   id: string;
@@ -50,6 +52,7 @@ export type LeagueAttendee = {
   id: string;
   name: string;
   paid: boolean;
+  pool?: SkillPool;
 };
 
 export type LeagueCard = {
@@ -109,7 +112,12 @@ export function parseLeagueEventState(raw: string | null, fallbackCourseId: stri
               typeof (a as Record<string, unknown>).name === 'string' &&
               typeof (a as Record<string, unknown>).paid === 'boolean',
           )
-          .map((a) => ({ id: a.id, name: a.name, paid: a.paid }))
+          .map((a) => ({
+            id: a.id,
+            name: a.name,
+            paid: a.paid,
+            ...(a.pool === 'A' || a.pool === 'B' ? { pool: a.pool } : {}),
+          }))
       : [];
     const buyInText = typeof obj.buyInText === 'string' ? obj.buyInText : '';
     const roundMode: RoundMode = obj.roundMode === 'fixed' ? 'fixed' : 'random';
@@ -304,12 +312,17 @@ export function distributeTeamsToStartingHoles(
 
 export function runMasterShotgunDraw(options: {
   roster: string[];
+  poolA?: string[];
+  poolB?: string[];
   priorityHoleIndices: readonly number[];
   holeCount: number;
   holeNumbers?: readonly number[];
   rng?: () => number;
 }): ShotgunDrawResult {
-  const teams = drawDoublesTeams(options.roster, options.rng);
+  const teams =
+    options.poolA && options.poolB && (options.poolA.length > 0 || options.poolB.length > 0)
+      ? drawPooledDoublesTeams(options.poolA, options.poolB, options.rng)
+      : drawDoublesTeams(options.roster, options.rng);
   return distributeTeamsToStartingHoles(
     teams,
     options.priorityHoleIndices,
