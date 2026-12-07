@@ -721,6 +721,7 @@ export function LeagueScreen({
         <SeasonStandingsPanel
           role={role}
           course={selectedCourse}
+          rounds={rounds}
           attendeeNames={seasonAttendeeNames}
           confirmedCtpWinners={leagueEvent.confirmedCtpWinners}
           liveSnapshot={activeStandingsSnapshot}

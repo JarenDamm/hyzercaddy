@@ -1,8 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Course } from '../course';
+import {
+  computePlayerHandicaps,
+  formatHandicap,
+  formatNetScore,
+  lookupPlayerHandicap,
+  sanitizeHandicapSettings,
+} from '../handicap';
 import type { LeagueRole } from '../league';
 import type { LiveLeagueEventSnapshot } from '../liveLeague';
+import type { Round } from '../round';
 import {
   addSeasonToState,
   buildWeekEntriesFromLeagueNight,
@@ -17,6 +25,8 @@ import {
   parsePlacementLadderText,
   recordSeasonWeek,
   scoreSeasonWeek,
+  setSeasonHandicapOverride,
+  updateSeasonHandicapSettings,
   updateSeasonRules,
   type SeasonLeagueState,
   type SeasonWeekEntry,
@@ -28,6 +38,7 @@ type DraftRow = {
   id: string;
   playerName: string;
   scoreText: string;
+  handicapText: string;
   ctpWins: number;
   aces: number;
 };
@@ -35,6 +46,7 @@ type DraftRow = {
 type Props = {
   role: LeagueRole;
   course: Course;
+  rounds: Round[];
   attendeeNames: string[];
   confirmedCtpWinners: Record<string, string>;
   liveSnapshot?: LiveLeagueEventSnapshot | null;
@@ -55,6 +67,7 @@ const BEST_N_OPTIONS: { label: string; value: number | null }[] = [
 export function SeasonStandingsPanel({
   role,
   course,
+  rounds,
   attendeeNames,
   confirmedCtpWinners,
   liveSnapshot = null,
@@ -71,6 +84,15 @@ export function SeasonStandingsPanel({
     seasonState.seasons[0] ??
     null;
 
+  const handicapSettings = useMemo(
+    () => sanitizeHandicapSettings(seasonState.handicapSettings),
+    [seasonState.handicapSettings],
+  );
+  const handicapOverrides = useMemo(
+    () => seasonState.handicapOverrides ?? {},
+    [seasonState.handicapOverrides],
+  );
+
   const [newSeasonName, setNewSeasonName] = useState('');
   const [seasonError, setSeasonError] = useState('');
   const [seasonNotice, setSeasonNotice] = useState('');
@@ -82,6 +104,11 @@ export function SeasonStandingsPanel({
   const [ctpBonusText, setCtpBonusText] = useState('1');
   const [aceBonusText, setAceBonusText] = useState('3');
   const [bestNWeeks, setBestNWeeks] = useState<number | null>(null);
+  const [useHandicaps, setUseHandicaps] = useState(false);
+
+  // Manual handicap override form state
+  const [overrideName, setOverrideName] = useState('');
+  const [overrideValue, setOverrideValue] = useState('');
 
   // Record week draft state
   const [weekLabel, setWeekLabel] = useState('');
@@ -95,6 +122,21 @@ export function SeasonStandingsPanel({
     [activeSeason],
   );
 
+  const playerHandicaps = useMemo(() => {
+    const extraNames = [
+      ...attendeeNames,
+      ...standings.map((s) => s.playerName),
+      ...draftRows.map((d) => d.playerName),
+    ];
+    return computePlayerHandicaps(rounds, handicapSettings, {
+      courseId: course.id,
+      overrides: handicapOverrides,
+      extraNames,
+    });
+  }, [rounds, handicapSettings, course.id, handicapOverrides, attendeeNames, standings, draftRows]);
+
+  const activeUseHandicaps = Boolean(activeSeason?.rules.useHandicaps);
+
   const previewEntries: SeasonWeekEntry[] = useMemo(
     () =>
       draftRows
@@ -102,9 +144,12 @@ export function SeasonStandingsPanel({
         .map((r) => {
           const trimmed = r.scoreText.trim();
           const parsed = trimmed.length > 0 ? Number(trimmed) : null;
+          const hcpTrimmed = r.handicapText.trim();
+          const parsedHcp = hcpTrimmed.length > 0 ? Number(hcpTrimmed) : null;
           return {
             playerName: r.playerName.trim(),
             score: parsed !== null && Number.isFinite(parsed) ? parsed : null,
+            ...(parsedHcp !== null && Number.isFinite(parsedHcp) ? { handicap: parsedHcp } : {}),
             ctpWins: r.ctpWins,
             aces: r.aces,
           };
@@ -118,16 +163,26 @@ export function SeasonStandingsPanel({
   );
 
   const previewByPlayer = useMemo(() => {
-    const map = new Map<string, { rank: number | null; tied: boolean; totalPoints: number }>();
+    const map = new Map<
+      string,
+      { rank: number | null; tied: boolean; totalPoints: number; netScore: number | null }
+    >();
     for (const item of previewScored) {
       map.set(item.playerName.toLowerCase(), {
         rank: item.rank,
         tied: item.tied,
         totalPoints: item.totalPoints,
+        netScore: item.netScore,
       });
     }
     return map;
   }, [previewScored]);
+
+  function defaultHandicapTextFor(name: string): string {
+    const found = lookupPlayerHandicap(playerHandicaps, name);
+    if (!found || (found.roundsUsed === 0 && !found.isOverride)) return '0';
+    return String(found.handicap);
+  }
 
   function openRulesEditor() {
     if (!activeSeason) return;
@@ -140,6 +195,7 @@ export function SeasonStandingsPanel({
     setCtpBonusText(formatPoints(activeSeason.rules.ctpBonusPoints));
     setAceBonusText(formatPoints(activeSeason.rules.aceBonusPoints));
     setBestNWeeks(activeSeason.rules.bestNWeeks);
+    setUseHandicaps(Boolean(activeSeason.rules.useHandicaps));
     setEditingRules(true);
   }
 
@@ -157,10 +213,20 @@ export function SeasonStandingsPanel({
         ctpBonusPoints: Number.isFinite(ctp) && ctp >= 0 ? ctp : 0,
         aceBonusPoints: Number.isFinite(ace) && ace >= 0 ? ace : 0,
         bestNWeeks,
+        useHandicaps,
       }),
     );
     setEditingRules(false);
     setSeasonNotice('Updated season point rules — standings recalculated.');
+  }
+
+  function handleSaveManualHandicap() {
+    const cleaned = overrideName.trim();
+    const val = Number(overrideValue.trim());
+    if (!cleaned || !Number.isFinite(val)) return;
+    onUpdateSeasonState((curr) => setSeasonHandicapOverride(curr, cleaned, val));
+    setOverrideName('');
+    setOverrideValue('');
   }
 
   function handleCreateSeason() {
@@ -193,6 +259,7 @@ export function SeasonStandingsPanel({
         id: newId(),
         playerName: e.playerName,
         scoreText: e.score !== null ? String(e.score) : '',
+        handicapText: defaultHandicapTextFor(e.playerName),
         ctpWins: e.ctpWins,
         aces: e.aces,
       })),
@@ -211,7 +278,14 @@ export function SeasonStandingsPanel({
     setWeekError('');
     setDraftRows((curr) => [
       ...curr,
-      { id: newId(), playerName: cleaned, scoreText: '', ctpWins: 0, aces: 0 },
+      {
+        id: newId(),
+        playerName: cleaned,
+        scoreText: '',
+        handicapText: defaultHandicapTextFor(cleaned),
+        ctpWins: 0,
+        aces: 0,
+      },
     ]);
     setAddPlayerText('');
   }
@@ -408,6 +482,22 @@ export function SeasonStandingsPanel({
                 ))}
               </View>
 
+              <View style={shared.rowBetween}>
+                <View style={shared.flex}>
+                  <Text style={shared.caption}>Handicap net scoring</Text>
+                  <Text style={shared.caption}>
+                    Rank weekly placements by Net score (Gross − HCP) instead of raw Gross.
+                  </Text>
+                </View>
+                <Chip
+                  label={useHandicaps ? 'Net HCP On ✓' : 'Gross only'}
+                  accessibilityLabel="Toggle handicap net scoring for season"
+                  selected={useHandicaps}
+                  disabled={locked}
+                  onPress={() => setUseHandicaps((v) => !v)}
+                />
+              </View>
+
               <Action
                 label="Save point rules"
                 accessibilityLabel="Save season point rules"
@@ -486,7 +576,9 @@ export function SeasonStandingsPanel({
           {draftRows.length > 0 && (
             <View style={styles.draftList}>
               <Text style={shared.caption}>
-                Enter strokes or relative score (lower ranks higher; leave blank for attendance only).
+                {activeUseHandicaps
+                  ? 'Enter gross scores — HCP auto-fills from player history (editable) to rank by Net.'
+                  : 'Enter strokes or relative score (lower ranks higher; leave blank for attendance only).'}
               </Text>
               {draftRows.map((row) => {
                 const preview = previewByPlayer.get(row.playerName.trim().toLowerCase());
@@ -508,13 +600,16 @@ export function SeasonStandingsPanel({
                             {preview.rank !== null
                               ? `${preview.tied ? 'T' : '#'}${preview.rank} · `
                               : 'Attend · '}
+                            {preview.netScore !== null
+                              ? `Net ${formatNetScore(preview.netScore)} · `
+                              : ''}
                             +{formatPoints(preview.totalPoints)} pts
                           </Text>
                         )}
                       </View>
                       <TextInput
                         accessibilityLabel={`Week score for ${row.playerName}`}
-                        placeholder="Score"
+                        placeholder={activeUseHandicaps ? 'Gross' : 'Score'}
                         placeholderTextColor={colors.muted}
                         keyboardType="numbers-and-punctuation"
                         returnKeyType="done"
@@ -529,6 +624,25 @@ export function SeasonStandingsPanel({
                           )
                         }
                       />
+                      {activeUseHandicaps && (
+                        <TextInput
+                          accessibilityLabel={`Week handicap for ${row.playerName}`}
+                          placeholder="HCP"
+                          placeholderTextColor={colors.muted}
+                          keyboardType="numbers-and-punctuation"
+                          returnKeyType="done"
+                          value={row.handicapText}
+                          editable={!locked}
+                          style={[shared.input, styles.hcpInput]}
+                          onChangeText={(text) =>
+                            setDraftRows((curr) =>
+                              curr.map((item) =>
+                                item.id === row.id ? { ...item, handicapText: text } : item,
+                              ),
+                            )
+                          }
+                        />
+                      )}
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`Remove ${row.playerName} from week`}
@@ -696,6 +810,138 @@ export function SeasonStandingsPanel({
         </View>
       )}
 
+      {/* League Handicap Sheet (Auto-Calculated from Singles History + Manual Overrides) */}
+      {(playerHandicaps.length > 0 || role === 'director') && (
+        <View style={shared.card}>
+          <View style={shared.rowBetween}>
+            <View style={shared.flex}>
+              <Text style={shared.eyebrow}>LEAGUE HANDICAPS</Text>
+              <Text style={shared.sectionTitle}>Player handicaps</Text>
+            </View>
+            <Text style={shared.caption}>
+              {handicapSettings.factorPct}% · Last {handicapSettings.maxRounds} rds
+            </Text>
+          </View>
+
+          {role === 'director' && (
+            <View style={shared.wrapRow}>
+              {[80, 90, 100].map((pct) => (
+                <Chip
+                  key={pct}
+                  label={`${pct}% factor`}
+                  accessibilityLabel={`Set handicap factor ${pct} percent`}
+                  selected={handicapSettings.factorPct === pct}
+                  disabled={locked}
+                  onPress={() =>
+                    onUpdateSeasonState((curr) =>
+                      updateSeasonHandicapSettings(curr, { factorPct: pct }),
+                    )
+                  }
+                />
+              ))}
+              <Chip
+                label={handicapSettings.courseOnly ? `${course.name} only` : 'All courses'}
+                accessibilityLabel="Toggle course-only handicaps"
+                selected={handicapSettings.courseOnly}
+                disabled={locked}
+                onPress={() =>
+                  onUpdateSeasonState((curr) =>
+                    updateSeasonHandicapSettings(curr, {
+                      courseOnly: !handicapSettings.courseOnly,
+                    }),
+                  )
+                }
+              />
+            </View>
+          )}
+
+          {playerHandicaps.length === 0 ? (
+            <Text style={shared.caption}>
+              Finish singles rounds or add manual handicaps below to populate the club handicap
+              sheet.
+            </Text>
+          ) : (
+            <View style={styles.standingsList}>
+              {playerHandicaps.map((h) => (
+                <View
+                  key={h.playerName}
+                  style={[
+                    styles.standingRow,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <View style={shared.flex}>
+                    <Text style={[styles.playerName, { color: colors.text }]} numberOfLines={1}>
+                      {h.playerName}
+                    </Text>
+                    <Text style={[shared.caption, styles.tabular]}>
+                      {h.isOverride
+                        ? 'Manual override'
+                        : h.roundsUsed > 0
+                          ? `Avg ${formatHandicap(h.averageRelative ?? 0)} · ${h.roundsUsed} ${h.roundsUsed === 1 ? 'rd' : 'rds'}${h.established ? '' : ' (Est.)'}`
+                          : 'No singles rounds yet'}
+                    </Text>
+                  </View>
+                  <View style={[styles.ptsPill, { backgroundColor: colors.secondaryBg }]}>
+                    <Text style={[styles.ptsText, styles.tabular, { color: colors.primary }]}>
+                      HCP {formatHandicap(h.handicap)}
+                    </Text>
+                  </View>
+                  {role === 'director' && h.isOverride && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Clear handicap override for ${h.playerName}`}
+                      disabled={locked}
+                      onPress={() =>
+                        onUpdateSeasonState((curr) =>
+                          setSeasonHandicapOverride(curr, h.playerName, null),
+                        )
+                      }
+                      style={styles.removeBtn}
+                    >
+                      <Text style={[styles.removeText, { color: colors.muted }]}>×</Text>
+                    </Pressable>
+                  )}
+                </View>
+              ))}
+            </View>
+          )}
+
+          {role === 'director' && (
+            <View style={shared.row}>
+              <TextInput
+                accessibilityLabel="Manual handicap player name"
+                placeholder="Player name…"
+                placeholderTextColor={colors.muted}
+                autoCapitalize="words"
+                value={overrideName}
+                editable={!locked}
+                style={shared.input}
+                onChangeText={setOverrideName}
+              />
+              <TextInput
+                accessibilityLabel="Manual handicap strokes"
+                placeholder="HCP"
+                placeholderTextColor={colors.muted}
+                keyboardType="numbers-and-punctuation"
+                value={overrideValue}
+                editable={!locked}
+                style={[shared.input, styles.hcpInput]}
+                onChangeText={setOverrideValue}
+              />
+              <Action
+                label="Set"
+                accessibilityLabel="Save manual handicap override"
+                variant="secondary"
+                compact
+                disabled={locked || !overrideName.trim() || !overrideValue.trim()}
+                onPress={handleSaveManualHandicap}
+              />
+            </View>
+          )}
+        </View>
+      )}
+
       {/* Recorded Weeks Log */}
       {activeSeason && activeSeason.weeks.length > 0 && (
         <View style={shared.card}>
@@ -767,7 +1013,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   playerName: { fontSize: 15, fontWeight: '700' },
-  scoreInput: { maxWidth: 86, textAlign: 'center' },
+  scoreInput: { maxWidth: 80, textAlign: 'center' },
+  hcpInput: { maxWidth: 68, textAlign: 'center' },
   removeBtn: { minWidth: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' },
   removeText: { fontSize: 22, fontWeight: '700' },
   standingsList: { gap: 8 },

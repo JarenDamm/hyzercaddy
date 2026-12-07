@@ -1,3 +1,10 @@
+import {
+  computeNetScore,
+  DEFAULT_HANDICAP_SETTINGS,
+  sanitizeHandicapOverrides,
+  sanitizeHandicapSettings,
+  type HandicapSettings,
+} from './handicap.ts';
 import type { LiveLeagueEventSnapshot } from './liveLeague';
 
 export type SeasonWeekFormat = 'doubles' | 'singles' | 'bag-tags';
@@ -8,11 +15,13 @@ export type SeasonPointRules = {
   ctpBonusPoints: number;
   aceBonusPoints: number;
   bestNWeeks: number | null; // null = all weeks count
+  useHandicaps?: boolean; // true = rank weekly scores by Net (gross - handicap)
 };
 
 export type SeasonWeekEntry = {
   playerName: string;
   score: number | null; // lower is better (raw strokes or relative par); null = attendance only
+  handicap?: number | null; // applied strokes handicap when useHandicaps is enabled
   ctpWins: number;
   aces: number;
   bonusPoints?: number;
@@ -40,11 +49,15 @@ export type LeagueSeason = {
 export type SeasonLeagueState = {
   seasons: LeagueSeason[];
   activeSeasonId: string | null;
+  handicapSettings?: HandicapSettings;
+  handicapOverrides?: Record<string, number>;
 };
 
 export type ScoredWeekEntry = {
   playerName: string;
   score: number | null;
+  handicap: number | null;
+  netScore: number | null;
   rank: number | null;
   tied: boolean;
   attendancePoints: number;
@@ -80,6 +93,7 @@ export const DEFAULT_SEASON_POINT_RULES: SeasonPointRules = {
   ctpBonusPoints: 1,
   aceBonusPoints: 3,
   bestNWeeks: null,
+  useHandicaps: false,
 };
 
 function roundPts(value: number): number {
@@ -92,7 +106,12 @@ export function formatPoints(points: number): string {
 }
 
 export function createEmptySeasonLeagueState(): SeasonLeagueState {
-  return { seasons: [], activeSeasonId: null };
+  return {
+    seasons: [],
+    activeSeasonId: null,
+    handicapSettings: { ...DEFAULT_HANDICAP_SETTINGS },
+    handicapOverrides: {},
+  };
 }
 
 export function sanitizeSeasonRules(raw: Partial<SeasonPointRules> | undefined): SeasonPointRules {
@@ -134,6 +153,7 @@ export function sanitizeSeasonRules(raw: Partial<SeasonPointRules> | undefined):
     ctpBonusPoints,
     aceBonusPoints,
     bestNWeeks,
+    ...(raw?.useHandicaps ? { useHandicaps: true } : {}),
   };
 }
 
@@ -177,6 +197,7 @@ export function addSeasonToState(
   season: LeagueSeason,
 ): SeasonLeagueState {
   return {
+    ...state,
     seasons: [season, ...state.seasons],
     activeSeasonId: season.id,
   };
@@ -188,9 +209,40 @@ export function deleteSeasonFromState(
 ): SeasonLeagueState {
   const remaining = state.seasons.filter((s) => s.id !== seasonId);
   return {
+    ...state,
     seasons: remaining,
     activeSeasonId:
       state.activeSeasonId === seasonId ? remaining[0]?.id ?? null : state.activeSeasonId,
+  };
+}
+
+export function updateSeasonHandicapSettings(
+  state: SeasonLeagueState,
+  patch: Partial<HandicapSettings>,
+): SeasonLeagueState {
+  const base = sanitizeHandicapSettings(state.handicapSettings);
+  return {
+    ...state,
+    handicapSettings: sanitizeHandicapSettings({ ...base, ...patch }),
+  };
+}
+
+export function setSeasonHandicapOverride(
+  state: SeasonLeagueState,
+  playerName: string,
+  handicap: number | null,
+): SeasonLeagueState {
+  const key = playerName.trim().toLowerCase();
+  if (!key) return state;
+  const next = { ...(state.handicapOverrides ?? {}) };
+  if (handicap === null || !Number.isFinite(handicap)) {
+    delete next[key];
+  } else {
+    next[key] = roundPts(handicap);
+  }
+  return {
+    ...state,
+    handicapOverrides: next,
   };
 }
 
@@ -239,6 +291,10 @@ export function recordSeasonWeek(
     if (!trimmed) continue;
     const key = trimmed.toLowerCase();
     const score = typeof raw.score === 'number' && Number.isFinite(raw.score) ? raw.score : null;
+    const handicap =
+      typeof raw.handicap === 'number' && Number.isFinite(raw.handicap)
+        ? roundPts(raw.handicap)
+        : null;
     const ctpWins = Math.max(0, Math.floor(raw.ctpWins || 0));
     const aces = Math.max(0, Math.floor(raw.aces || 0));
     const bonusPoints =
@@ -251,6 +307,7 @@ export function recordSeasonWeek(
       byKey.set(key, {
         playerName: trimmed,
         score,
+        ...(handicap !== null ? { handicap } : {}),
         ctpWins,
         aces,
         ...(bonusPoints !== 0 ? { bonusPoints } : {}),
@@ -263,9 +320,11 @@ export function recordSeasonWeek(
             ? existing.score
             : Math.min(existing.score, score);
       const nextBonus = roundPts((existing.bonusPoints ?? 0) + bonusPoints);
+      const nextHcp = existing.handicap ?? handicap;
       byKey.set(key, {
         playerName: existing.playerName,
         score: bestScore,
+        ...(nextHcp !== null && nextHcp !== undefined ? { handicap: nextHcp } : {}),
         ctpWins: existing.ctpWins + ctpWins,
         aces: existing.aces + aces,
         ...(nextBonus !== 0 ? { bonusPoints: nextBonus } : {}),
@@ -326,23 +385,33 @@ export function deleteSeasonWeek(
 }
 
 // Scores a single league week under the season's point rules.
-// Lower score ranks higher; tied scores split (average) the occupied placement slots.
+// Lower score (or Net score when useHandicaps is enabled) ranks higher;
+// tied scores split (average) the occupied placement slots.
 export function scoreSeasonWeek(
   entries: readonly SeasonWeekEntry[],
   rules: SeasonPointRules,
 ): ScoredWeekEntry[] {
+  const useHandicaps = Boolean(rules.useHandicaps);
   const scored = entries.filter((e) => typeof e.score === 'number' && Number.isFinite(e.score));
   const unscored = entries.filter((e) => typeof e.score !== 'number' || !Number.isFinite(e.score));
 
+  const effectiveScore = (e: SeasonWeekEntry): number => {
+    const gross = e.score as number;
+    if (!useHandicaps) return gross;
+    const hcp = typeof e.handicap === 'number' && Number.isFinite(e.handicap) ? e.handicap : 0;
+    return computeNetScore(gross, hcp);
+  };
+
   const sortedScored = [...scored].sort(
-    (a, b) => (a.score as number) - (b.score as number) || a.playerName.localeCompare(b.playerName),
+    (a, b) => effectiveScore(a) - effectiveScore(b) || a.playerName.localeCompare(b.playerName),
   );
 
   const results: ScoredWeekEntry[] = [];
   let i = 0;
   while (i < sortedScored.length) {
     let j = i + 1;
-    while (j < sortedScored.length && sortedScored[j]!.score === sortedScored[i]!.score) {
+    const baseMetric = effectiveScore(sortedScored[i]!);
+    while (j < sortedScored.length && effectiveScore(sortedScored[j]!) === baseMetric) {
       j++;
     }
     const groupSize = j - i;
@@ -362,9 +431,18 @@ export function scoreSeasonWeek(
       const totalPoints = roundPts(
         rules.attendancePoints + avgPlacement + ctpPoints + acePoints + bonusPoints,
       );
+      const hcp =
+        typeof entry.handicap === 'number' && Number.isFinite(entry.handicap)
+          ? roundPts(entry.handicap)
+          : null;
       results.push({
         playerName: entry.playerName,
         score: entry.score,
+        handicap: hcp,
+        netScore:
+          useHandicaps && typeof entry.score === 'number'
+            ? computeNetScore(entry.score, hcp ?? 0)
+            : null,
         rank,
         tied,
         attendancePoints: rules.attendancePoints,
@@ -385,9 +463,15 @@ export function scoreSeasonWeek(
     const acePoints = roundPts((entry.aces || 0) * rules.aceBonusPoints);
     const bonusPoints = roundPts(entry.bonusPoints ?? 0);
     const totalPoints = roundPts(rules.attendancePoints + ctpPoints + acePoints + bonusPoints);
+    const hcp =
+      typeof entry.handicap === 'number' && Number.isFinite(entry.handicap)
+        ? roundPts(entry.handicap)
+        : null;
     results.push({
       playerName: entry.playerName,
       score: null,
+      handicap: hcp,
+      netScore: null,
       rank: null,
       tied: false,
       attendancePoints: rules.attendancePoints,
@@ -591,6 +675,7 @@ export function formatSeasonRulesSummary(rules: SeasonPointRules): string {
   }
   if (rules.ctpBonusPoints > 0) parts.push(`+${formatPoints(rules.ctpBonusPoints)} CTP`);
   if (rules.aceBonusPoints > 0) parts.push(`+${formatPoints(rules.aceBonusPoints)} Ace`);
+  if (rules.useHandicaps) parts.push('Net HCP');
   parts.push(rules.bestNWeeks ? `Best ${rules.bestNWeeks} wks` : 'All wks count');
   return parts.join(' · ');
 }
@@ -652,6 +737,9 @@ export function parseSeasonLeagueState(raw: string | null): SeasonLeagueState {
           entries.push({
             playerName: e.playerName.trim(),
             score: typeof e.score === 'number' && Number.isFinite(e.score) ? e.score : null,
+            ...(typeof e.handicap === 'number' && Number.isFinite(e.handicap)
+              ? { handicap: roundPts(e.handicap) }
+              : {}),
             ctpWins:
               typeof e.ctpWins === 'number' && Number.isFinite(e.ctpWins) && e.ctpWins > 0
                 ? Math.floor(e.ctpWins)
@@ -699,7 +787,13 @@ export function parseSeasonLeagueState(raw: string | null): SeasonLeagueState {
       typeof obj.activeSeasonId === 'string' && seasons.some((s) => s.id === obj.activeSeasonId)
         ? obj.activeSeasonId
         : seasons[0]?.id ?? null;
-    return { seasons, activeSeasonId };
+    const handicapSettings = sanitizeHandicapSettings(
+      typeof obj.handicapSettings === 'object' && obj.handicapSettings !== null
+        ? (obj.handicapSettings as Partial<HandicapSettings>)
+        : undefined,
+    );
+    const handicapOverrides = sanitizeHandicapOverrides(obj.handicapOverrides);
+    return { seasons, activeSeasonId, handicapSettings, handicapOverrides };
   } catch {
     return createEmptySeasonLeagueState();
   }
@@ -743,5 +837,13 @@ export function mergeSeasonLeagueStates(
       : remote.activeSeasonId && byId.has(remote.activeSeasonId)
         ? remote.activeSeasonId
         : seasons[0]?.id ?? null;
-  return { seasons, activeSeasonId };
+  return {
+    seasons,
+    activeSeasonId,
+    handicapSettings: sanitizeHandicapSettings(local.handicapSettings ?? remote.handicapSettings),
+    handicapOverrides: {
+      ...(remote.handicapOverrides ?? {}),
+      ...(local.handicapOverrides ?? {}),
+    },
+  };
 }

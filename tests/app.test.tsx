@@ -1755,3 +1755,54 @@ test('director creates a league season, loads checked-in players, records a week
   expect(screen.getByText('2026 Club Series (2 players)')).toBeVisible();
   expect(screen.getByText('12 pts')).toBeVisible();
 });
+
+test('auto-calculates player handicaps from finished rounds and ranks season week by Net score', async () => {
+  let id = 0;
+  const newId = () => `hc-ui-${++id}`;
+
+  // Seed one finished singles round for Alex (+5 -> 80% = +4 HCP) and Taylor (E -> 0 HCP).
+  let past = createRound(['Alex', 'Taylor'], newId, new Date('2026-12-01T10:00:00.000Z'));
+  const alexId = past.players[0]!.id;
+  const taylorId = past.players[1]!.id;
+  past = setScore(past, 0, alexId, 5);
+  past = setScore(past, 1, alexId, 5);
+  past = setScore(past, 2, alexId, 5); // 15 vs par 10 => +5 => HCP +4
+  past = setScore(past, 0, taylorId, 3);
+  past = setScore(past, 1, taylorId, 4);
+  past = setScore(past, 2, taylorId, 3); // 10 vs par 10 => E => HCP 0
+  const finishedPast = finishRound(past, new Date('2026-12-01T11:00:00.000Z'));
+
+  const store = memoryStore({ finished: [finishedPast] });
+  await render(<ScorecardApp openStore={async () => store} newId={newId} />);
+
+  await fireEvent.press(await screen.findByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Director'));
+  await fireEvent.press(screen.getByLabelText('Season'));
+
+  // Verify auto-calculated Handicap Sheet displays HCP +4 for Alex and HCP 0 for Taylor.
+  expect(await screen.findByText('HCP +4')).toBeVisible();
+  expect(screen.getByText('HCP 0')).toBeVisible();
+
+  // Create season, enable Net HCP scoring, add Alex & Taylor (HCP auto-fills!), and save week.
+  await fireEvent.changeText(screen.getByLabelText('New season name'), 'Handicap League');
+  await fireEvent.press(screen.getByLabelText('Create league season'));
+
+  await fireEvent.press(await screen.findByLabelText('Edit season point rules'));
+  await fireEvent.press(screen.getByLabelText('Toggle handicap net scoring for season'));
+  await fireEvent.press(screen.getByLabelText('Save season point rules'));
+
+  for (const name of ['Alex', 'Taylor']) {
+    await fireEvent.changeText(screen.getByLabelText('Add season week player'), name);
+    await fireEvent.press(screen.getByLabelText('Add player to season week'));
+  }
+
+  // Alex shoots 53 gross (HCP 4 -> Net 49), Taylor shoots 50 gross (HCP 0 -> Net 50) -> Alex wins 1st (12 pts)!
+  await fireEvent.changeText(await screen.findByLabelText('Week score for Alex'), '53');
+  await fireEvent.changeText(screen.getByLabelText('Week score for Taylor'), '50');
+  expect(await screen.findByText(/#1 · Net 49 · \+12 pts/)).toBeVisible();
+  expect(screen.getByText(/#2 · Net 50 · \+9 pts/)).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Save week to season standings'));
+  expect(await screen.findByText('12 pts')).toBeVisible();
+  expect(screen.getByText('9 pts')).toBeVisible();
+});
