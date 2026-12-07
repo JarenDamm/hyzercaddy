@@ -13,7 +13,9 @@ type Props = {
   downloadedCourses: Course[];
   locked: boolean;
   onOpenSettings: () => void;
-  onDownloadCourse: (courseId: string) => Promise<{ course: Course; layoutsNeedingRepair: number }>;
+  onDownloadCourse: (
+    courseId: string,
+  ) => Promise<{ course: Course; layoutsNeedingRepair: number; downloadedLayoutsCount?: number }>;
 };
 
 export function CloudScreen({
@@ -74,11 +76,16 @@ export function CloudScreen({
     setSearchError('');
     setDownloadStatus('');
     try {
-      const { course, layoutsNeedingRepair } = await onDownloadCourse(courseId);
+      const { course, layoutsNeedingRepair, downloadedLayoutsCount = 0 } =
+        await onDownloadCourse(courseId);
+      const layoutPart =
+        downloadedLayoutsCount > 0
+          ? ` + ${downloadedLayoutsCount} official ${downloadedLayoutsCount === 1 ? 'layout' : 'layouts'}`
+          : '';
       setDownloadStatus(
         layoutsNeedingRepair > 0
-          ? `Saved ${course.name} (Rev ${course.revision}) for offline play. ${layoutsNeedingRepair} personal ${layoutsNeedingRepair === 1 ? 'layout needs' : 'layouts need'} repair.`
-          : `Saved ${course.name} (Rev ${course.revision}) for full offline play.`,
+          ? `Saved ${course.name} (Rev ${course.revision})${layoutPart} for offline play. ${layoutsNeedingRepair} personal ${layoutsNeedingRepair === 1 ? 'layout needs' : 'layouts need'} repair.`
+          : `Saved ${course.name} (Rev ${course.revision})${layoutPart} for full offline play.`,
       );
     } catch (error) {
       setSearchError((error as Error).message);

@@ -1596,3 +1596,81 @@ test('director randomly assigns a Bonus Ace Hole shown to players and on the liv
   await fireEvent.press(screen.getByLabelText('Start Hole 1 scorecard'));
   expect(await screen.findByText('★ BONUS ACE POT HOLE')).toBeVisible();
 });
+
+test('creator publishes official course layouts and downloading a shared course pulls its layouts automatically', async () => {
+  let id = 0;
+  const newId = () => `cl-${++id}`;
+  const sharedCourse = cloneCourse(sampleCourse);
+  delete sharedCourse.sample;
+  sharedCourse.id = 'shared-course-9';
+  sharedCourse.name = 'Pine Crest';
+  sharedCourse.origin = 'shared';
+  sharedCourse.creatorId = 'creator-1';
+
+  const officialLayout = createLayoutFromCourse(sharedCourse, 'Tournament Longs', 'last', newId);
+
+  const cloud: CloudClient = {
+    configured: true,
+    requestEmailOtp: jest.fn(),
+    verifyEmailOtp: jest.fn(),
+    refreshSession: jest.fn(),
+    signOut: jest.fn(),
+    searchSharedCourses: jest.fn(async () => [
+      {
+        id: sharedCourse.id,
+        creatorId: 'creator-1',
+        name: sharedCourse.name,
+        city: 'Austin',
+        region: 'TX',
+        country: 'US',
+        locationNote: '',
+        revision: 1,
+        intendedHoleCount: 3,
+        updatedAt: sharedCourse.updatedAt,
+      },
+    ]),
+    downloadSharedCourse: jest.fn(async () => sharedCourse),
+    publishSharedCourse: jest.fn(async () => sharedCourse),
+    submitCourseReport: jest.fn(),
+    listCreatorReports: jest.fn(async () => []),
+    resolveCourseReport: jest.fn(),
+    listSharedCourseLayouts: jest.fn(async () => [officialLayout]),
+    publishSharedCourseLayout: jest.fn(async (_session, layout) => layout),
+  };
+
+  const creatorSession: AuthSession = {
+    accessToken: 'tok',
+    refreshToken: 'ref',
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'creator-1', email: 'creator@example.com' },
+  };
+  const sessionStorage: SessionStorage = {
+    load: jest.fn(async () => creatorSession),
+    save: jest.fn(async () => undefined),
+    clear: jest.fn(async () => undefined),
+  };
+
+  const store = memoryStore();
+  await render(
+    <ScorecardApp
+      openStore={async () => store}
+      cloudClient={cloud}
+      sessionStorage={sessionStorage}
+      newId={newId}
+    />,
+  );
+
+  // Download shared course from Cloud -> automatically downloads + saves its official layout!
+  await fireEvent.press(await screen.findByLabelText('Shared courses & sign-in'));
+  await fireEvent.press(await screen.findByLabelText('Search shared courses'));
+  await fireEvent.press(await screen.findByLabelText('Save Pine Crest for offline play'));
+  expect(
+    await screen.findByText(/Saved Pine Crest \(Rev 1\) \+ 1 official layout for full offline play/),
+  ).toBeVisible();
+
+  // Go to Courses -> creator sees Publish layouts action and can publish official layouts cleanly.
+  await fireEvent.press(screen.getByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Publish official layouts for Pine Crest'));
+  expect(await screen.findByText('Published 1 official layout for Pine Crest.')).toBeVisible();
+  expect(cloud.publishSharedCourseLayout).toHaveBeenCalledTimes(1);
+});

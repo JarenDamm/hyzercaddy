@@ -1231,26 +1231,79 @@ function ScorecardShell({
 
   async function handleDownloadCourse(
     courseId: string,
-  ): Promise<{ course: Course; layoutsNeedingRepair: number }> {
+  ): Promise<{ course: Course; layoutsNeedingRepair: number; downloadedLayoutsCount: number }> {
     const store = storeRef.current;
     if (!store) throw new Error('Local storage is not ready yet.');
     const downloaded = await cloudClient.downloadSharedCourse(courseId);
     await store.saveCourse(downloaded);
     setCourses((prev) => [downloaded, ...prev.filter((c) => c.id !== downloaded.id)]);
-    const layoutsNeedingRepair = layouts
+
+    let downloadedLayoutsCount = 0;
+    let nextLayouts = layouts;
+    if (cloudClient.listSharedCourseLayouts) {
+      try {
+        const remoteLayouts = await cloudClient.listSharedCourseLayouts(courseId);
+        const validRemote = remoteLayouts.filter(
+          (l) => !inspectLayoutAgainstCourse(l, downloaded).needsRepair,
+        );
+        if (validRemote.length > 0) {
+          for (const rl of validRemote) {
+            await store.saveLayout(rl);
+          }
+          const remoteIds = new Set(validRemote.map((l) => l.id));
+          nextLayouts = [...validRemote, ...layouts.filter((l) => !remoteIds.has(l.id))];
+          setLayouts(nextLayouts);
+          downloadedLayoutsCount = validRemote.length;
+        }
+      } catch {
+        /* Course download still succeeds cleanly even if shared layouts RPC is unavailable. */
+      }
+    }
+
+    const layoutsNeedingRepair = nextLayouts
       .filter((l) => l.courseId === downloaded.id)
       .filter((l) => inspectLayoutAgainstCourse(l, downloaded).needsRepair).length;
-    return { course: downloaded, layoutsNeedingRepair };
+    return { course: downloaded, layoutsNeedingRepair, downloadedLayoutsCount };
+  }
+
+  async function handlePublishCourseLayouts(course: Course, courseLayouts: PredefinedLayout[]) {
+    if (!session || !cloudClient.publishSharedCourseLayout) {
+      setRefreshNotice('Sign in to publish official layouts for your shared course.');
+      return;
+    }
+    const valid = courseLayouts.filter(
+      (l) => l.name.trim() && l.holes.length > 0 && !inspectLayoutAgainstCourse(l, course).needsRepair,
+    );
+    if (valid.length === 0) {
+      setRefreshNotice('Repair or finish at least one layout before publishing.');
+      return;
+    }
+    setRefreshNotice('');
+    try {
+      for (const layout of valid) {
+        await cloudClient.publishSharedCourseLayout(session, layout);
+      }
+      setRefreshNotice(
+        `Published ${valid.length} official ${valid.length === 1 ? 'layout' : 'layouts'} for ${course.name}.`,
+      );
+    } catch (error) {
+      setRefreshNotice(`Could not publish layouts: ${(error as Error).message}`);
+    }
   }
 
   async function handleRefreshFromHome(courseId: string) {
     setRefreshNotice('');
     try {
-      const { course, layoutsNeedingRepair } = await handleDownloadCourse(courseId);
+      const { course, layoutsNeedingRepair, downloadedLayoutsCount } =
+        await handleDownloadCourse(courseId);
+      const layoutPart =
+        downloadedLayoutsCount > 0
+          ? ` (+${downloadedLayoutsCount} official ${downloadedLayoutsCount === 1 ? 'layout' : 'layouts'})`
+          : '';
       setRefreshNotice(
         layoutsNeedingRepair > 0
-          ? `Updated ${course.name} to Rev ${course.revision}. ${layoutsNeedingRepair} personal ${layoutsNeedingRepair === 1 ? 'layout needs' : 'layouts need'} repair.`
-          : `Updated ${course.name} to Rev ${course.revision}. Active and finished rounds kept their original snapshots.`,
+          ? `Updated ${course.name} to Rev ${course.revision}${layoutPart}. ${layoutsNeedingRepair} personal ${layoutsNeedingRepair === 1 ? 'layout needs' : 'layouts need'} repair.`
+          : `Updated ${course.name} to Rev ${course.revision}${layoutPart}. Active and finished rounds kept their original snapshots.`,
       );
     } catch (error) {
       setRefreshNotice(`Could not update course: ${(error as Error).message}`);
@@ -1475,6 +1528,7 @@ function ScorecardShell({
                 });
                 scrollToTop();
               }}
+              onPublishCourseLayouts={handlePublishCourseLayouts}
             />
           )}
 

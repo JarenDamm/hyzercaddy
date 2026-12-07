@@ -1,4 +1,5 @@
 import { courseReadiness, decodeCourse, type Course } from './course';
+import { decodeLayout, type PredefinedLayout } from './layout';
 import type { AuthSession } from './secureSession';
 
 export type SharedCourseSummary = {
@@ -53,6 +54,11 @@ export interface CloudClient {
   ): Promise<CourseReport>;
   listCreatorReports(session: AuthSession): Promise<CourseReport[]>;
   resolveCourseReport(session: AuthSession, reportId: string): Promise<CourseReport>;
+  listSharedCourseLayouts?(courseId: string): Promise<PredefinedLayout[]>;
+  publishSharedCourseLayout?(
+    session: AuthSession,
+    layout: PredefinedLayout,
+  ): Promise<PredefinedLayout>;
 }
 
 export function readPublicCloudConfig(): CloudConfig | null {
@@ -340,6 +346,44 @@ export function createSupabaseCloudClient(
         throw new Error('Could not mark report resolved. Verify you own this course.');
       }
       return mapReport(first as Record<string, unknown>);
+    },
+
+    async listSharedCourseLayouts(courseId: string): Promise<PredefinedLayout[]> {
+      const payload = await requestJson('/rest/v1/rpc/list_shared_course_layouts', {
+        method: 'POST',
+        body: { p_course_id: courseId },
+      });
+      if (!Array.isArray(payload)) return [];
+      const decoded: PredefinedLayout[] = [];
+      for (const item of payload) {
+        try {
+          decoded.push(decodeLayout(JSON.stringify(item)));
+        } catch {
+          /* Skip malformed layout rows. */
+        }
+      }
+      return decoded;
+    },
+
+    async publishSharedCourseLayout(
+      session: AuthSession,
+      layout: PredefinedLayout,
+    ): Promise<PredefinedLayout> {
+      if (!layout.name.trim()) {
+        throw new Error('Enter a layout name before publishing.');
+      }
+      if (layout.holes.length === 0) {
+        throw new Error('Add at least one hole to this layout before publishing.');
+      }
+      const payload = await requestJson('/rest/v1/rpc/publish_shared_course_layout', {
+        method: 'POST',
+        accessToken: session.accessToken,
+        body: { p_layout: layout },
+      });
+      if (!payload || typeof payload !== 'object') {
+        throw new Error('Layout publish returned an empty response.');
+      }
+      return decodeLayout(JSON.stringify(payload));
     },
   };
 }

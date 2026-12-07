@@ -34,6 +34,7 @@ type Props = {
   onDeleteCourse: (courseId: string) => void;
   onCreateLayout: (course: Course) => void;
   onEditLayout: (course: Course, layout: PredefinedLayout) => void;
+  onPublishCourseLayouts?: (course: Course, layouts: PredefinedLayout[]) => Promise<void>;
 };
 
 export function CoursesScreen({
@@ -55,6 +56,7 @@ export function CoursesScreen({
   onDeleteCourse,
   onCreateLayout,
   onEditLayout,
+  onPublishCourseLayouts,
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
@@ -229,6 +231,20 @@ export function CoursesScreen({
                     />
                   </View>
                 )}
+                {isShared &&
+                  canEdit &&
+                  cloudConfigured &&
+                  courseLayouts.length > 0 &&
+                  onPublishCourseLayouts && (
+                    <Action
+                      label="Publish layouts"
+                      accessibilityLabel={`Publish official layouts for ${course.name || 'course'}`}
+                      variant="ghost"
+                      compact
+                      disabled={locked}
+                      onPress={() => void onPublishCourseLayouts(course, courseLayouts)}
+                    />
+                  )}
                 {confirmDeleteId !== course.id && (
                   <Action
                     label="Delete"
