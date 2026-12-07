@@ -1,4 +1,5 @@
 import {
+  addPlayerToRound,
   adjacentHoleIndex,
   createRound,
   createRoundFromCourse,
@@ -14,12 +15,15 @@ import {
   moveToHole,
   parseRecentPlayers,
   parseStrokes,
+  removePlayerFromRound,
+  renamePlayerInRound,
   roundPlayOrder,
   roundScoreStats,
   sampleCourse,
   setHoleAvailableBaskets,
   setHoleManualSelection,
   setHolePar,
+  setHolePlayerStats,
   setScore,
   skipHoleForGroup,
   teeOrderForHole,
@@ -328,4 +332,47 @@ test('supports custom starting hole wrap-around, PDGA honors tee order, and scor
   const legacyWithoutStart = JSON.parse(JSON.stringify(round)) as Record<string, unknown>;
   delete legacyWithoutStart.startingHole;
   expect(decodeRound(JSON.stringify(legacyWithoutStart)).startingHole).toBe(0);
+});
+
+test('adds latecomers respecting shotgun play order, renames, and removes players mid-round safely', () => {
+  let seq = 0;
+  const nextId = () => `mr-${++seq}`;
+
+  // Shotgun start on Hole 3 (index 2): play order is [2, 0, 1]. Move to Hole 1 (index 0, 2nd hole played).
+  let round = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Alex', 'Taylor'],
+    mode: 'fixed',
+    startingHole: 2,
+    newId: nextId,
+  });
+  const alexId = round.players[0]!.id;
+  const taylorId = round.players[1]!.id;
+  round = setScore(round, 2, alexId, 3);
+  round = setHolePlayerStats(round, 2, taylorId, { fairway: 'hit' });
+  round = moveToHole(round, 0);
+
+  // Add Sam on Hole 1 with skipPriorHoles=true -> Hole 3 (index 2) is skipped, Holes 1 & 2 are null.
+  round = addPlayerToRound(round, { name: 'Sam', skipPriorHoles: true, newId: nextId });
+  const sam = round.players[2]!;
+  expect(sam.name).toBe('Sam');
+  expect(round.holes[2]!.scores[sam.id]).toBe('skipped');
+  expect(round.holes[0]!.scores[sam.id]).toBeNull();
+  expect(round.holes[1]!.scores[sam.id]).toBeNull();
+
+  // Rename Sam -> Sammy, then remove Taylor (also prunes Taylor's stats on Hole 3).
+  round = renamePlayerInRound(round, sam.id, 'Sammy');
+  expect(round.players[2]!.name).toBe('Sammy');
+
+  round = removePlayerFromRound(round, taylorId);
+  expect(round.players.map((p) => p.name)).toEqual(['Alex', 'Sammy']);
+  expect(round.holes[2]!.scores[taylorId]).toBeUndefined();
+  expect(round.holes[2]!.stats).toBeUndefined();
+
+  // Round-trip through decodeRound remains 100% valid.
+  expect(decodeRound(JSON.stringify(round)).players.map((p) => p.name)).toEqual(['Alex', 'Sammy']);
+
+  // Cannot remove the last remaining player.
+  const solo = removePlayerFromRound(round, sam.id);
+  expect(() => removePlayerFromRound(solo, alexId)).toThrow(/at least 1 player/i);
 });

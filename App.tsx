@@ -1631,6 +1631,7 @@ function ScorecardShell({
                 bag={playerProfile.bag}
                 caddyBook={caddyBook}
                 finishedRounds={finishedRounds}
+                recentPlayers={recentPlayers}
                 playerDisplayName={playerProfile.displayName}
                 liveSnapshot={activeLiveSnapshot}
                 livePendingCount={activeLivePendingCount}
@@ -1643,6 +1644,7 @@ function ScorecardShell({
                 newId={newId}
                 rng={rng}
                 onCommitRound={commitRound}
+                onRememberPlayer={(name) => rememberPlayers([name])}
                 onSaveCaddyEntry={handleSaveCaddyEntry}
                 onRefreshLiveLeague={
                   activeLiveCode ? () => void handleRefreshLiveEvent(activeLiveCode) : undefined

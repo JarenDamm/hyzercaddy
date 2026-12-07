@@ -982,6 +982,115 @@ export function formatHolePlayerStatsTags(stats: HolePlayerStats | null | undefi
   return tags;
 }
 
+export function addPlayerToRound(
+  round: Round,
+  options: {
+    name: string;
+    skipPriorHoles?: boolean;
+    newId: () => string;
+  },
+): Round {
+  if (round.status !== 'active') {
+    throw new Error('Finished rounds cannot be modified.');
+  }
+  if (round.liveLeague) {
+    throw new Error('Players on a live league card are managed by the league director.');
+  }
+  const cleaned = options.name.trim();
+  if (!cleaned) {
+    throw new Error('Enter a player name.');
+  }
+  const newPlayer: Player =
+    round.format === 'doubles'
+      ? { id: options.newId(), name: cleaned, members: [cleaned], soloRule: 'mulligan' }
+      : { id: options.newId(), name: cleaned };
+
+  const priorHoleSet = new Set<number>();
+  if (options.skipPriorHoles) {
+    const order = roundPlayOrder(round);
+    const pos = playOrderPosition(round, round.currentHole);
+    for (let i = 0; i < pos; i++) {
+      priorHoleSet.add(order[i]!);
+    }
+  }
+
+  return {
+    ...round,
+    players: [...round.players, newPlayer],
+    holes: round.holes.map((hole, idx) => ({
+      ...hole,
+      scores: {
+        ...hole.scores,
+        [newPlayer.id]: hole.groupSkipped || priorHoleSet.has(idx) ? 'skipped' : null,
+      },
+    })),
+  };
+}
+
+export function removePlayerFromRound(round: Round, playerId: string): Round {
+  if (round.status !== 'active') {
+    throw new Error('Finished rounds cannot be modified.');
+  }
+  if (round.liveLeague) {
+    throw new Error('Players on a live league card are managed by the league director.');
+  }
+  if (!round.players.some((p) => p.id === playerId)) {
+    throw new Error('This player is not part of the round.');
+  }
+  if (round.players.length <= 1) {
+    throw new Error('Keep at least 1 player on the scorecard.');
+  }
+
+  return {
+    ...round,
+    players: round.players.filter((p) => p.id !== playerId),
+    holes: round.holes.map((hole) => {
+      const nextScores = { ...hole.scores };
+      delete nextScores[playerId];
+      const nextHole: RoundHole = { ...hole, scores: nextScores };
+      if (hole.stats && Object.hasOwn(hole.stats, playerId)) {
+        const nextStats = { ...hole.stats };
+        delete nextStats[playerId];
+        if (Object.keys(nextStats).length > 0) {
+          nextHole.stats = nextStats;
+        } else {
+          delete nextHole.stats;
+        }
+      }
+      return nextHole;
+    }),
+  };
+}
+
+export function renamePlayerInRound(round: Round, playerId: string, nextName: string): Round {
+  if (round.status !== 'active') {
+    throw new Error('Finished rounds cannot be modified.');
+  }
+  if (round.liveLeague) {
+    throw new Error('Players on a live league card are managed by the league director.');
+  }
+  if (!round.players.some((p) => p.id === playerId)) {
+    throw new Error('This player is not part of the round.');
+  }
+  const cleaned = nextName.trim();
+  if (!cleaned) {
+    throw new Error('Enter a player name.');
+  }
+
+  return {
+    ...round,
+    players: round.players.map((p) => {
+      if (p.id !== playerId) return p;
+      const singleMember = p.members && p.members.length === 1;
+      return {
+        ...p,
+        name: cleaned,
+        ...(singleMember ? { members: [cleaned] } : {}),
+      };
+    }),
+  };
+}
+
 // Logs an individual player's CTP flag claim on a designated CTP hole, retaining all prior
 // reports on the round so the league director can review and confirm the final CTP winner.
 export function recordCtpClaim(

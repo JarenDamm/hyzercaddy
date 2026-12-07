@@ -1806,3 +1806,40 @@ test('auto-calculates player handicaps from finished rounds and ranks season wee
   expect(await screen.findByText('12 pts')).toBeVisible();
   expect(screen.getByText('9 pts')).toBeVisible();
 });
+
+test('adds a latecomer with skipped prior holes, renames, and drops a player mid-round on the scorecard', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `mr-ui-${++id}`} />);
+
+  // Start a 2-player fixed round (Alex, Taylor), score Hole 1, and move to Hole 2.
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Fixed layout'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Add player'));
+  await fireEvent.changeText(screen.getByLabelText('Player 2 name'), 'Taylor');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  await fireEvent.press(await screen.findByLabelText('Quick par for Alex, currently unplayed'));
+  await fireEvent.press(screen.getByLabelText('Next hole'));
+
+  // Open Manage card players modal on Hole 2 -> add latecomer Sam (prior hole auto-skipped), rename Taylor -> Tay, remove Alex.
+  await fireEvent.press(await screen.findByLabelText('Manage card players'));
+  await fireEvent.changeText(await screen.findByLabelText('Latecomer player name'), 'Sam');
+  await fireEvent.press(screen.getByLabelText('Add player mid-round'));
+
+  await fireEvent.press(await screen.findByLabelText('Start renaming Taylor'));
+  await fireEvent.changeText(await screen.findByLabelText('Rename Taylor'), 'Tay');
+  await fireEvent.press(screen.getByLabelText('Save rename for Taylor'));
+
+  await fireEvent.press(await screen.findByLabelText('Remove Alex from round'));
+  await fireEvent.press(screen.getByLabelText('Close manage card players'));
+
+  // Scorecard now shows Tay and Sam (with 1 skipped hole for Sam), and Alex is gone.
+  expect(await screen.findByLabelText('Edit Tay score, hole 2, unplayed')).toBeVisible();
+  expect(screen.getByLabelText('Edit Sam score, hole 2, unplayed')).toBeVisible();
+  expect(screen.getByText(/1 skipped/)).toBeVisible();
+  expect(screen.queryByLabelText(/Edit Alex score/)).toBeNull();
+});

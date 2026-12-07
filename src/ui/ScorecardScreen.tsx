@@ -28,6 +28,7 @@ import {
   resolveCombinationPar,
 } from '../course';
 import {
+  addPlayerToRound,
   adjacentHoleIndex,
   drawHoleSelection,
   extractRosterNames,
@@ -42,6 +43,8 @@ import {
   parseStrokes,
   playOrderPosition,
   recordCtpClaim,
+  removePlayerFromRound,
+  renamePlayerInRound,
   setHoleAvailableBaskets,
   setHoleManualSelection,
   setHolePar,
@@ -85,6 +88,7 @@ type Props = {
   bag: Disc[];
   caddyBook: CaddyBook;
   finishedRounds?: Round[];
+  recentPlayers?: string[];
   playerDisplayName?: string;
   liveSnapshot?: LiveLeagueEventSnapshot | null;
   livePendingCount?: number;
@@ -97,6 +101,7 @@ type Props = {
   newId?: () => string;
   rng?: () => number;
   onCommitRound: (next: Round, onSuccess?: () => void) => void;
+  onRememberPlayer?: (name: string) => void;
   onSaveCaddyEntry: (
     courseId: string,
     holeId: string,
@@ -115,6 +120,7 @@ export function ScorecardScreen({
   bag,
   caddyBook,
   finishedRounds = [],
+  recentPlayers = [],
   playerDisplayName = '',
   liveSnapshot = null,
   livePendingCount = 0,
@@ -127,6 +133,7 @@ export function ScorecardScreen({
   newId = () => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   rng = Math.random,
   onCommitRound,
+  onRememberPlayer,
   onSaveCaddyEntry,
   onRefreshLiveLeague,
   onSyncLiveLeague,
@@ -145,6 +152,11 @@ export function ScorecardScreen({
   const [editingCaddy, setEditingCaddy] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
+  const [showPlayersModal, setShowPlayersModal] = useState(false);
+  const [newLatePlayerName, setNewLatePlayerName] = useState('');
+  const [skipPriorForLate, setSkipPriorForLate] = useState(true);
+  const [renamingPlayer, setRenamingPlayer] = useState<{ id: string; text: string } | null>(null);
+  const [playerModalError, setPlayerModalError] = useState('');
   const [actionError, setActionError] = useState('');
 
   const hole = round.holes[round.currentHole];
@@ -1200,6 +1212,19 @@ export function ScorecardScreen({
           </Text>
         </View>
         <View style={shared.row}>
+          {!liveLink && (
+            <Chip
+              label="Players"
+              accessibilityLabel="Manage card players"
+              disabled={locked}
+              onPress={() => {
+                setPlayerModalError('');
+                setRenamingPlayer(null);
+                setSkipPriorForLate(playPos > 0);
+                setShowPlayersModal(true);
+              }}
+            />
+          )}
           <Chip
             label={round.trackStats ? 'Stats ✓' : 'Stats'}
             accessibilityLabel="Toggle throw and putting stats"
@@ -1682,6 +1707,279 @@ export function ScorecardScreen({
         onClose={() => setShowGrid(false)}
       />
 
+      {/* Manage Card Players / Latecomers Modal */}
+      <Modal
+        visible={showPlayersModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!locked) setShowPlayersModal(false);
+        }}
+      >
+        <KeyboardAvoidingView
+          style={[styles.scrim, { backgroundColor: colors.scrim }]}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <SafeAreaView style={styles.modalSafe}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
+              contentContainerStyle={[
+                styles.modalScroll,
+                keyboardHeight > 0 && { paddingBottom: keyboardHeight + 32 },
+              ]}
+            >
+              <View
+                style={[styles.modalCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                accessibilityViewIsModal
+              >
+                <Text style={shared.eyebrow}>CARD ROSTER · HOLE {hole.number}</Text>
+                <Text style={shared.sectionTitle}>Manage card players</Text>
+                <Text style={shared.caption}>
+                  Add a latecomer, fix a name, or drop someone leaving early without restarting your
+                  round.
+                </Text>
+
+                {round.players.map((player) => {
+                  const pTotals = totals(round, player.id);
+                  const isRenaming = renamingPlayer?.id === player.id;
+                  return (
+                    <View
+                      key={player.id}
+                      style={[
+                        styles.managePlayerRow,
+                        { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                      ]}
+                    >
+                      {isRenaming ? (
+                        <View style={shared.row}>
+                          <TextInput
+                            accessibilityLabel={`Rename ${player.name}`}
+                            value={renamingPlayer.text}
+                            editable={!locked}
+                            autoCapitalize="words"
+                            returnKeyType="done"
+                            style={shared.input}
+                            onChangeText={(text) =>
+                              setRenamingPlayer((curr) => (curr ? { ...curr, text } : null))
+                            }
+                            onSubmitEditing={() => {
+                              try {
+                                setPlayerModalError('');
+                                const updated = renamePlayerInRound(
+                                  round,
+                                  player.id,
+                                  renamingPlayer.text,
+                                );
+                                onCommitRound(updated, () => setRenamingPlayer(null));
+                              } catch (error) {
+                                setPlayerModalError((error as Error).message);
+                              }
+                            }}
+                          />
+                          <Action
+                            label="Save"
+                            accessibilityLabel={`Save rename for ${player.name}`}
+                            compact
+                            disabled={locked || !renamingPlayer.text.trim()}
+                            onPress={() => {
+                              try {
+                                setPlayerModalError('');
+                                const updated = renamePlayerInRound(
+                                  round,
+                                  player.id,
+                                  renamingPlayer.text,
+                                );
+                                onCommitRound(updated, () => setRenamingPlayer(null));
+                              } catch (error) {
+                                setPlayerModalError((error as Error).message);
+                              }
+                            }}
+                          />
+                        </View>
+                      ) : (
+                        <View style={shared.rowBetween}>
+                          <View style={shared.flex}>
+                            <Text style={[styles.playerName, { color: colors.text }]} numberOfLines={1}>
+                              {player.name}
+                            </Text>
+                            <Text style={shared.caption}>
+                              {pTotals.played} played
+                              {pTotals.skipped ? ` · ${pTotals.skipped} skipped` : ''}
+                            </Text>
+                          </View>
+                          <View style={shared.row}>
+                            <Chip
+                              label="Rename"
+                              accessibilityLabel={`Start renaming ${player.name}`}
+                              disabled={locked}
+                              onPress={() => {
+                                setPlayerModalError('');
+                                setRenamingPlayer({ id: player.id, text: player.name });
+                              }}
+                            />
+                            {round.players.length > 1 && (
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`Remove ${player.name} from round`}
+                                disabled={locked}
+                                onPress={() => {
+                                  try {
+                                    setPlayerModalError('');
+                                    const updated = removePlayerFromRound(round, player.id);
+                                    onCommitRound(updated);
+                                  } catch (error) {
+                                    setPlayerModalError((error as Error).message);
+                                  }
+                                }}
+                                style={styles.modalRemoveBtn}
+                              >
+                                <Text style={[styles.modalRemoveText, { color: colors.danger }]}>
+                                  ×
+                                </Text>
+                              </Pressable>
+                            )}
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+
+                <View style={styles.addLateSection}>
+                  <Text style={[styles.availTitle, { color: colors.text }]}>Add player / latecomer</Text>
+                  {recentPlayers.filter(
+                    (rp) =>
+                      !round.players.some(
+                        (p) => p.name.trim().toLowerCase() === rp.trim().toLowerCase(),
+                      ),
+                  ).length > 0 && (
+                    <View style={shared.wrapRow}>
+                      {recentPlayers
+                        .filter(
+                          (rp) =>
+                            !round.players.some(
+                              (p) => p.name.trim().toLowerCase() === rp.trim().toLowerCase(),
+                            ),
+                        )
+                        .slice(0, 8)
+                        .map((rp) => (
+                          <Chip
+                            key={rp}
+                            label={`+ ${rp}`}
+                            accessibilityLabel={`Quick add latecomer ${rp}`}
+                            disabled={locked}
+                            onPress={() => {
+                              try {
+                                setPlayerModalError('');
+                                const updated = addPlayerToRound(round, {
+                                  name: rp,
+                                  skipPriorHoles: playPos > 0 && skipPriorForLate,
+                                  newId,
+                                });
+                                onCommitRound(updated, () => onRememberPlayer?.(rp));
+                              } catch (error) {
+                                setPlayerModalError((error as Error).message);
+                              }
+                            }}
+                          />
+                        ))}
+                    </View>
+                  )}
+
+                  <View style={shared.row}>
+                    <TextInput
+                      accessibilityLabel="Latecomer player name"
+                      placeholder="Player name…"
+                      placeholderTextColor={colors.muted}
+                      autoCapitalize="words"
+                      returnKeyType="done"
+                      value={newLatePlayerName}
+                      editable={!locked}
+                      style={shared.input}
+                      onChangeText={(t) => {
+                        setNewLatePlayerName(t);
+                        setPlayerModalError('');
+                      }}
+                      onSubmitEditing={() => {
+                        const trimmed = newLatePlayerName.trim();
+                        if (!trimmed) return;
+                        try {
+                          setPlayerModalError('');
+                          const updated = addPlayerToRound(round, {
+                            name: trimmed,
+                            skipPriorHoles: playPos > 0 && skipPriorForLate,
+                            newId,
+                          });
+                          onCommitRound(updated, () => {
+                            onRememberPlayer?.(trimmed);
+                            setNewLatePlayerName('');
+                          });
+                        } catch (error) {
+                          setPlayerModalError((error as Error).message);
+                        }
+                      }}
+                    />
+                    <Action
+                      label="Add"
+                      accessibilityLabel="Add player mid-round"
+                      compact
+                      disabled={locked || !newLatePlayerName.trim()}
+                      onPress={() => {
+                        const trimmed = newLatePlayerName.trim();
+                        if (!trimmed) return;
+                        try {
+                          setPlayerModalError('');
+                          const updated = addPlayerToRound(round, {
+                            name: trimmed,
+                            skipPriorHoles: playPos > 0 && skipPriorForLate,
+                            newId,
+                          });
+                          onCommitRound(updated, () => {
+                            onRememberPlayer?.(trimmed);
+                            setNewLatePlayerName('');
+                          });
+                        } catch (error) {
+                          setPlayerModalError((error as Error).message);
+                        }
+                      }}
+                    />
+                  </View>
+
+                  {playPos > 0 && (
+                    <Chip
+                      label={
+                        skipPriorForLate
+                          ? `Skip ${playPos} prior ${playPos === 1 ? 'hole' : 'holes'} ✓`
+                          : `Leave ${playPos} prior ${playPos === 1 ? 'hole' : 'holes'} blank`
+                      }
+                      accessibilityLabel="Skip prior holes for new player"
+                      selected={skipPriorForLate}
+                      disabled={locked}
+                      onPress={() => setSkipPriorForLate((v) => !v)}
+                    />
+                  )}
+                </View>
+
+                {!!playerModalError && (
+                  <Text accessibilityRole="alert" style={shared.error}>
+                    {playerModalError}
+                  </Text>
+                )}
+
+                <Action
+                  label="Done"
+                  accessibilityLabel="Close manage card players"
+                  variant="secondary"
+                  disabled={locked}
+                  onPress={() => setShowPlayersModal(false)}
+                />
+              </View>
+            </ScrollView>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
+      </Modal>
+
       {/* Finish Round Confirmation Modal */}
       <Modal
         visible={showFinishConfirm}
@@ -1895,4 +2193,24 @@ const styles = StyleSheet.create({
   },
   bonusAceTitle: { fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
   bonusAceText: { fontSize: 13, fontWeight: '700' },
+  managePlayerRow: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    gap: 8,
+  },
+  addLateSection: {
+    gap: 8,
+    marginTop: 4,
+  },
+  modalRemoveBtn: {
+    minWidth: 34,
+    minHeight: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalRemoveText: {
+    fontSize: 22,
+    fontWeight: '800',
+  },
 });
