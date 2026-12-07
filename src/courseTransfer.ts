@@ -1,5 +1,6 @@
 import { deflateRaw, inflateRaw } from 'pako';
 import { comboKey, decodeCourse, type Course, type CourseHole, type Position } from './course.ts';
+import { decodeLayout, type PredefinedLayout } from './layout.ts';
 
 export const COURSE_TRANSFER_PREFIX = 'HC1:';
 // QR Level L supports up to 2,953 bytes; capping at 1,800 keeps modules large enough for fast phone scanning.
@@ -9,6 +10,12 @@ export type EncodedCourseTransfer = {
   code: string;
   length: number;
   fitsQr: boolean;
+  layoutCount: number;
+};
+
+export type DecodedCourseTransferBundle = {
+  course: Course;
+  layouts: PredefinedLayout[];
 };
 
 type CompactParOverride = [number, number, number];
@@ -25,6 +32,11 @@ type CompactHole = [
   string?,
 ];
 
+// [holeIdx, teeIdx, basketIdx]
+type CompactLayoutHole = [number, number, number];
+// [layoutName, holeTuples]
+type CompactLayout = [string, CompactLayoutHole[]];
+
 type CompactCourse = {
   v: 1;
   n: string;
@@ -34,6 +46,7 @@ type CompactCourse = {
   k?: string;
   l?: string;
   h: CompactHole[];
+  ly?: CompactLayout[];
 };
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
@@ -118,10 +131,21 @@ function utf8Decode(bytes: Uint8Array): string {
   return decodeURIComponent(escape(binary));
 }
 
-export function encodeCourseTransfer(course: Course): EncodedCourseTransfer {
-  const compactHoles: CompactHole[] = course.holes.map((hole) => {
+export function encodeCourseTransfer(
+  course: Course,
+  layouts: readonly PredefinedLayout[] = [],
+): EncodedCourseTransfer {
+  const holeIndexById = new Map<string, number>();
+  const teeIndexByHole = new Map<string, Map<string, number>>();
+  const basketIndexByHole = new Map<string, Map<string, number>>();
+
+  const compactHoles: CompactHole[] = course.holes.map((hole, holeIdx) => {
+    holeIndexById.set(hole.id, holeIdx);
     const teeIndex = new Map(hole.tees.map((t, idx) => [t.id, idx]));
     const basketIndex = new Map(hole.baskets.map((b, idx) => [b.id, idx]));
+    teeIndexByHole.set(hole.id, teeIndex);
+    basketIndexByHole.set(hole.id, basketIndex);
+
     const overrides: CompactParOverride[] = [];
     for (const [key, par] of Object.entries(hole.parOverrides)) {
       const [teeId, basketId] = key.split(':');
@@ -159,6 +183,25 @@ export function encodeCourseTransfer(course: Course): EncodedCourseTransfer {
     return tuple;
   });
 
+  const compactLayouts: CompactLayout[] = [];
+  for (const layout of layouts) {
+    if (layout.courseId !== course.id) continue;
+    const trimmedName = layout.name.trim();
+    if (!trimmedName || layout.holes.length === 0) continue;
+    const compactEntries: CompactLayoutHole[] = [];
+    for (const entry of layout.holes) {
+      const hIdx = holeIndexById.get(entry.holeId);
+      const tIdx = teeIndexByHole.get(entry.holeId)?.get(entry.teeId);
+      const bIdx = basketIndexByHole.get(entry.holeId)?.get(entry.basketId);
+      if (hIdx !== undefined && tIdx !== undefined && bIdx !== undefined) {
+        compactEntries.push([hIdx, tIdx, bIdx]);
+      }
+    }
+    if (compactEntries.length > 0) {
+      compactLayouts.push([trimmedName, compactEntries]);
+    }
+  }
+
   const payload: CompactCourse = {
     v: 1,
     n: course.name,
@@ -168,6 +211,7 @@ export function encodeCourseTransfer(course: Course): EncodedCourseTransfer {
     ...(course.country ? { k: course.country } : {}),
     ...(course.locationNote ? { l: course.locationNote } : {}),
     h: compactHoles,
+    ...(compactLayouts.length > 0 ? { ly: compactLayouts } : {}),
   };
 
   const jsonBytes = utf8Encode(JSON.stringify(payload));
@@ -177,6 +221,7 @@ export function encodeCourseTransfer(course: Course): EncodedCourseTransfer {
     code,
     length: code.length,
     fitsQr: code.length <= MAX_QR_PAYLOAD_LENGTH,
+    layoutCount: compactLayouts.length,
   };
 }
 
@@ -232,11 +277,11 @@ function assignFreshCourseIds(course: Course, newId: () => string, now: Date): C
   return decodeCourse(JSON.stringify(imported));
 }
 
-export function decodeCourseTransfer(
+export function decodeCourseTransferBundle(
   rawInput: string,
   newId: () => string,
   now = new Date(),
-): Course {
+): DecodedCourseTransferBundle {
   const trimmed = rawInput.trim();
   if (!trimmed) {
     throw new Error('Paste a HyzerCaddy course code or scan a course QR code.');
@@ -245,7 +290,7 @@ export function decodeCourseTransfer(
   // Allow direct raw Course JSON import as a fallback.
   if (trimmed.startsWith('{')) {
     const parsed = decodeCourse(trimmed);
-    return assignFreshCourseIds(parsed, newId, now);
+    return { course: assignFreshCourseIds(parsed, newId, now), layouts: [] };
   }
 
   // Strip whitespace/linebreaks that messaging apps may insert when wrapping long codes.
@@ -336,7 +381,7 @@ export function decodeCourseTransfer(
     };
   });
 
-  const course: Course = {
+  const rawCourse: Course = {
     schemaVersion: 1,
     id: newId(),
     name: data.n,
@@ -352,5 +397,58 @@ export function decodeCourseTransfer(
     updatedAt: timestamp,
   };
 
-  return decodeCourse(JSON.stringify(course));
+  const course = decodeCourse(JSON.stringify(rawCourse));
+
+  const layouts: PredefinedLayout[] = [];
+  if (Array.isArray(data.ly)) {
+    for (const rawLayout of data.ly) {
+      if (!Array.isArray(rawLayout) || rawLayout.length !== 2) continue;
+      const [layoutName, rawEntries] = rawLayout;
+      if (typeof layoutName !== 'string' || !layoutName.trim() || !Array.isArray(rawEntries)) {
+        continue;
+      }
+      const remappedHoles: PredefinedLayout['holes'] = [];
+      for (const entry of rawEntries) {
+        if (!Array.isArray(entry) || entry.length !== 3) continue;
+        const [hIdx, tIdx, bIdx] = entry;
+        const hole = typeof hIdx === 'number' ? course.holes[hIdx] : undefined;
+        const tee = hole && typeof tIdx === 'number' ? hole.tees[tIdx] : undefined;
+        const basket = hole && typeof bIdx === 'number' ? hole.baskets[bIdx] : undefined;
+        if (hole && tee && basket) {
+          remappedHoles.push({
+            id: newId(),
+            holeId: hole.id,
+            teeId: tee.id,
+            basketId: basket.id,
+          });
+        }
+      }
+      if (remappedHoles.length > 0) {
+        const candidate: PredefinedLayout = {
+          schemaVersion: 1,
+          id: newId(),
+          courseId: course.id,
+          name: layoutName.trim(),
+          holes: remappedHoles,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        };
+        try {
+          layouts.push(decodeLayout(JSON.stringify(candidate)));
+        } catch {
+          /* Skip malformed layout entry while still importing the valid course. */
+        }
+      }
+    }
+  }
+
+  return { course, layouts };
+}
+
+export function decodeCourseTransfer(
+  rawInput: string,
+  newId: () => string,
+  now = new Date(),
+): Course {
+  return decodeCourseTransferBundle(rawInput, newId, now).course;
 }
