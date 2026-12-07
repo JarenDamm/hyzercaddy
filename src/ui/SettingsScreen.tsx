@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { CloudClient } from '../cloud';
+import type { PersonalSyncMeta, PersonalSyncResult } from '../personalSync';
 import type { AuthSession } from '../secureSession';
 import {
   Action,
@@ -15,28 +16,36 @@ import {
 type Props = {
   cloud: CloudClient;
   session: AuthSession | null;
+  personalSyncConfigured: boolean;
+  personalSyncMeta: PersonalSyncMeta | null;
   locked: boolean;
   courseCount: number;
   layoutCount: number;
   finishedRoundCount: number;
   discCount: number;
+  caddyNoteCount: number;
   onSelectThemeMode: (mode: ThemePreference) => void;
   onSelectColorTheme: (id: ColorThemeId) => void;
   onSessionChange: (session: AuthSession | null) => Promise<void>;
+  onSyncPersonalBackup: () => Promise<PersonalSyncResult>;
   onBack: () => void;
 };
 
 export function SettingsScreen({
   cloud,
   session,
+  personalSyncConfigured,
+  personalSyncMeta,
   locked,
   courseCount,
   layoutCount,
   finishedRoundCount,
   discCount,
+  caddyNoteCount,
   onSelectThemeMode,
   onSelectColorTheme,
   onSessionChange,
+  onSyncPersonalBackup,
   onBack,
 }: Props) {
   const { colors, preference, colorTheme } = useTheme();
@@ -48,6 +57,23 @@ export function SettingsScreen({
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState('');
   const [authError, setAuthError] = useState('');
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
+  const [syncError, setSyncError] = useState('');
+
+  async function handlePersonalSync() {
+    setSyncBusy(true);
+    setSyncError('');
+    setSyncMessage('');
+    try {
+      const result = await onSyncPersonalBackup();
+      setSyncMessage(result.summary);
+    } catch (error) {
+      setSyncError((error as Error).message);
+    } finally {
+      setSyncBusy(false);
+    }
+  }
 
   async function handleRequestOtp() {
     setAuthBusy(true);
@@ -180,7 +206,8 @@ export function SettingsScreen({
                   Signed in as {session.user.email}
                 </Text>
                 <Text style={shared.caption}>
-                  Can publish shared courses, update your courses, and submit correction reports.
+                  Can publish shared courses, back up personal data across devices, and submit
+                  correction reports.
                 </Text>
               </View>
             </View>
@@ -195,8 +222,8 @@ export function SettingsScreen({
         ) : (
           <>
             <Text style={shared.caption}>
-              Sign in with a one-time email code to publish shared courses or report course errors.
-              Guest play and your Disc Bag / Caddy Book work fully offline.
+              Sign in with a one-time email code to publish shared courses, back up and sync your
+              personal data across phones, or report course errors. Guest play works fully offline.
             </Text>
             <TextInput
               accessibilityLabel="Account email"
@@ -246,6 +273,54 @@ export function SettingsScreen({
         )}
       </View>
 
+      {/* Personal Cloud Backup & Cross-Device Sync */}
+      <View style={shared.card}>
+        <Text style={shared.eyebrow}>CLOUD BACKUP &amp; SYNC</Text>
+        <Text style={shared.sectionTitle}>Sync personal data across devices</Text>
+        <Text style={shared.caption}>
+          Safely merges your Disc Bag, Personal Caddy Book, Courses, Layouts, Finished Rounds, and
+          Bag Tag history across phones without overwriting either device’s data.
+        </Text>
+
+        {personalSyncMeta && (
+          <View
+            style={[
+              styles.syncMetaBox,
+              { backgroundColor: colors.birdieBg, borderColor: colors.birdieBorder },
+            ]}
+          >
+            <Text style={[styles.syncMetaText, { color: colors.birdieText }]}>
+              Last synced Rev {personalSyncMeta.revision} ·{' '}
+              {new Date(personalSyncMeta.lastSyncedAt).toLocaleString()}
+            </Text>
+          </View>
+        )}
+
+        {session ? (
+          <Action
+            label={syncBusy ? 'Syncing…' : 'Sync & back up now'}
+            accessibilityLabel="Sync and back up personal data"
+            disabled={locked || syncBusy || !personalSyncConfigured}
+            onPress={() => void handlePersonalSync()}
+          />
+        ) : (
+          <Text style={shared.caption}>
+            Sign in above to back up and merge your data across devices.
+          </Text>
+        )}
+
+        {!!syncMessage && (
+          <Text accessibilityLiveRegion="polite" style={[styles.syncSuccess, { color: colors.primary }]}>
+            {syncMessage}
+          </Text>
+        )}
+        {!!syncError && (
+          <Text accessibilityRole="alert" style={shared.error}>
+            {syncError}
+          </Text>
+        )}
+      </View>
+
       {/* Device Data & App Info */}
       <View style={shared.card}>
         <Text style={shared.eyebrow}>DEVICE DATA &amp; ABOUT</Text>
@@ -268,7 +343,9 @@ export function SettingsScreen({
             <Text style={shared.caption}>Discs</Text>
           </View>
         </View>
-        <Text style={shared.caption}>HyzerCaddy v0.1.0 · Offline-first disc golf scorecard</Text>
+        <Text style={shared.caption}>
+          {caddyNoteCount} saved caddy {caddyNoteCount === 1 ? 'note' : 'notes'} · HyzerCaddy v0.1.0
+        </Text>
       </View>
     </>
   );
@@ -307,4 +384,12 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   summaryVal: { fontSize: 18, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  syncMetaBox: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  syncMetaText: { fontSize: 12, fontWeight: '700' },
+  syncSuccess: { fontSize: 13, fontWeight: '700' },
 });

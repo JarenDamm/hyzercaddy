@@ -47,6 +47,16 @@ import {
   type PublishLiveLeaguePayload,
 } from './src/liveLeague';
 import {
+  defaultPersonalSyncClient,
+  formatPersonalSyncSummary,
+  mergePersonalBackups,
+  parsePersonalSyncMeta,
+  type PersonalBackupPayload,
+  type PersonalSyncClient,
+  type PersonalSyncMeta,
+  type PersonalSyncResult,
+} from './src/personalSync';
+import {
   deviceSessionStorage,
   type AuthSession,
   type SessionStorage,
@@ -119,6 +129,7 @@ type Props = {
   openStore?: () => Promise<AppStore>;
   cloudClient?: CloudClient;
   liveLeagueClient?: LiveLeagueClient;
+  personalSyncClient?: PersonalSyncClient;
   sessionStorage?: SessionStorage;
   newId?: () => string;
   rng?: () => number;
@@ -206,6 +217,7 @@ function ScorecardShell({
   openStore = openAppStore,
   cloudClient = defaultCloudClient,
   liveLeagueClient = defaultLiveLeagueClient,
+  personalSyncClient = defaultPersonalSyncClient,
   sessionStorage = deviceSessionStorage,
   newId = randomUUID,
   rng = Math.random,
@@ -244,6 +256,7 @@ function ScorecardShell({
   const liveFlushRunning = useRef(false);
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => createEmptyProfile());
   const [caddyBook, setCaddyBook] = useState<CaddyBook>({});
+  const [personalSyncMeta, setPersonalSyncMeta] = useState<PersonalSyncMeta | null>(null);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [refreshNotice, setRefreshNotice] = useState('');
   const [route, setRoute] = useState<Route>({ name: 'home' });
@@ -279,6 +292,7 @@ function ScorecardShell({
           savedLiveLeague,
           savedProfile,
           savedCaddyBook,
+          savedPersonalSyncMeta,
         ] = await Promise.all([
           opened.loadActiveRound(),
           opened.listCourses(),
@@ -294,6 +308,7 @@ function ScorecardShell({
           opened.getPreference('live_league_state_v1').catch(() => null),
           opened.getPreference('player_profile_v1').catch(() => null),
           opened.getPreference('caddy_book_v1').catch(() => null),
+          opened.getPreference('personal_sync_meta_v1').catch(() => null),
         ]);
         if (!live) return;
         storeRef.current = opened;
@@ -313,6 +328,7 @@ function ScorecardShell({
         setLiveLeagueState(parsedLive);
         setPlayerProfile(parsePlayerProfile(savedProfile));
         setCaddyBook(parseCaddyBook(savedCaddyBook));
+        setPersonalSyncMeta(parsePersonalSyncMeta(savedPersonalSyncMeta));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
       })
@@ -935,6 +951,80 @@ function ScorecardShell({
     setSession(nextSession);
   }
 
+  async function handleSyncPersonalBackup(): Promise<PersonalSyncResult> {
+    if (!session) throw new Error('Sign in before syncing your personal backup.');
+    const store = storeRef.current;
+    if (!store) throw new Error('Local storage is not ready yet.');
+
+    // Automatically refresh expired access tokens if needed.
+    let activeSession = session;
+    if (activeSession.expiresAt * 1000 < Date.now() + 60_000 && cloudClient.configured) {
+      try {
+        activeSession = await cloudClient.refreshSession(activeSession);
+        await handleSessionChange(activeSession);
+      } catch {
+        /* Proceed with current token; server will report if re-sign-in is required. */
+      }
+    }
+
+    const localPayload: PersonalBackupPayload = {
+      schemaVersion: 1,
+      exportedAt: new Date().toISOString(),
+      profile: playerProfile,
+      caddyBook,
+      courses,
+      layouts,
+      finishedRounds,
+      savedPriorityHoles,
+      bagTagState,
+    };
+
+    const remote = await personalSyncClient.fetchBackup(activeSession);
+    const { merged, stats } = mergePersonalBackups(localPayload, remote?.payload ?? null);
+
+    // Persist merged collections locally first so offline state is immediately consistent.
+    for (const course of merged.courses) {
+      await store.saveCourse(course);
+    }
+    for (const layout of merged.layouts) {
+      await store.saveLayout(layout);
+    }
+    for (const finished of merged.finishedRounds) {
+      await store.saveRound(finished);
+    }
+    await Promise.all([
+      store.setPreference('player_profile_v1', JSON.stringify(merged.profile)),
+      store.setPreference('caddy_book_v1', JSON.stringify(merged.caddyBook)),
+      store.setPreference('league_priority_holes', JSON.stringify(merged.savedPriorityHoles)),
+      store.setPreference('bag_tag_league_v1', JSON.stringify(merged.bagTagState)),
+    ]);
+
+    setCourses(merged.courses);
+    setLayouts(merged.layouts);
+    setFinishedRounds(merged.finishedRounds);
+    setPlayerProfile(merged.profile);
+    setCaddyBook(merged.caddyBook);
+    setSavedPriorityHoles(merged.savedPriorityHoles);
+    setBagTagState(merged.bagTagState);
+
+    const saved = await personalSyncClient.saveBackup(activeSession, merged);
+    const nextMeta: PersonalSyncMeta = {
+      lastSyncedAt: saved.updatedAt,
+      revision: saved.revision,
+      userEmail: activeSession.user.email,
+    };
+    await store.setPreference('personal_sync_meta_v1', JSON.stringify(nextMeta));
+    setPersonalSyncMeta(nextMeta);
+
+    return {
+      merged,
+      stats,
+      revision: saved.revision,
+      updatedAt: saved.updatedAt,
+      summary: formatPersonalSyncSummary(saved.revision, stats),
+    };
+  }
+
   async function handleDownloadCourse(
     courseId: string,
   ): Promise<{ course: Course; layoutsNeedingRepair: number }> {
@@ -1360,21 +1450,33 @@ function ScorecardShell({
             />
           )}
 
-          {route.name === 'settings' && (
-            <SettingsScreen
-              cloud={cloudClient}
-              session={session}
-              locked={locked}
-              courseCount={courses.length}
-              layoutCount={layouts.length}
-              finishedRoundCount={finishedRounds.length}
-              discCount={playerProfile.bag.length}
-              onSelectThemeMode={handleSelectThemeMode}
-              onSelectColorTheme={handleSelectColorTheme}
-              onSessionChange={handleSessionChange}
-              onBack={toggleSettings}
-            />
-          )}
+          {route.name === 'settings' && (() => {
+            let caddyNoteCount = 0;
+            for (const holes of Object.values(caddyBook)) {
+              for (const targets of Object.values(holes)) {
+                caddyNoteCount += Object.keys(targets).length;
+              }
+            }
+            return (
+              <SettingsScreen
+                cloud={cloudClient}
+                session={session}
+                personalSyncConfigured={personalSyncClient.configured}
+                personalSyncMeta={personalSyncMeta}
+                locked={locked}
+                courseCount={courses.length}
+                layoutCount={layouts.length}
+                finishedRoundCount={finishedRounds.length}
+                discCount={playerProfile.bag.length}
+                caddyNoteCount={caddyNoteCount}
+                onSelectThemeMode={handleSelectThemeMode}
+                onSelectColorTheme={handleSelectColorTheme}
+                onSessionChange={handleSessionChange}
+                onSyncPersonalBackup={handleSyncPersonalBackup}
+                onBack={toggleSettings}
+              />
+            );
+          })()}
 
           {route.name === 'history' && (
             <HistoryScreen
