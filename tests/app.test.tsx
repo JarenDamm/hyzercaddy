@@ -1718,3 +1718,40 @@ test('tracks optional Fairway, C1/C2 putt, and OB stats on scorecard and display
   expect(screen.getByText('C1 100% (1/1)')).toBeVisible();
   expect(screen.getByText('OB 1')).toBeVisible();
 });
+
+test('director creates a league season, loads checked-in players, records a week, and players view standings', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `sn-ui-${++id}`} />);
+
+  // Check in Alex and Taylor on League -> Director first so Load tonight's league pulls them.
+  await fireEvent.press(await screen.findByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Director'));
+  for (const name of ['Alex', 'Taylor']) {
+    await fireEvent.changeText(screen.getByLabelText('Check-in player name'), name);
+    await fireEvent.press(screen.getByLabelText('Add player to league check-in'));
+  }
+
+  // Switch to Season mode, create season, and load tonight's checked-in players.
+  await fireEvent.press(screen.getByLabelText('Season'));
+  await fireEvent.changeText(await screen.findByLabelText('New season name'), '2026 Club Series');
+  await fireEvent.press(screen.getByLabelText('Create league season'));
+  expect(await screen.findByText('2026 Club Series (0 players)')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText("Load players from tonight's league"));
+  await fireEvent.changeText(await screen.findByLabelText('Week score for Alex'), '48');
+  await fireEvent.changeText(screen.getByLabelText('Week score for Taylor'), '51');
+  await fireEvent.press(screen.getByLabelText('Toggle CTP bonus for Taylor'));
+  await fireEvent.press(screen.getByLabelText('Save week to season standings'));
+
+  // Default rules: 2 attend + 10 for 1st = 12 pts (Alex); 2 attend + 7 for 2nd + 1 CTP = 10 pts (Taylor).
+  expect(await screen.findByText('12 pts')).toBeVisible();
+  expect(screen.getByText('10 pts')).toBeVisible();
+
+  // Switch to Player view and confirm standings leaderboard is visible cleanly.
+  await fireEvent.press(screen.getByLabelText('Player'));
+  expect(await screen.findByText('SEASON LEADERBOARD')).toBeVisible();
+  expect(screen.getByText('2026 Club Series (2 players)')).toBeVisible();
+  expect(screen.getByText('12 pts')).toBeVisible();
+});

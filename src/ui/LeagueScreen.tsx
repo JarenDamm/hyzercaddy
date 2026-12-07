@@ -36,14 +36,16 @@ import {
   type PublishLiveLeaguePayload,
 } from '../liveLeague';
 import { activeBonusAceHoleForCourse, type AcePotState } from '../sideGames';
+import type { SeasonLeagueState } from '../season';
 import { AcePotCard } from './AcePotCard';
 import { BagTagPanel } from './BagTagPanel';
 import { DirectorLiveControlsBox } from './DirectorLiveControlsBox';
 import { LiveLeagueScanModal } from './LiveLeagueScanModal';
 import { LiveLeagueStandingsPanel } from './LiveLeagueStandingsPanel';
+import { SeasonStandingsPanel } from './SeasonStandingsPanel';
 import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
 
-type LeagueMode = 'doubles' | 'bag-tags';
+type LeagueMode = 'doubles' | 'bag-tags' | 'season';
 
 type Props = {
   courses: Course[];
@@ -55,6 +57,7 @@ type Props = {
   leagueTemplates: LeagueTemplate[];
   leagueArchive: LeagueEventArchiveRecord[];
   acePot: AcePotState;
+  seasonState: SeasonLeagueState;
   liveLeagueState: LiveLeagueLocalState;
   liveConfigured: boolean;
   liveSyncing: boolean;
@@ -65,6 +68,7 @@ type Props = {
   onUpdateLeagueEvent: (updater: (current: LeagueEventState) => LeagueEventState) => void;
   onUpdateBagTagState: (updater: (current: BagTagLeagueState) => BagTagLeagueState) => void;
   onUpdateAcePot: (updater: (current: AcePotState) => AcePotState) => void;
+  onUpdateSeasonState: (updater: (current: SeasonLeagueState) => SeasonLeagueState) => void;
   onSaveLeagueTemplate: (template: LeagueTemplate) => void;
   onDeleteLeagueTemplate: (templateId: string) => void;
   onArchiveLeagueEvent: (record: LeagueEventArchiveRecord) => void;
@@ -107,6 +111,7 @@ export function LeagueScreen({
   leagueTemplates,
   leagueArchive,
   acePot,
+  seasonState,
   liveLeagueState,
   liveConfigured,
   liveSyncing,
@@ -117,6 +122,7 @@ export function LeagueScreen({
   onUpdateLeagueEvent,
   onUpdateBagTagState,
   onUpdateAcePot,
+  onUpdateSeasonState,
   onSaveLeagueTemplate,
   onDeleteLeagueTemplate,
   onArchiveLeagueEvent,
@@ -376,7 +382,7 @@ export function LeagueScreen({
       const tpl = createLeagueTemplate(
         {
           name: templateName,
-          format: leagueMode,
+          format: leagueMode === 'bag-tags' ? 'bag-tags' : 'doubles',
           courseId: selectedCourse.id,
           priorityHoleIndices: priorityHoles,
           ctpHoleIndices: validCtpHoles,
@@ -462,6 +468,23 @@ export function LeagueScreen({
     (idx) => selectedCourse.holes[idx]?.number ?? idx + 1,
   );
 
+  const seasonAttendeeNames = useMemo(() => {
+    const bagTagCheckedIn = Object.values(bagTagState.checkIns)
+      .map((ci) => bagTagState.members.find((m) => m.id === ci.memberId)?.name ?? '')
+      .filter(Boolean);
+    const doublesNames = leagueEvent.attendees.map((a) => a.name.trim()).filter(Boolean);
+    const seen = new Set<string>();
+    const combined: string[] = [];
+    for (const name of [...doublesNames, ...bagTagCheckedIn]) {
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(name);
+      }
+    }
+    return combined;
+  }, [leagueEvent.attendees, bagTagState.checkIns, bagTagState.members]);
+
   return (
     <>
       <SegmentedControl<LeagueRole>
@@ -478,25 +501,28 @@ export function LeagueScreen({
         options={[
           { value: 'doubles', label: 'Doubles & CTP' },
           { value: 'bag-tags', label: 'Bag Tags' },
+          { value: 'season', label: 'Season' },
         ]}
         value={leagueMode}
         disabled={locked}
         onChange={setLeagueMode}
       />
 
-      <AcePotCard
-        role={role}
-        course={selectedCourse}
-        attendeeNames={leagueEvent.attendees.map((a) => a.name.trim()).filter(Boolean)}
-        paidAttendeeCount={paidCount}
-        acePot={acePot}
-        locked={locked}
-        newId={newId}
-        rng={rng}
-        onUpdateAcePot={onUpdateAcePot}
-      />
+      {leagueMode !== 'season' && (
+        <AcePotCard
+          role={role}
+          course={selectedCourse}
+          attendeeNames={leagueEvent.attendees.map((a) => a.name.trim()).filter(Boolean)}
+          paidAttendeeCount={paidCount}
+          acePot={acePot}
+          locked={locked}
+          newId={newId}
+          rng={rng}
+          onUpdateAcePot={onUpdateAcePot}
+        />
+      )}
 
-      {role === 'director' && (
+      {role === 'director' && leagueMode !== 'season' && (
         <View style={shared.card}>
           <Text style={shared.eyebrow}>REUSABLE LEAGUE DEFAULTS</Text>
           <Text style={shared.sectionTitle}>League templates</Text>
@@ -582,7 +608,7 @@ export function LeagueScreen({
         </View>
       )}
 
-      {role === 'player' && liveConfigured && (
+      {role === 'player' && liveConfigured && leagueMode !== 'season' && (
         <View style={shared.card}>
           <View style={shared.rowBetween}>
             <View style={shared.flex}>
@@ -668,7 +694,7 @@ export function LeagueScreen({
         </View>
       )}
 
-      {role === 'player' && activeStandingsSnapshot && (
+      {role === 'player' && activeStandingsSnapshot && leagueMode !== 'season' && (
         <>
           <LiveLeagueStandingsPanel
             snapshot={activeStandingsSnapshot}
@@ -691,7 +717,19 @@ export function LeagueScreen({
         </>
       )}
 
-      {leagueMode === 'bag-tags' ? (
+      {leagueMode === 'season' ? (
+        <SeasonStandingsPanel
+          role={role}
+          course={selectedCourse}
+          attendeeNames={seasonAttendeeNames}
+          confirmedCtpWinners={leagueEvent.confirmedCtpWinners}
+          liveSnapshot={activeStandingsSnapshot}
+          seasonState={seasonState}
+          locked={locked}
+          newId={newId}
+          onUpdateSeasonState={onUpdateSeasonState}
+        />
+      ) : leagueMode === 'bag-tags' ? (
         <BagTagPanel
           role={role}
           course={selectedCourse}

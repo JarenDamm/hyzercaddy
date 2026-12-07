@@ -29,6 +29,12 @@ import {
   type AcePotClaim,
   type AcePotState,
 } from './sideGames';
+import {
+  createEmptySeasonLeagueState,
+  mergeSeasonLeagueStates,
+  parseSeasonLeagueState,
+  type SeasonLeagueState,
+} from './season';
 import type { AuthSession } from './secureSession';
 
 export type PersonalBackupPayload = {
@@ -44,6 +50,7 @@ export type PersonalBackupPayload = {
   leagueTemplates?: LeagueTemplate[];
   leagueArchive?: LeagueEventArchiveRecord[];
   acePot?: AcePotState;
+  seasonState?: SeasonLeagueState;
 };
 
 export type RemotePersonalBackup = {
@@ -179,6 +186,10 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
       : [];
   const acePot =
     obj.acePot !== undefined ? parseAcePotState(JSON.stringify(obj.acePot)) : createEmptyAcePotState();
+  const seasonState =
+    obj.seasonState !== undefined
+      ? parseSeasonLeagueState(JSON.stringify(obj.seasonState))
+      : createEmptySeasonLeagueState();
 
   return {
     schemaVersion: 1,
@@ -193,6 +204,7 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
     leagueTemplates,
     leagueArchive,
     acePot,
+    seasonState,
   };
 }
 
@@ -435,6 +447,12 @@ export function mergePersonalBackups(
     ),
   };
 
+  // 10. Season League Points Standings (union seasons and weeks non-destructively)
+  const mergedSeasonState = mergeSeasonLeagueStates(
+    local.seasonState ?? createEmptySeasonLeagueState(),
+    remote.seasonState ?? createEmptySeasonLeagueState(),
+  );
+
   return {
     merged: {
       schemaVersion: 1,
@@ -449,6 +467,7 @@ export function mergePersonalBackups(
       leagueTemplates: mergedTemplates,
       leagueArchive: mergedArchive,
       acePot: mergedAcePot,
+      seasonState: mergedSeasonState,
     },
     stats: {
       addedCourses,
