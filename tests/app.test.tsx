@@ -4,6 +4,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react-nativ
 import { ScorecardApp } from '../App';
 import type { CloudClient, CourseReport } from '../src/cloud';
 import type { LiveLeagueClient, LiveLeagueEventSnapshot } from '../src/liveLeague';
+import type { PersonalBackupPayload, PersonalSyncClient } from '../src/personalSync';
+import { createEmptyBagTagState } from '../src/bagTags';
 import { cloneCourse, sampleCourse, type Course } from '../src/course';
 import { encodeCourseTransfer } from '../src/courseTransfer';
 import { createLayoutFromCourse, type PredefinedLayout } from '../src/layout';
@@ -1132,4 +1134,103 @@ test('scorekeeper claims live card, toggles My Card | League Scores preserving h
   expect(await screen.findByText('LIVE')).toBeVisible();
   expect(screen.queryByText('UNSYNCED')).toBeNull();
   expect(liveClient.submitCardProgress).toHaveBeenCalled();
+});
+
+test('signed-in user syncs and merges personal cloud backup across devices from Settings', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  const remoteCourse = cloneCourse(sampleCourse);
+  delete remoteCourse.sample;
+  remoteCourse.id = 'remote-course-1';
+  remoteCourse.name = 'Cedar Creek';
+
+  const remotePayload: PersonalBackupPayload = {
+    schemaVersion: 1,
+    exportedAt: '2026-12-07T11:00:00.000Z',
+    profile: {
+      displayName: 'Jaren',
+      bag: [
+        {
+          id: 'disc-cloud-1',
+          name: 'Envy',
+          brand: 'Axiom',
+          category: 'putter',
+          speed: 3,
+          glide: 3,
+          turn: 0,
+          fade: 2,
+          color: '#3B82F6',
+        },
+      ],
+    },
+    caddyBook: {
+      'remote-course-1': {
+        'hole-1': {
+          default: {
+            discIds: ['disc-cloud-1'],
+            note: 'Straight putter shot at the pin',
+            updatedAt: '2026-12-07T11:00:00.000Z',
+          },
+        },
+      },
+    },
+    courses: [remoteCourse],
+    layouts: [],
+    finishedRounds: [],
+    savedPriorityHoles: { 'remote-course-1': [0, 2] },
+    bagTagState: createEmptyBagTagState(),
+  };
+
+  const savedPayloads: PersonalBackupPayload[] = [];
+  const syncClient: PersonalSyncClient = {
+    configured: true,
+    fetchBackup: jest.fn(async () => ({
+      revision: 1,
+      updatedAt: '2026-12-07T11:00:00.000Z',
+      payload: remotePayload,
+    })),
+    saveBackup: jest.fn(async (_session, payload) => {
+      savedPayloads.push(payload);
+      return {
+        revision: 2,
+        updatedAt: '2026-12-07T12:00:00.000Z',
+        payload,
+      };
+    }),
+  };
+
+  const signedInSession: AuthSession = {
+    accessToken: 'tok-123',
+    refreshToken: 'ref-123',
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'user-1', email: 'jaren@example.com' },
+  };
+  const sessionStorage: SessionStorage = {
+    load: jest.fn(async () => signedInSession),
+    save: jest.fn(async () => undefined),
+    clear: jest.fn(async () => undefined),
+  };
+
+  await render(
+    <ScorecardApp
+      openStore={async () => store}
+      personalSyncClient={syncClient}
+      sessionStorage={sessionStorage}
+      newId={() => String(++id)}
+    />,
+  );
+
+  // Open Settings and trigger 1-tap Sync & back up now.
+  await fireEvent.press(await screen.findByLabelText('Open settings'));
+  await fireEvent.press(await screen.findByLabelText('Sync and back up personal data'));
+
+  expect(await screen.findByText(/Synced \(Rev 2\)/)).toBeVisible();
+  expect(screen.getByText(/1 course/)).toBeVisible();
+  expect(screen.getByText(/1 disc/)).toBeVisible();
+  expect(screen.getByText(/1 saved caddy note/)).toBeVisible();
+
+  // Verify course was saved locally and merged payload was pushed back to cloud.
+  expect(store.getCourses().some((c) => c.name === 'Cedar Creek')).toBe(true);
+  expect(savedPayloads[0]?.profile.bag.map((d) => d.name)).toEqual(['Envy']);
 });
