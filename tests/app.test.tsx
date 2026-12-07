@@ -1522,3 +1522,46 @@ test('history screen filters by course and format, displays score trend, and exp
   );
   shareSpy.mockRestore();
 });
+
+test('plays a live Skins side game with carry-over and tracks League Ace Pot payout', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `sg-${++id}`} />);
+
+  // Start a 2-player fixed round with $5/skin Skins side game.
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Fixed layout'));
+  await fireEvent.press(screen.getByLabelText('Skins'));
+  await fireEvent.changeText(await screen.findByLabelText('Skin value'), '5');
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Add player'));
+  await fireEvent.changeText(screen.getByLabelText('Player 2 name'), 'Taylor');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  // Hole 1: both shoot Par -> pushed (2 skins on the line!).
+  await fireEvent.press(await screen.findByLabelText('Quick par for Alex, currently unplayed'));
+  await fireEvent.press(screen.getByLabelText('Quick par for Taylor, currently unplayed'));
+  expect(await screen.findByText(/2 skins on the line \(1 pushed\)/)).toBeVisible();
+
+  // Hole 2: Alex shoots Birdie, Taylor shoots Par -> Alex wins 2 skins ($10).
+  await fireEvent.press(screen.getByLabelText('Next hole'));
+  await fireEvent.press(await screen.findByLabelText('Decrease Alex strokes'));
+  await fireEvent.press(screen.getByLabelText('Quick par for Taylor, currently unplayed'));
+  expect(await screen.findByText(/Alex: 2 \(\$10\)/)).toBeVisible();
+
+  // Open League -> Director, add $5 to Ace Pot, record Ace payout for Alex.
+  await fireEvent.press(screen.getByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Director'));
+  await fireEvent.press(await screen.findByLabelText('Add 5 to Ace Pot'));
+  expect(await screen.findByText('$5')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Record Ace payout'));
+  await fireEvent.changeText(await screen.findByLabelText('Ace winner name'), 'Alex');
+  await fireEvent.changeText(screen.getByLabelText('Ace hole number'), '3');
+  await fireEvent.press(screen.getByLabelText('Confirm Ace pot payout'));
+
+  expect((await screen.findAllByText(/Alex hit an Ace on Hole 3/)).length).toBeGreaterThanOrEqual(1);
+  expect(screen.getByText('$0')).toBeVisible();
+});

@@ -59,6 +59,11 @@ import {
   type PersonalSyncResult,
 } from './src/personalSync';
 import {
+  createEmptyAcePotState,
+  parseAcePotState,
+  type AcePotState,
+} from './src/sideGames';
+import {
   deviceSessionStorage,
   type AuthSession,
   type SessionStorage,
@@ -257,6 +262,7 @@ function ScorecardShell({
   );
   const [leagueTemplates, setLeagueTemplates] = useState<LeagueTemplate[]>([]);
   const [leagueArchive, setLeagueArchive] = useState<LeagueEventArchiveRecord[]>([]);
+  const [acePot, setAcePot] = useState<AcePotState>(() => createEmptyAcePotState());
   const [liveLeagueState, setLiveLeagueState] = useState<LiveLeagueLocalState>(() =>
     createEmptyLiveLeagueLocalState(),
   );
@@ -300,6 +306,7 @@ function ScorecardShell({
           savedBagTags,
           savedLeagueTemplates,
           savedLeagueArchive,
+          savedAcePot,
           savedLiveLeague,
           savedProfile,
           savedCaddyBook,
@@ -318,6 +325,7 @@ function ScorecardShell({
           opened.getPreference('bag_tag_league_v1').catch(() => null),
           opened.getPreference('league_templates_v1').catch(() => null),
           opened.getPreference('league_archive_v1').catch(() => null),
+          opened.getPreference('league_ace_pot_v1').catch(() => null),
           opened.getPreference('live_league_state_v1').catch(() => null),
           opened.getPreference('player_profile_v1').catch(() => null),
           opened.getPreference('caddy_book_v1').catch(() => null),
@@ -338,6 +346,7 @@ function ScorecardShell({
         setBagTagState(parseBagTagLeagueState(savedBagTags));
         setLeagueTemplates(parseLeagueTemplates(savedLeagueTemplates));
         setLeagueArchive(parseLeagueEventArchive(savedLeagueArchive));
+        setAcePot(parseAcePotState(savedAcePot));
         const parsedLive = parseLiveLeagueLocalState(savedLiveLeague);
         liveLeagueStateRef.current = parsedLive;
         setLiveLeagueState(parsedLive);
@@ -785,6 +794,7 @@ function ScorecardShell({
       startingHole: payload.startingHole,
       ctpHoleIndices,
       liveLeague,
+      sideGame: payload.sideGame,
       mode,
       newId,
     });
@@ -807,6 +817,7 @@ function ScorecardShell({
       format: payload.format,
       teams: payload.teams,
       startingHole: payload.startingHole,
+      sideGame: payload.sideGame,
       newId,
     });
     commitRound(nextRound, () => {
@@ -893,6 +904,18 @@ function ScorecardShell({
       if (storeRef.current) {
         void storeRef.current
           .setPreference('bag_tag_league_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
+  function handleUpdateAcePot(updater: (current: AcePotState) => AcePotState) {
+    setAcePot((current) => {
+      const next = updater(current);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('league_ace_pot_v1', JSON.stringify(next))
           .catch(() => undefined);
       }
       return next;
@@ -1141,6 +1164,7 @@ function ScorecardShell({
       bagTagState,
       leagueTemplates,
       leagueArchive,
+      acePot,
     };
 
     const remote = await personalSyncClient.fetchBackup(activeSession);
@@ -1163,6 +1187,10 @@ function ScorecardShell({
       store.setPreference('bag_tag_league_v1', JSON.stringify(merged.bagTagState)),
       store.setPreference('league_templates_v1', JSON.stringify(merged.leagueTemplates ?? [])),
       store.setPreference('league_archive_v1', JSON.stringify(merged.leagueArchive ?? [])),
+      store.setPreference(
+        'league_ace_pot_v1',
+        JSON.stringify(merged.acePot ?? createEmptyAcePotState()),
+      ),
     ]);
 
     setCourses(merged.courses);
@@ -1174,6 +1202,7 @@ function ScorecardShell({
     setBagTagState(merged.bagTagState);
     setLeagueTemplates(merged.leagueTemplates ?? []);
     setLeagueArchive(merged.leagueArchive ?? []);
+    setAcePot(merged.acePot ?? createEmptyAcePotState());
 
     const saved = await personalSyncClient.saveBackup(activeSession, merged);
     const nextMeta: PersonalSyncMeta = {
@@ -1591,6 +1620,7 @@ function ScorecardShell({
               bagTagState={bagTagState}
               leagueTemplates={leagueTemplates}
               leagueArchive={leagueArchive}
+              acePot={acePot}
               liveLeagueState={liveLeagueState}
               liveConfigured={liveLeagueClient.configured}
               liveSyncing={liveLeagueSyncing}
@@ -1600,6 +1630,7 @@ function ScorecardShell({
               rng={rng}
               onUpdateLeagueEvent={handleUpdateLeagueEvent}
               onUpdateBagTagState={handleUpdateBagTagState}
+              onUpdateAcePot={handleUpdateAcePot}
               onSaveLeagueTemplate={handleSaveLeagueTemplate}
               onDeleteLeagueTemplate={handleDeleteLeagueTemplate}
               onArchiveLeagueEvent={handleArchiveLeagueEvent}

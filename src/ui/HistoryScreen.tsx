@@ -16,6 +16,7 @@ import {
   totals,
   type Round,
 } from '../round';
+import { computeMatchPlayStandings, computeSkinsStandings } from '../sideGames';
 import {
   Action,
   Chip,
@@ -82,6 +83,12 @@ export function HistoryScreen({
 
   if (selected) {
     const complete = isRoundComplete(selected);
+    const skinsResult =
+      selected.sideGame?.type === 'skins'
+        ? computeSkinsStandings(selected, selected.sideGame.skinValue)
+        : null;
+    const matchPlayResult =
+      selected.sideGame?.type === 'match-play' ? computeMatchPlayStandings(selected) : null;
     return (
       <>
         <View style={shared.hero}>
@@ -102,6 +109,39 @@ export function HistoryScreen({
 
         <View style={shared.card}>
           <Text style={shared.sectionTitle}>Final totals</Text>
+          {skinsResult && (
+            <View
+              style={[
+                styles.sideGameSummary,
+                { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+              ]}
+            >
+              <Text style={[styles.badgeText, { color: colors.accentSoftText }]}>
+                SKINS RESULT{skinsResult.skinValue > 0 ? ` · $${skinsResult.skinValue}/SKIN` : ''}
+              </Text>
+              <Text style={[styles.holeHeading, { color: colors.text }]}>
+                {skinsResult.perPlayer
+                  .map(
+                    (p) =>
+                      `${p.playerName}: ${p.skins}${skinsResult.skinValue > 0 ? ` ($${p.value.toFixed(0)})` : ''}`,
+                  )
+                  .join(' · ')}
+              </Text>
+            </View>
+          )}
+          {matchPlayResult && (
+            <View
+              style={[
+                styles.sideGameSummary,
+                { backgroundColor: colors.secondaryBg, borderColor: colors.primary },
+              ]}
+            >
+              <Text style={[styles.badgeText, { color: colors.primary }]}>MATCH PLAY RESULT</Text>
+              <Text style={[styles.holeHeading, { color: colors.text }]}>
+                {matchPlayResult.statusText}
+              </Text>
+            </View>
+          )}
           {selected.players.map((player) => {
             const total = totals(selected, player.id);
             const stats = roundScoreStats(selected, player.id);
@@ -553,4 +593,11 @@ const styles = StyleSheet.create({
   },
   sparkVal: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
   sparkDate: { fontSize: 10, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  sideGameSummary: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 2,
+  },
 });
