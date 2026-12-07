@@ -9,10 +9,12 @@ import {
   type HistoryFormatFilter,
 } from '../history';
 import {
+  formatHolePlayerStatsTags,
   formatRelativePar,
   formatRoundSummary,
   isRoundComplete,
   roundScoreStats,
+  roundThrowStats,
   totals,
   type Round,
 } from '../round';
@@ -145,6 +147,7 @@ export function HistoryScreen({
           {selected.players.map((player) => {
             const total = totals(selected, player.id);
             const stats = roundScoreStats(selected, player.id);
+            const throwStats = roundThrowStats(selected, player.id);
             const relColors = relativeTone(colors, total.relative);
             return (
               <View key={player.id} style={[styles.summaryBlock, { borderBottomColor: colors.border }]}>
@@ -212,6 +215,38 @@ export function HistoryScreen({
                     )}
                   </View>
                 )}
+                {throwStats.holesWithStats > 0 && (
+                  <View style={shared.wrapRow}>
+                    {throwStats.fairwayPct !== null && (
+                      <View style={[styles.statPill, { backgroundColor: colors.surfaceAlt }]}>
+                        <Text style={[styles.statPillText, { color: colors.text }]}>
+                          FWY {throwStats.fairwayPct}% ({throwStats.fairwayHits}/{throwStats.fairwayAttempts})
+                        </Text>
+                      </View>
+                    )}
+                    {throwStats.c1Pct !== null && (
+                      <View style={[styles.statPill, { backgroundColor: colors.surfaceAlt }]}>
+                        <Text style={[styles.statPillText, { color: colors.text }]}>
+                          C1 {throwStats.c1Pct}% ({throwStats.c1Makes}/{throwStats.c1Attempts})
+                        </Text>
+                      </View>
+                    )}
+                    {throwStats.c2Pct !== null && (
+                      <View style={[styles.statPill, { backgroundColor: colors.surfaceAlt }]}>
+                        <Text style={[styles.statPillText, { color: colors.text }]}>
+                          C2 {throwStats.c2Pct}% ({throwStats.c2Makes}/{throwStats.c2Attempts})
+                        </Text>
+                      </View>
+                    )}
+                    {throwStats.obTotal > 0 && (
+                      <View style={[styles.statPill, { backgroundColor: colors.dangerSoft }]}>
+                        <Text style={[styles.statPillText, { color: colors.danger }]}>
+                          OB {throwStats.obTotal}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )}
               </View>
             );
           })}
@@ -247,6 +282,7 @@ export function HistoryScreen({
                     typeof score === 'number'
                       ? scoreTone(colors, score, hole.par)
                       : { bg: colors.surfaceAlt, text: colors.text, border: colors.border };
+                  const statTags = formatHolePlayerStatsTags(hole.stats?.[player.id]);
                   return (
                     <View
                       key={player.id}
@@ -257,6 +293,7 @@ export function HistoryScreen({
                     >
                       <Text style={[styles.holeScoreText, { color: tone.text }]}>
                         {player.name}: {label}
+                        {statTags.length > 0 ? ` · ${statTags.join(' ')}` : ''}
                       </Text>
                     </View>
                   );

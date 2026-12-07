@@ -1,5 +1,12 @@
 import { comboKey } from './course.ts';
-import { roundScoreStats, totals, type Round } from './round.ts';
+import {
+  roundScoreStats,
+  summarizeHoleStatsList,
+  totals,
+  type HolePlayerStats,
+  type Round,
+  type RoundThrowStats,
+} from './round.ts';
 
 export type DiscCategory = 'putter' | 'midrange' | 'fairway' | 'distance';
 
@@ -72,6 +79,7 @@ export type HoleScoringStats = {
   bogeyOrWorsePct: number;
   recentScores: { strokes: number; par: number; relative: number }[];
   scope: 'combo' | 'hole';
+  throwStats: RoundThrowStats | null;
 };
 
 export type CourseScoringSummary = {
@@ -81,6 +89,7 @@ export type CourseScoringSummary = {
   bestStrokes: number;
   easiestHole: { holeNumber: number; avgRelative: number; plays: number } | null;
   hardestHole: { holeNumber: number; avgRelative: number; plays: number } | null;
+  throwStats: RoundThrowStats | null;
 };
 
 export function createEmptyProfile(): PlayerProfile {
@@ -271,7 +280,13 @@ function findMatchedSinglesPlayer(round: Round, normalizedName: string) {
 }
 
 function summarizeHoleEntries(
-  entries: { strokes: number; par: number; relative: number; atMs: number }[],
+  entries: {
+    strokes: number;
+    par: number;
+    relative: number;
+    atMs: number;
+    stats?: HolePlayerStats | null;
+  }[],
   scope: 'combo' | 'hole',
 ): HoleScoringStats | null {
   if (entries.length === 0) return null;
@@ -295,6 +310,7 @@ function summarizeHoleEntries(
   }
 
   const plays = sorted.length;
+  const rawThrowStats = summarizeHoleStatsList(sorted.map((e) => e.stats));
   return {
     plays,
     averageStrokes: Math.round((totalStrokes / plays) * 10) / 10,
@@ -310,6 +326,7 @@ function summarizeHoleEntries(
       relative,
     })),
     scope,
+    throwStats: rawThrowStats.holesWithStats > 0 ? rawThrowStats : null,
   };
 }
 
@@ -325,8 +342,20 @@ export function computeHoleScoringStats(
   },
 ): HoleScoringStats | null {
   const normalized = displayName.trim().toLowerCase();
-  const comboEntries: { strokes: number; par: number; relative: number; atMs: number }[] = [];
-  const holeEntries: { strokes: number; par: number; relative: number; atMs: number }[] = [];
+  const comboEntries: {
+    strokes: number;
+    par: number;
+    relative: number;
+    atMs: number;
+    stats?: HolePlayerStats | null;
+  }[] = [];
+  const holeEntries: {
+    strokes: number;
+    par: number;
+    relative: number;
+    atMs: number;
+    stats?: HolePlayerStats | null;
+  }[] = [];
   const checkCombo = Boolean(options.teeId && options.basketId);
 
   for (const round of finishedRounds) {
@@ -344,7 +373,13 @@ export function computeHoleScoringStats(
       const score = h.scores[player.id];
       if (typeof score !== 'number') continue;
 
-      const entry = { strokes: score, par: h.par, relative: score - h.par, atMs };
+      const entry = {
+        strokes: score,
+        par: h.par,
+        relative: score - h.par,
+        atMs,
+        stats: h.stats?.[player.id] ?? null,
+      };
       holeEntries.push(entry);
       if (checkCombo && h.tee?.id === options.teeId && h.basket?.id === options.basketId) {
         comboEntries.push(entry);
@@ -369,6 +404,7 @@ export function computeCourseScoringSummary(
   let bestRelative = Number.POSITIVE_INFINITY;
   let bestStrokes = Number.POSITIVE_INFINITY;
   const holeAcc = new Map<number, { relSum: number; plays: number }>();
+  const courseStatsList: (HolePlayerStats | null | undefined)[] = [];
 
   for (const round of finishedRounds) {
     if (round.course.id !== courseId) continue;
@@ -389,6 +425,9 @@ export function computeCourseScoringSummary(
       if (typeof score !== 'number') continue;
       const prev = holeAcc.get(h.number) ?? { relSum: 0, plays: 0 };
       holeAcc.set(h.number, { relSum: prev.relSum + (score - h.par), plays: prev.plays + 1 });
+      if (h.stats?.[player.id]) {
+        courseStatsList.push(h.stats[player.id]);
+      }
     }
   }
 
@@ -415,6 +454,7 @@ export function computeCourseScoringSummary(
     }
   }
 
+  const rawThrowStats = summarizeHoleStatsList(courseStatsList);
   return {
     roundsPlayed,
     averageRelative: Math.round((totalRel / roundsPlayed) * 10) / 10,
@@ -422,6 +462,7 @@ export function computeCourseScoringSummary(
     bestStrokes,
     easiestHole,
     hardestHole,
+    throwStats: rawThrowStats.holesWithStats > 0 ? rawThrowStats : null,
   };
 }
 

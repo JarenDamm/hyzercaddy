@@ -10,7 +10,7 @@ import {
   type Disc,
 } from '../caddy';
 import { comboKey, resolveCombinationPar, type Course } from '../course';
-import { formatRelativePar, type Round } from '../round';
+import { formatRelativePar, formatThrowStatsLine, type Round } from '../round';
 import { Action, Chip, makeSharedStyles, relativeTone, scoreTone, useTheme } from './theme';
 
 type Props = {
@@ -197,6 +197,61 @@ export function CaddyBookScreen({
                     </Text>
                   </View>
                 )}
+            </View>
+          )}
+          {courseSummary.throwStats && (
+            <View style={shared.wrapRow}>
+              {courseSummary.throwStats.fairwayPct !== null && (
+                <View
+                  style={[
+                    styles.calloutPill,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[styles.calloutText, { color: colors.text }]}>
+                    FWY {courseSummary.throwStats.fairwayPct}% (
+                    {courseSummary.throwStats.fairwayHits}/{courseSummary.throwStats.fairwayAttempts})
+                  </Text>
+                </View>
+              )}
+              {courseSummary.throwStats.c1Pct !== null && (
+                <View
+                  style={[
+                    styles.calloutPill,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[styles.calloutText, { color: colors.text }]}>
+                    C1 {courseSummary.throwStats.c1Pct}% (
+                    {courseSummary.throwStats.c1Makes}/{courseSummary.throwStats.c1Attempts})
+                  </Text>
+                </View>
+              )}
+              {courseSummary.throwStats.c2Pct !== null && (
+                <View
+                  style={[
+                    styles.calloutPill,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[styles.calloutText, { color: colors.text }]}>
+                    C2 {courseSummary.throwStats.c2Pct}% (
+                    {courseSummary.throwStats.c2Makes}/{courseSummary.throwStats.c2Attempts})
+                  </Text>
+                </View>
+              )}
+              {courseSummary.throwStats.obTotal > 0 && (
+                <View
+                  style={[
+                    styles.calloutPill,
+                    { backgroundColor: colors.dangerSoft, borderColor: colors.danger },
+                  ]}
+                >
+                  <Text style={[styles.calloutText, { color: colors.danger }]}>
+                    OB {courseSummary.throwStats.obTotal}
+                  </Text>
+                </View>
+              )}
             </View>
           )}
         </View>
@@ -398,6 +453,11 @@ export function CaddyBookScreen({
                 );
               })}
             </View>
+            {holeStats.throwStats && (
+              <Text style={[shared.caption, { color: colors.primary }]}>
+                {formatThrowStatsLine(holeStats.throwStats)}
+              </Text>
+            )}
           </View>
         )}
 

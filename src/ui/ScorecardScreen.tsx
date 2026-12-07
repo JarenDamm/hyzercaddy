@@ -35,6 +35,7 @@ import {
   formatRelativePar,
   formatRoundSummary,
   formatSoloRuleLabel,
+  formatThrowStatsLine,
   hasRecordedScores,
   isRoundComplete,
   moveToHole,
@@ -44,12 +45,16 @@ import {
   setHoleAvailableBaskets,
   setHoleManualSelection,
   setHolePar,
+  setHolePlayerStats,
+  setRoundTrackStats,
   setScore,
   skipHoleForGroup,
   substituteHoleBasket,
   teeOrderForHole,
   totals,
   unskipHoleForGroup,
+  type FairwayResult,
+  type PuttResult,
   type Round,
   type Score,
 } from '../round';
@@ -203,6 +208,28 @@ export function ScorecardScreen({
       nextStrokes = hole!.par;
     }
     safeUpdate(() => setScore(round, round.currentHole, playerId, nextStrokes));
+  }
+
+  function cycleFairway(playerId: string) {
+    if (locked || !hasSelection) return;
+    const current = hole!.stats?.[playerId]?.fairway ?? null;
+    const next: FairwayResult | null =
+      current === null ? 'hit' : current === 'hit' ? 'miss' : null;
+    safeUpdate(() => setHolePlayerStats(round, round.currentHole, playerId, { fairway: next }));
+  }
+
+  function cyclePutt(playerId: string, circle: 'c1Putt' | 'c2Putt') {
+    if (locked || !hasSelection) return;
+    const current = hole!.stats?.[playerId]?.[circle] ?? null;
+    const next: PuttResult | null = current === null ? 'made' : current === 'made' ? 'miss' : null;
+    safeUpdate(() => setHolePlayerStats(round, round.currentHole, playerId, { [circle]: next }));
+  }
+
+  function cycleOb(playerId: string) {
+    if (locked || !hasSelection) return;
+    const current = hole!.stats?.[playerId]?.obCount ?? 0;
+    const next = current >= 3 ? 0 : current + 1;
+    safeUpdate(() => setHolePlayerStats(round, round.currentHole, playerId, { obCount: next }));
   }
 
   function enterModalScore(score?: Score) {
@@ -863,6 +890,11 @@ export function ScorecardScreen({
                 {holeHistoryStats.plays} {holeHistoryStats.plays === 1 ? 'play' : 'plays'}) · Last:{' '}
                 {holeHistoryStats.recentScores.map((r) => r.strokes).join(', ')}
               </Text>
+              {holeHistoryStats.throwStats && (
+                <Text style={[shared.caption, { color: colors.primary }]}>
+                  {formatThrowStatsLine(holeHistoryStats.throwStats, false)}
+                </Text>
+              )}
             </View>
           )}
 
@@ -1167,13 +1199,22 @@ export function ScorecardScreen({
             {busy ? 'Saving…' : hasPending ? 'Not saved' : 'Saved on this device'}
           </Text>
         </View>
-        <Action
-          label="Full grid"
-          variant="secondary"
-          compact
-          disabled={locked}
-          onPress={() => setShowGrid(true)}
-        />
+        <View style={shared.row}>
+          <Chip
+            label={round.trackStats ? 'Stats ✓' : 'Stats'}
+            accessibilityLabel="Toggle throw and putting stats"
+            selected={Boolean(round.trackStats)}
+            disabled={locked}
+            onPress={() => safeUpdate(() => setRoundTrackStats(round, !round.trackStats))}
+          />
+          <Action
+            label="Full grid"
+            variant="secondary"
+            compact
+            disabled={locked}
+            onPress={() => setShowGrid(true)}
+          />
+        </View>
       </View>
 
       {round.players.length >= 2 && (
@@ -1207,6 +1248,12 @@ export function ScorecardScreen({
         const scoreLabel =
           score === null ? 'unplayed' : score === 'skipped' ? 'skipped' : `${score} strokes`;
 
+        const playerStats = hole.stats?.[player.id];
+        const fairway = playerStats?.fairway ?? null;
+        const c1Putt = playerStats?.c1Putt ?? null;
+        const c2Putt = playerStats?.c2Putt ?? null;
+        const obCount = playerStats?.obCount ?? 0;
+
         return (
           <View
             key={player.id}
@@ -1215,107 +1262,264 @@ export function ScorecardScreen({
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Edit ${player.name} score, hole ${hole.number}, ${scoreLabel}`}
-              accessibilityState={{ disabled: locked }}
-              disabled={locked}
-              onPress={() =>
-                setEditor({
-                  playerId: player.id,
-                  holeIndex: round.currentHole,
-                  text: typeof score === 'number' ? String(score) : '',
-                })
-              }
-              style={({ pressed }) => [shared.flex, pressed && shared.dim]}
-            >
-              <View style={styles.playerTitleRow}>
-                <Text style={[styles.playerName, { color: colors.text }]} numberOfLines={1}>
-                  {player.name}
+            <View style={styles.playerTopRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Edit ${player.name} score, hole ${hole.number}, ${scoreLabel}`}
+                accessibilityState={{ disabled: locked }}
+                disabled={locked}
+                onPress={() =>
+                  setEditor({
+                    playerId: player.id,
+                    holeIndex: round.currentHole,
+                    text: typeof score === 'number' ? String(score) : '',
+                  })
+                }
+                style={({ pressed }) => [shared.flex, pressed && shared.dim]}
+              >
+                <View style={styles.playerTitleRow}>
+                  <Text style={[styles.playerName, { color: colors.text }]} numberOfLines={1}>
+                    {player.name}
+                  </Text>
+                  {hasBox && (
+                    <View style={[styles.boxPill, { backgroundColor: colors.accentSoft }]}>
+                      <Text style={[styles.boxPillText, { color: colors.accentSoftText }]}>BOX</Text>
+                    </View>
+                  )}
+                  {total.played > 0 && (
+                    <View style={[styles.relPill, { backgroundColor: relColors.bg }]}>
+                      <Text style={[styles.relPillText, styles.tabular, { color: relColors.text }]}>
+                        {relative}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+                <Text style={[shared.caption, styles.tabular]}>
+                  {total.played ? `${total.strokes} strokes · ${total.played} played` : 'No holes scored'}
+                  {total.skipped ? ` · ${total.skipped} skipped` : ''}
+                  {round.format === 'doubles' && player.members?.length === 1 && player.soloRule
+                    ? ` · Solo (${formatSoloRuleLabel(player.soloRule)})`
+                    : ''}
                 </Text>
-                {hasBox && (
-                  <View style={[styles.boxPill, { backgroundColor: colors.accentSoft }]}>
-                    <Text style={[styles.boxPillText, { color: colors.accentSoftText }]}>BOX</Text>
-                  </View>
-                )}
-                {total.played > 0 && (
-                  <View style={[styles.relPill, { backgroundColor: relColors.bg }]}>
-                    <Text style={[styles.relPillText, styles.tabular, { color: relColors.text }]}>
-                      {relative}
-                    </Text>
-                  </View>
-                )}
+              </Pressable>
+
+              <View style={styles.stepperGroup}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Decrease ${player.name} strokes`}
+                  accessibilityState={{ disabled: locked || !hasSelection }}
+                  disabled={locked || !hasSelection}
+                  onPress={() => handleQuickStep(player.id, -1)}
+                  style={({ pressed }) => [
+                    styles.stepBtn,
+                    { backgroundColor: colors.secondaryBg },
+                    (locked || !hasSelection || pressed) && shared.dim,
+                  ]}
+                >
+                  <Text style={[styles.stepText, { color: colors.secondaryText }]}>−</Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Quick par for ${player.name}, currently ${scoreLabel}`}
+                  accessibilityState={{ disabled: locked || !hasSelection }}
+                  disabled={locked || !hasSelection}
+                  onPress={() => {
+                    if (typeof score === 'number') {
+                      setEditor({
+                        playerId: player.id,
+                        holeIndex: round.currentHole,
+                        text: String(score),
+                      });
+                    } else {
+                      handleQuickStep(player.id, 0);
+                    }
+                  }}
+                  style={({ pressed }) => [
+                    styles.scoreBox,
+                    {
+                      backgroundColor: scoreColors.bg,
+                      borderColor: scoreColors.border,
+                    },
+                    (locked || !hasSelection || pressed) && shared.dim,
+                  ]}
+                >
+                  <Text style={[styles.score, styles.tabular, { color: scoreColors.text }]}>
+                    {typeof score === 'number' ? score : score === 'skipped' ? 'Skip' : '—'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Increase ${player.name} strokes`}
+                  accessibilityState={{ disabled: locked || !hasSelection }}
+                  disabled={locked || !hasSelection}
+                  onPress={() => handleQuickStep(player.id, 1)}
+                  style={({ pressed }) => [
+                    styles.stepBtn,
+                    { backgroundColor: colors.secondaryBg },
+                    (locked || !hasSelection || pressed) && shared.dim,
+                  ]}
+                >
+                  <Text style={[styles.stepText, { color: colors.secondaryText }]}>+</Text>
+                </Pressable>
               </View>
-              <Text style={[shared.caption, styles.tabular]}>
-                {total.played ? `${total.strokes} strokes · ${total.played} played` : 'No holes scored'}
-                {total.skipped ? ` · ${total.skipped} skipped` : ''}
-                {round.format === 'doubles' && player.members?.length === 1 && player.soloRule
-                  ? ` · Solo (${formatSoloRuleLabel(player.soloRule)})`
-                  : ''}
-              </Text>
-            </Pressable>
-
-            <View style={styles.stepperGroup}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Decrease ${player.name} strokes`}
-                accessibilityState={{ disabled: locked || !hasSelection }}
-                disabled={locked || !hasSelection}
-                onPress={() => handleQuickStep(player.id, -1)}
-                style={({ pressed }) => [
-                  styles.stepBtn,
-                  { backgroundColor: colors.secondaryBg },
-                  (locked || !hasSelection || pressed) && shared.dim,
-                ]}
-              >
-                <Text style={[styles.stepText, { color: colors.secondaryText }]}>−</Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Quick par for ${player.name}, currently ${scoreLabel}`}
-                accessibilityState={{ disabled: locked || !hasSelection }}
-                disabled={locked || !hasSelection}
-                onPress={() => {
-                  if (typeof score === 'number') {
-                    setEditor({
-                      playerId: player.id,
-                      holeIndex: round.currentHole,
-                      text: String(score),
-                    });
-                  } else {
-                    handleQuickStep(player.id, 0);
-                  }
-                }}
-                style={({ pressed }) => [
-                  styles.scoreBox,
-                  {
-                    backgroundColor: scoreColors.bg,
-                    borderColor: scoreColors.border,
-                  },
-                  (locked || !hasSelection || pressed) && shared.dim,
-                ]}
-              >
-                <Text style={[styles.score, styles.tabular, { color: scoreColors.text }]}>
-                  {typeof score === 'number' ? score : score === 'skipped' ? 'Skip' : '—'}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Increase ${player.name} strokes`}
-                accessibilityState={{ disabled: locked || !hasSelection }}
-                disabled={locked || !hasSelection}
-                onPress={() => handleQuickStep(player.id, 1)}
-                style={({ pressed }) => [
-                  styles.stepBtn,
-                  { backgroundColor: colors.secondaryBg },
-                  (locked || !hasSelection || pressed) && shared.dim,
-                ]}
-              >
-                <Text style={[styles.stepText, { color: colors.secondaryText }]}>+</Text>
-              </Pressable>
             </View>
+
+            {round.trackStats && !hole.groupSkipped && (
+              <View style={[styles.statsStrip, { borderTopColor: colors.border }]}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Fairway for ${player.name}, ${fairway ?? 'unset'}`}
+                  accessibilityState={{ disabled: locked || !hasSelection }}
+                  disabled={locked || !hasSelection}
+                  onPress={() => cycleFairway(player.id)}
+                  style={({ pressed }) => [
+                    styles.statChipBtn,
+                    {
+                      backgroundColor:
+                        fairway === 'hit'
+                          ? colors.birdieBg
+                          : fairway === 'miss'
+                            ? colors.bogeyBg
+                            : colors.surfaceAlt,
+                      borderColor:
+                        fairway === 'hit'
+                          ? colors.birdieBorder
+                          : fairway === 'miss'
+                            ? colors.bogeyBorder
+                            : colors.border,
+                    },
+                    (locked || !hasSelection || pressed) && shared.dim,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statChipText,
+                      {
+                        color:
+                          fairway === 'hit'
+                            ? colors.birdieText
+                            : fairway === 'miss'
+                              ? colors.bogeyText
+                              : colors.muted,
+                      },
+                    ]}
+                  >
+                    {fairway === 'hit' ? 'FWY ✓' : fairway === 'miss' ? 'FWY ✗' : 'FWY'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Circle 1 putt for ${player.name}, ${c1Putt ?? 'unset'}`}
+                  accessibilityState={{ disabled: locked || !hasSelection }}
+                  disabled={locked || !hasSelection}
+                  onPress={() => cyclePutt(player.id, 'c1Putt')}
+                  style={({ pressed }) => [
+                    styles.statChipBtn,
+                    {
+                      backgroundColor:
+                        c1Putt === 'made'
+                          ? colors.birdieBg
+                          : c1Putt === 'miss'
+                            ? colors.bogeyBg
+                            : colors.surfaceAlt,
+                      borderColor:
+                        c1Putt === 'made'
+                          ? colors.birdieBorder
+                          : c1Putt === 'miss'
+                            ? colors.bogeyBorder
+                            : colors.border,
+                    },
+                    (locked || !hasSelection || pressed) && shared.dim,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statChipText,
+                      {
+                        color:
+                          c1Putt === 'made'
+                            ? colors.birdieText
+                            : c1Putt === 'miss'
+                              ? colors.bogeyText
+                              : colors.muted,
+                      },
+                    ]}
+                  >
+                    {c1Putt === 'made' ? 'C1 ✓' : c1Putt === 'miss' ? 'C1 ✗' : 'C1'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Circle 2 putt for ${player.name}, ${c2Putt ?? 'unset'}`}
+                  accessibilityState={{ disabled: locked || !hasSelection }}
+                  disabled={locked || !hasSelection}
+                  onPress={() => cyclePutt(player.id, 'c2Putt')}
+                  style={({ pressed }) => [
+                    styles.statChipBtn,
+                    {
+                      backgroundColor:
+                        c2Putt === 'made'
+                          ? colors.birdieBg
+                          : c2Putt === 'miss'
+                            ? colors.bogeyBg
+                            : colors.surfaceAlt,
+                      borderColor:
+                        c2Putt === 'made'
+                          ? colors.birdieBorder
+                          : c2Putt === 'miss'
+                            ? colors.bogeyBorder
+                            : colors.border,
+                    },
+                    (locked || !hasSelection || pressed) && shared.dim,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statChipText,
+                      {
+                        color:
+                          c2Putt === 'made'
+                            ? colors.birdieText
+                            : c2Putt === 'miss'
+                              ? colors.bogeyText
+                              : colors.muted,
+                      },
+                    ]}
+                  >
+                    {c2Putt === 'made' ? 'C2 ✓' : c2Putt === 'miss' ? 'C2 ✗' : 'C2'}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`OB penalties for ${player.name}, ${obCount}`}
+                  accessibilityState={{ disabled: locked || !hasSelection }}
+                  disabled={locked || !hasSelection}
+                  onPress={() => cycleOb(player.id)}
+                  style={({ pressed }) => [
+                    styles.statChipBtn,
+                    {
+                      backgroundColor: obCount > 0 ? colors.dangerSoft : colors.surfaceAlt,
+                      borderColor: obCount > 0 ? colors.danger : colors.border,
+                    },
+                    (locked || !hasSelection || pressed) && shared.dim,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statChipText,
+                      { color: obCount > 0 ? colors.danger : colors.muted },
+                    ]}
+                  >
+                    {obCount > 0 ? `OB +${obCount}` : 'OB'}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
           </View>
         );
       })}
@@ -1576,9 +1780,32 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     padding: 14,
+    gap: 10,
+  },
+  playerTopRow: {
     flexDirection: 'row',
     gap: 10,
     alignItems: 'center',
+  },
+  statsStrip: {
+    flexDirection: 'row',
+    gap: 6,
+    borderTopWidth: 1,
+    paddingTop: 10,
+  },
+  statChipBtn: {
+    flex: 1,
+    minHeight: 34,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
+  },
+  statChipText: {
+    fontSize: 12,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   playerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 3 },
   playerName: { fontSize: 17, fontWeight: '700', flexShrink: 1 },
