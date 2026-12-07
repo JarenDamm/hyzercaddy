@@ -1,0 +1,4 @@
+# Minimal Supabase CLI configuration for linked remote migrations.
+# Local CLI commands and GitHub Actions (`supabase link` / `supabase db push`)
+# read `supabase/migrations/` using this project identifier.
+project_id = "hyzercaddy"
