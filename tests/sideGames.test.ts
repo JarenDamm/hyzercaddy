@@ -5,14 +5,18 @@ import {
   setScore,
 } from '../src/round';
 import {
+  activeBonusAceHoleForCourse,
   addAcePotContribution,
   adjustAcePotBalance,
+  adjustBonusAcePotBalance,
   computeMatchPlayStandings,
   computeSkinsStandings,
   createEmptyAcePotState,
+  drawBonusAceHole,
   formatAcePotClaimSummary,
   parseAcePotState,
   recordAcePotPayout,
+  toggleBonusAceEligibleHole,
 } from '../src/sideGames';
 
 test('computeSkinsStandings handles pushes, carry-overs, shotgun play order, and dollar values', () => {
@@ -123,4 +127,64 @@ test('Ace Pot accumulates carry-over contributions and splits multi-winner payou
   const reparsed = parseAcePotState(JSON.stringify(pot));
   expect(reparsed.balance).toBe(20);
   expect(reparsed.history).toHaveLength(1);
+});
+
+test('draws random Bonus Ace Hole from eligible holes and pays out bonus pool only on Bonus Ace Hole hits', () => {
+  let id = 0;
+  let pot = createEmptyAcePotState();
+  pot = adjustAcePotBalance(pot, 100);
+  pot = adjustBonusAcePotBalance(pot, 50);
+
+  // Exclude Hole 1 (index 0) and Hole 2 (index 1), leaving only Hole 3 eligible.
+  pot = toggleBonusAceEligibleHole(pot, sampleCourse, 0);
+  pot = toggleBonusAceEligibleHole(pot, sampleCourse, 1);
+  pot = drawBonusAceHole(pot, sampleCourse, () => 0.0);
+
+  expect(activeBonusAceHoleForCourse(pot, sampleCourse.id)).toEqual({
+    holeIndex: 2,
+    holeNumber: 3,
+  });
+
+  // Ace on non-bonus Hole 1 pays standard pool ($100) and leaves $50 bonus pool untouched.
+  const afterNormalAce = recordAcePotPayout(pot, {
+    winners: ['Sam'],
+    courseName: sampleCourse.name,
+    holeNumber: 1,
+    newId: () => `a-${++id}`,
+  });
+  expect(afterNormalAce.balance).toBe(0);
+  expect(afterNormalAce.bonusBalance).toBe(50);
+  expect(afterNormalAce.history[0]?.isBonusHole).toBeUndefined();
+
+  // Ace on tonight's Bonus Ace Hole 3 pays standard ($100) + bonus ($50) = $150!
+  const afterBonusAce = recordAcePotPayout(pot, {
+    winners: ['Taylor'],
+    courseName: sampleCourse.name,
+    holeNumber: 3,
+    newId: () => `a-${++id}`,
+  });
+  expect(afterBonusAce.balance).toBe(0);
+  expect(afterBonusAce.bonusBalance).toBe(0);
+  expect(afterBonusAce.history[0]).toMatchObject({
+    payoutTotal: 150,
+    bonusPayoutTotal: 50,
+    isBonusHole: true,
+    holeNumber: 3,
+  });
+  expect(formatAcePotClaimSummary(afterBonusAce.history[0]!)).toContain('★ BONUS ACE (+$50)');
+
+  // Bonus Ace hole persists cleanly through parseAcePotState & Round decodeRound.
+  const reparsed = parseAcePotState(JSON.stringify(pot));
+  expect(activeBonusAceHoleForCourse(reparsed, sampleCourse.id)).toEqual({
+    holeIndex: 2,
+    holeNumber: 3,
+  });
+  const round = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Taylor'],
+    mode: 'fixed',
+    bonusAceHoleIndex: 2,
+    newId: () => `r-${++id}`,
+  });
+  expect(decodeRound(JSON.stringify(round)).bonusAceHoleIndex).toBe(2);
 });

@@ -233,6 +233,7 @@ export function ScorecardScreen({
   const teeOrder = teeOrderForHole(round, round.currentHole);
   const playerMap = new Map(round.players.map((p) => [p.id, p]));
   const isCtpHole = round.ctpHoleIndices.includes(round.currentHole);
+  const isBonusAceHole = round.bonusAceHoleIndex === round.currentHole;
   const holeCtpReports = isCtpHole
     ? round.ctpReports.filter((r) => r.holeIndex === round.currentHole)
     : [];
@@ -721,6 +722,22 @@ export function ScorecardScreen({
               onPress={() => setManualState(null)}
             />
           </View>
+        </View>
+      )}
+
+      {isBonusAceHole && (
+        <View
+          style={[
+            styles.bonusAceBanner,
+            { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+          ]}
+        >
+          <Text style={[styles.bonusAceTitle, { color: colors.accentSoftText }]}>
+            ★ BONUS ACE POT HOLE
+          </Text>
+          <Text style={[styles.bonusAceText, { color: colors.text }]}>
+            Hole {hole.number} is tonight’s designated Bonus Ace Hole for a bigger Ace payout!
+          </Text>
         </View>
       )}
 
@@ -1642,4 +1659,13 @@ const styles = StyleSheet.create({
   sideGameEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
   sideGamePot: { fontSize: 11, fontWeight: '800' },
   sideGameLine: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  bonusAceBanner: {
+    borderWidth: 1.5,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 2,
+  },
+  bonusAceTitle: { fontSize: 11, fontWeight: '900', letterSpacing: 0.7 },
+  bonusAceText: { fontSize: 13, fontWeight: '700' },
 });

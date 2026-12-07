@@ -422,6 +422,14 @@ export function mergePersonalBackups(
   const mergedAcePot: AcePotState = {
     balance: localAce.balance > 0 ? localAce.balance : remoteAce.balance,
     buyInPerPlayer: localAce.buyInPerPlayer || remoteAce.buyInPerPlayer,
+    bonusBalance: localAce.bonusBalance > 0 ? localAce.bonusBalance : remoteAce.bonusBalance,
+    bonusHoleCourseId: localAce.bonusHoleCourseId ?? remoteAce.bonusHoleCourseId,
+    bonusHoleIndex: localAce.bonusHoleIndex ?? remoteAce.bonusHoleIndex,
+    bonusHoleNumber: localAce.bonusHoleNumber ?? remoteAce.bonusHoleNumber,
+    bonusEligibleByCourse: {
+      ...remoteAce.bonusEligibleByCourse,
+      ...localAce.bonusEligibleByCourse,
+    },
     history: Array.from(aceClaimMap.values()).sort(
       (a, b) => parseTimestampMs(b.dateIso) - parseTimestampMs(a.dateIso),
     ),

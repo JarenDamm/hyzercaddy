@@ -59,6 +59,7 @@ import {
   type PersonalSyncResult,
 } from './src/personalSync';
 import {
+  activeBonusAceHoleForCourse,
   createEmptyAcePotState,
   parseAcePotState,
   type AcePotState,
@@ -785,6 +786,7 @@ function ScorecardShell({
     mode: RoundMode,
     ctpHoleIndices?: number[],
     liveLeague?: RoundLiveLeagueLink | null,
+    bonusAceHoleIndex?: number | null,
   ) {
     const nextRound = createRoundFromCourse({
       course,
@@ -795,6 +797,7 @@ function ScorecardShell({
       ctpHoleIndices,
       liveLeague,
       sideGame: payload.sideGame,
+      bonusAceHoleIndex,
       mode,
       newId,
     });
@@ -864,6 +867,7 @@ function ScorecardShell({
   ) {
     const names = card.teams.flatMap((t) => t.members);
     const liveLink = resolveHostedLiveLink('doubles', course.id, card.startingHoleIndex);
+    const bonusHoleIdx = activeBonusAceHoleForCourse(acePot, course.id)?.holeIndex ?? null;
     handleStartRound(
       course,
       {
@@ -875,6 +879,7 @@ function ScorecardShell({
       mode,
       ctpHoleIndices,
       liveLink,
+      bonusHoleIdx,
     );
   }
 
@@ -885,6 +890,7 @@ function ScorecardShell({
     ctpHoleIndices: number[],
   ) {
     const liveLink = resolveHostedLiveLink('bag-tags', course.id, card.startingHoleIndex);
+    const bonusHoleIdx = activeBonusAceHoleForCourse(acePot, course.id)?.holeIndex ?? null;
     handleStartRound(
       course,
       {
@@ -895,6 +901,7 @@ function ScorecardShell({
       mode,
       ctpHoleIndices,
       liveLink,
+      bonusHoleIdx,
     );
   }
 
