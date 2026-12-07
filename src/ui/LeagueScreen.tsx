@@ -35,6 +35,8 @@ import {
   type LiveLeagueStatus,
   type PublishLiveLeaguePayload,
 } from '../liveLeague';
+import type { AcePotState } from '../sideGames';
+import { AcePotCard } from './AcePotCard';
 import { BagTagPanel } from './BagTagPanel';
 import { DirectorLiveControlsBox } from './DirectorLiveControlsBox';
 import { LiveLeagueScanModal } from './LiveLeagueScanModal';
@@ -52,6 +54,7 @@ type Props = {
   bagTagState: BagTagLeagueState;
   leagueTemplates: LeagueTemplate[];
   leagueArchive: LeagueEventArchiveRecord[];
+  acePot: AcePotState;
   liveLeagueState: LiveLeagueLocalState;
   liveConfigured: boolean;
   liveSyncing: boolean;
@@ -61,6 +64,7 @@ type Props = {
   rng?: () => number;
   onUpdateLeagueEvent: (updater: (current: LeagueEventState) => LeagueEventState) => void;
   onUpdateBagTagState: (updater: (current: BagTagLeagueState) => BagTagLeagueState) => void;
+  onUpdateAcePot: (updater: (current: AcePotState) => AcePotState) => void;
   onSaveLeagueTemplate: (template: LeagueTemplate) => void;
   onDeleteLeagueTemplate: (templateId: string) => void;
   onArchiveLeagueEvent: (record: LeagueEventArchiveRecord) => void;
@@ -102,6 +106,7 @@ export function LeagueScreen({
   bagTagState,
   leagueTemplates,
   leagueArchive,
+  acePot,
   liveLeagueState,
   liveConfigured,
   liveSyncing,
@@ -111,6 +116,7 @@ export function LeagueScreen({
   rng = Math.random,
   onUpdateLeagueEvent,
   onUpdateBagTagState,
+  onUpdateAcePot,
   onSaveLeagueTemplate,
   onDeleteLeagueTemplate,
   onArchiveLeagueEvent,
@@ -476,6 +482,17 @@ export function LeagueScreen({
         value={leagueMode}
         disabled={locked}
         onChange={setLeagueMode}
+      />
+
+      <AcePotCard
+        role={role}
+        courseName={selectedCourse.name}
+        attendeeNames={leagueEvent.attendees.map((a) => a.name.trim()).filter(Boolean)}
+        paidAttendeeCount={paidCount}
+        acePot={acePot}
+        locked={locked}
+        newId={newId}
+        onUpdateAcePot={onUpdateAcePot}
       />
 
       {role === 'director' && (

@@ -58,6 +58,7 @@ import {
   formatLiveSyncStatus,
   type LiveLeagueEventSnapshot,
 } from '../liveLeague';
+import { computeMatchPlayStandings, computeSkinsStandings } from '../sideGames';
 import { LiveLeagueStandingsPanel } from './LiveLeagueStandingsPanel';
 import { ScorecardGridModal } from './ScorecardGridModal';
 import {
@@ -268,6 +269,12 @@ export function ScorecardScreen({
     teeId: hole.tee?.id ?? null,
     basketId: hole.basket?.id ?? null,
   });
+  const skinsStanding =
+    round.sideGame?.type === 'skins'
+      ? computeSkinsStandings(round, round.sideGame.skinValue)
+      : null;
+  const matchPlayStanding =
+    round.sideGame?.type === 'match-play' ? computeMatchPlayStandings(round) : null;
 
   const liveLink = round.liveLeague ?? null;
   const matchedLiveCard =
@@ -1091,6 +1098,50 @@ export function ScorecardScreen({
         </Text>
       )}
 
+      {/* Live Skins / Match Play Side Game Banner */}
+      {skinsStanding && (
+        <View
+          style={[
+            styles.sideGameBox,
+            { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+          ]}
+        >
+          <View style={shared.rowBetween}>
+            <Text style={[styles.sideGameEyebrow, { color: colors.accentSoftText }]}>
+              SKINS GAME
+              {skinsStanding.skinValue > 0 ? ` · $${skinsStanding.skinValue}/SKIN` : ''}
+            </Text>
+            <Text style={[styles.sideGamePot, { color: colors.accentSoftText }]}>
+              {skinsStanding.skinsOnTheLine}{' '}
+              {skinsStanding.skinsOnTheLine === 1 ? 'skin' : 'skins'} on the line
+              {skinsStanding.currentCarryOver > 0 ? ` (${skinsStanding.currentCarryOver} pushed)` : ''}
+            </Text>
+          </View>
+          <Text style={[styles.sideGameLine, { color: colors.text }]}>
+            {skinsStanding.perPlayer
+              .map(
+                (p) =>
+                  `${p.playerName}: ${p.skins}${skinsStanding.skinValue > 0 ? ` ($${p.value.toFixed(0)})` : ''}`,
+              )
+              .join('  ·  ')}
+          </Text>
+        </View>
+      )}
+
+      {matchPlayStanding && (
+        <View
+          style={[
+            styles.sideGameBox,
+            { backgroundColor: colors.secondaryBg, borderColor: colors.primary },
+          ]}
+        >
+          <Text style={[styles.sideGameEyebrow, { color: colors.primary }]}>MATCH PLAY</Text>
+          <Text style={[styles.sideGameLine, { color: colors.text }]}>
+            {matchPlayStanding.statusText}
+          </Text>
+        </View>
+      )}
+
       {/* Scorecard Section Header */}
       <View style={shared.rowBetween}>
         <View>
@@ -1581,4 +1632,14 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   holeStatsSummary: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  sideGameBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 3,
+  },
+  sideGameEyebrow: { fontSize: 10, fontWeight: '900', letterSpacing: 0.7 },
+  sideGamePot: { fontSize: 11, fontWeight: '800' },
+  sideGameLine: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

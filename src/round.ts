@@ -72,6 +72,10 @@ export type RoundLiveLeagueLink = {
   clientVersion: number;
 };
 
+export type RoundSideGame =
+  | { type: 'skins'; skinValue: number }
+  | { type: 'match-play' };
+
 export type Round = {
   schemaVersion: 2;
   id: string;
@@ -89,6 +93,7 @@ export type Round = {
   ctpHoleIndices: number[];
   ctpReports: CtpReport[];
   liveLeague?: RoundLiveLeagueLink | null;
+  sideGame?: RoundSideGame | null;
 };
 
 export type CreateRoundOptions = {
@@ -100,6 +105,7 @@ export type CreateRoundOptions = {
   startingHole?: number;
   ctpHoleIndices?: number[];
   liveLeague?: RoundLiveLeagueLink | null;
+  sideGame?: RoundSideGame | null;
   newId: () => string;
   now?: Date;
 };
@@ -113,6 +119,7 @@ export type CreateRoundFromLayoutOptions = {
   startingHole?: number;
   ctpHoleIndices?: number[];
   liveLeague?: RoundLiveLeagueLink | null;
+  sideGame?: RoundSideGame | null;
   newId: () => string;
   now?: Date;
 };
@@ -311,6 +318,7 @@ export function createRoundFromCourse({
   startingHole = 0,
   ctpHoleIndices,
   liveLeague,
+  sideGame,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -379,6 +387,7 @@ export function createRoundFromCourse({
     ctpHoleIndices: validCtpHoles,
     ctpReports: [],
     ...(liveLeague ? { liveLeague: { ...liveLeague } } : {}),
+    ...(sideGame ? { sideGame: { ...sideGame } } : {}),
   };
 }
 
@@ -391,6 +400,7 @@ export function createRoundFromLayout({
   startingHole = 0,
   ctpHoleIndices,
   liveLeague,
+  sideGame,
   newId,
   now = new Date(),
 }: CreateRoundFromLayoutOptions): Round {
@@ -467,6 +477,7 @@ export function createRoundFromLayout({
     ctpHoleIndices: validCtpHoles,
     ctpReports: [],
     ...(liveLeague ? { liveLeague: { ...liveLeague } } : {}),
+    ...(sideGame ? { sideGame: { ...sideGame } } : {}),
   };
 }
 
@@ -1324,6 +1335,22 @@ export function decodeRound(json: string): Round {
         }
       : undefined;
 
+  const rawSideGame = round.sideGame;
+  const decodedSideGame: RoundSideGame | undefined =
+    isObject(rawSideGame) && rawSideGame.type === 'match-play'
+      ? { type: 'match-play' }
+      : isObject(rawSideGame) && rawSideGame.type === 'skins'
+        ? {
+            type: 'skins',
+            skinValue:
+              typeof rawSideGame.skinValue === 'number' &&
+              Number.isFinite(rawSideGame.skinValue) &&
+              rawSideGame.skinValue >= 0
+                ? rawSideGame.skinValue
+                : 0,
+          }
+        : undefined;
+
   return {
     ...(round as Round),
     format: (round.format as RoundFormat | undefined) ?? 'singles',
@@ -1332,6 +1359,7 @@ export function decodeRound(json: string): Round {
     ctpHoleIndices: Array.from(new Set(rawCtpHoles)).sort((a, b) => a - b),
     ctpReports: rawCtpReports,
     ...(decodedLiveLeague ? { liveLeague: decodedLiveLeague } : {}),
+    ...(decodedSideGame ? { sideGame: decodedSideGame } : {}),
     holes: (round.holes as RoundHole[]).map((hole) => ({
       ...hole,
       obNotes: hole.obNotes ?? '',

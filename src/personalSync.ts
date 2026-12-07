@@ -23,6 +23,12 @@ import {
   type LeagueTemplate,
 } from './league';
 import { decodeRound, type Round } from './round';
+import {
+  createEmptyAcePotState,
+  parseAcePotState,
+  type AcePotClaim,
+  type AcePotState,
+} from './sideGames';
 import type { AuthSession } from './secureSession';
 
 export type PersonalBackupPayload = {
@@ -37,6 +43,7 @@ export type PersonalBackupPayload = {
   bagTagState: BagTagLeagueState;
   leagueTemplates?: LeagueTemplate[];
   leagueArchive?: LeagueEventArchiveRecord[];
+  acePot?: AcePotState;
 };
 
 export type RemotePersonalBackup = {
@@ -170,6 +177,8 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
     obj.leagueArchive !== undefined
       ? parseLeagueEventArchive(JSON.stringify(obj.leagueArchive))
       : [];
+  const acePot =
+    obj.acePot !== undefined ? parseAcePotState(JSON.stringify(obj.acePot)) : createEmptyAcePotState();
 
   return {
     schemaVersion: 1,
@@ -183,6 +192,7 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
     bagTagState,
     leagueTemplates,
     leagueArchive,
+    acePot,
   };
 }
 
@@ -401,6 +411,22 @@ export function mergePersonalBackups(
     (a, b) => parseTimestampMs(b.dateIso) - parseTimestampMs(a.dateIso),
   );
 
+  // 9. League Ace Pot (union payout history by id; keep local balance if > 0 else remote)
+  const localAce = local.acePot ?? createEmptyAcePotState();
+  const remoteAce = remote.acePot ?? createEmptyAcePotState();
+  const aceClaimMap = new Map<string, AcePotClaim>();
+  for (const c of localAce.history) aceClaimMap.set(c.id, c);
+  for (const rc of remoteAce.history) {
+    if (!aceClaimMap.has(rc.id)) aceClaimMap.set(rc.id, rc);
+  }
+  const mergedAcePot: AcePotState = {
+    balance: localAce.balance > 0 ? localAce.balance : remoteAce.balance,
+    buyInPerPlayer: localAce.buyInPerPlayer || remoteAce.buyInPerPlayer,
+    history: Array.from(aceClaimMap.values()).sort(
+      (a, b) => parseTimestampMs(b.dateIso) - parseTimestampMs(a.dateIso),
+    ),
+  };
+
   return {
     merged: {
       schemaVersion: 1,
@@ -414,6 +440,7 @@ export function mergePersonalBackups(
       bagTagState: mergedBagTagState,
       leagueTemplates: mergedTemplates,
       leagueArchive: mergedArchive,
+      acePot: mergedAcePot,
     },
     stats: {
       addedCourses,

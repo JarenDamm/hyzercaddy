@@ -9,6 +9,7 @@ import {
   type DoublesTeamInput,
   type RoundFormat,
   type RoundMode,
+  type RoundSideGame,
   type SoloRule,
 } from '../round';
 import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
@@ -19,12 +20,14 @@ type Selection =
   | { kind: 'layout'; layout: PredefinedLayout };
 
 type TeamSetupMode = 'randomize' | 'manual';
+type SideGameChoice = 'none' | 'skins' | 'match-play';
 
 export type StartRoundPayload = {
   names: string[];
   format: RoundFormat;
   teams?: DoublesTeamInput[];
   startingHole?: number;
+  sideGame?: RoundSideGame | null;
 };
 
 type Props = {
@@ -67,6 +70,8 @@ export function RoundSetupScreen({
   const [drawnTeams, setDrawnTeams] = useState<DoublesTeamInput[] | null>(null);
   const [manualTeams, setManualTeams] = useState<DoublesTeamInput[]>([{ members: [] }, { members: [] }]);
   const [activeTeamIndex, setActiveTeamIndex] = useState(0);
+  const [sideGameChoice, setSideGameChoice] = useState<SideGameChoice>('none');
+  const [skinValueText, setSkinValueText] = useState('');
   const [formError, setFormError] = useState('');
 
   const selectedLayoutInspection =
@@ -205,13 +210,39 @@ export function RoundSetupScreen({
       return;
     }
 
+    const resolvedSideGame: RoundSideGame | null =
+      sideGameChoice === 'match-play'
+        ? { type: 'match-play' }
+        : sideGameChoice === 'skins'
+          ? {
+              type: 'skins',
+              skinValue:
+                Number.isFinite(Number(skinValueText.trim())) && Number(skinValueText.trim()) > 0
+                  ? Number(skinValueText.trim())
+                  : 0,
+            }
+          : null;
+
     let payload: StartRoundPayload;
     if (format === 'singles') {
       if (!names.length || names.some((n) => !n.trim())) {
         setFormError('Enter a name for every player.');
         return;
       }
-      payload = { names, format: 'singles', startingHole: effectiveStartingHole };
+      if (sideGameChoice === 'match-play' && names.length !== 2) {
+        setFormError('Match Play requires exactly 2 players.');
+        return;
+      }
+      if (sideGameChoice === 'skins' && names.length < 2) {
+        setFormError('Skins requires at least 2 players.');
+        return;
+      }
+      payload = {
+        names,
+        format: 'singles',
+        startingHole: effectiveStartingHole,
+        sideGame: resolvedSideGame,
+      };
     } else {
       if (roster.length < 2) {
         setFormError('Enter at least 2 players for doubles.');
@@ -222,11 +253,16 @@ export function RoundSetupScreen({
           setFormError('Tap "Randomize teams" to draw teams before starting.');
           return;
         }
+        if (sideGameChoice === 'match-play' && drawnTeams.length !== 2) {
+          setFormError('Match Play requires exactly 2 doubles teams.');
+          return;
+        }
         payload = {
           names: roster,
           format: 'doubles',
           teams: drawnTeams,
           startingHole: effectiveStartingHole,
+          sideGame: resolvedSideGame,
         };
       } else {
         if (unassignedRoster.length > 0) {
@@ -238,11 +274,16 @@ export function RoundSetupScreen({
           setFormError('Create at least one team before starting.');
           return;
         }
+        if (sideGameChoice === 'match-play' && populated.length !== 2) {
+          setFormError('Match Play requires exactly 2 doubles teams.');
+          return;
+        }
         payload = {
           names: roster,
           format: 'doubles',
           teams: populated,
           startingHole: effectiveStartingHole,
+          sideGame: resolvedSideGame,
         };
       }
     }
@@ -409,6 +450,47 @@ export function RoundSetupScreen({
               </Text>
             )}
           </>
+        )}
+
+        <View style={[shared.rowBetween, styles.sectionGap]}>
+          <Text style={shared.sectionTitle}>Side game (optional)</Text>
+        </View>
+        <SegmentedControl<SideGameChoice>
+          options={[
+            { value: 'none', label: 'None' },
+            { value: 'skins', label: 'Skins' },
+            { value: 'match-play', label: 'Match Play' },
+          ]}
+          value={sideGameChoice}
+          disabled={locked}
+          onChange={(val) => {
+            setSideGameChoice(val);
+            setFormError('');
+          }}
+        />
+        {sideGameChoice === 'skins' && (
+          <View style={shared.row}>
+            <TextInput
+              accessibilityLabel="Skin value"
+              placeholder="$/skin (optional)"
+              placeholderTextColor={colors.muted}
+              keyboardType="decimal-pad"
+              returnKeyType="done"
+              value={skinValueText}
+              editable={!locked}
+              style={[shared.input, styles.skinInput]}
+              onChangeText={setSkinValueText}
+            />
+            <Text style={[shared.caption, shared.flex]}>
+              Lowest outright score wins the hole; ties push and carry over!
+            </Text>
+          </View>
+        )}
+        {sideGameChoice === 'match-play' && (
+          <Text style={shared.caption}>
+            Head-to-head match play for 2 players or 2 doubles teams (tracks UP, Dormie &amp; early
+            wins).
+          </Text>
         )}
       </View>
 
@@ -693,6 +775,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   startHoleText: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  skinInput: { maxWidth: 135 },
   recentWrap: { gap: 6 },
   nameRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   remove: { minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' },
