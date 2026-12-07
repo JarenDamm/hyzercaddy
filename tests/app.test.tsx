@@ -937,3 +937,58 @@ test('courses can be shared as an offline QR code and imported via course code o
   );
   expect(await screen.findByText('Cedar Creek Transfer')).toBeVisible();
 });
+
+test('bag tag league issues tags, previews and publishes cards, and applies tie-broken tag swaps', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} />);
+  await fireEvent.press(await screen.findByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Bag Tags'));
+  await fireEvent.press(await screen.findByLabelText('Open Director bag tag setup'));
+
+  // Issue tags 4, 5, 18, 20.
+  for (const [name, tag] of [
+    ['Alex', '4'],
+    ['Taylor', '5'],
+    ['Sam', '18'],
+    ['Jordan', '20'],
+  ] as const) {
+    await fireEvent.changeText(screen.getByLabelText('New bag tag player name'), name);
+    await fireEvent.changeText(screen.getByLabelText('Issued tag number'), tag);
+    await fireEvent.press(screen.getByLabelText('Issue bag tag'));
+  }
+
+  // Check in all 4 with physical tags and generate cards.
+  for (const name of ['Alex', 'Taylor', 'Sam', 'Jordan']) {
+    await fireEvent.press(screen.getByLabelText(`Check in ${name} with tag`));
+  }
+  await fireEvent.press(screen.getByLabelText('Generate bag tag cards'));
+  expect(await screen.findByText('CARD PREVIEW · NOT PUBLISHED')).toBeVisible();
+
+  // Unpublished preview is hidden from Player view until Director publishes.
+  await fireEvent.press(screen.getByLabelText('Player'));
+  expect(await screen.findByText('No published bag tag cards yet')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Director'));
+  await fireEvent.press(await screen.findByLabelText('Publish assignments'));
+  expect(await screen.findByText('PUBLISHED TO PLAYERS')).toBeVisible();
+
+  // Enter CONTEXT.md tie-break scores: Taylor (#5)=52, Jordan (#20)=52, Alex (#4)=55, Sam (#18)=55.
+  await fireEvent.changeText(screen.getByLabelText('Round score for Alex'), '55');
+  await fireEvent.changeText(screen.getByLabelText('Round score for Taylor'), '52');
+  await fireEvent.changeText(screen.getByLabelText('Round score for Sam'), '55');
+  await fireEvent.changeText(screen.getByLabelText('Round score for Jordan'), '52');
+
+  expect(await screen.findByText('#5 → #4')).toBeVisible();
+  expect(screen.getByText('#20 → #5')).toBeVisible();
+  expect(screen.getByText('#4 → #18')).toBeVisible();
+  expect(screen.getByText('#18 → #20')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Apply tag swaps & save history'));
+  expect(await screen.findByText(/Applied 4 tag updates/)).toBeVisible();
+
+  // Switch to Player view and verify Tag History reflects the swap.
+  await fireEvent.press(screen.getByLabelText('Player'));
+  expect(await screen.findByText('Taylor (52): #5 → #4')).toBeVisible();
+  expect(screen.getByText('Jordan (52): #20 → #5')).toBeVisible();
+});

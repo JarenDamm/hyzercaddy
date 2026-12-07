@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import type { BagTagCard, BagTagLeagueState } from '../bagTags';
 import { courseReadiness, sampleCourse, type Course } from '../course';
 import {
   collectCtpReportsForCourse,
@@ -18,7 +19,10 @@ import {
   type RoundMode,
   type SoloRule,
 } from '../round';
+import { BagTagPanel } from './BagTagPanel';
 import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
+
+type LeagueMode = 'doubles' | 'bag-tags';
 
 type Props = {
   courses: Course[];
@@ -26,15 +30,23 @@ type Props = {
   recentPlayers: string[];
   savedPriorityHoles: Record<string, number[]>;
   leagueEvent: LeagueEventState;
+  bagTagState: BagTagLeagueState;
   hasActiveRound: boolean;
   locked: boolean;
   newId: () => string;
   rng?: () => number;
   onUpdateLeagueEvent: (updater: (current: LeagueEventState) => LeagueEventState) => void;
+  onUpdateBagTagState: (updater: (current: BagTagLeagueState) => BagTagLeagueState) => void;
   onSavePriorityHoles: (courseId: string, indices: number[]) => void;
   onStartCardRound: (
     course: Course,
     card: LeagueCard,
+    mode: RoundMode,
+    ctpHoleIndices: number[],
+  ) => void;
+  onStartBagTagCardRound: (
+    course: Course,
+    card: BagTagCard,
     mode: RoundMode,
     ctpHoleIndices: number[],
   ) => void;
@@ -46,13 +58,16 @@ export function LeagueScreen({
   recentPlayers,
   savedPriorityHoles,
   leagueEvent,
+  bagTagState,
   hasActiveRound,
   locked,
   newId,
   rng = Math.random,
   onUpdateLeagueEvent,
+  onUpdateBagTagState,
   onSavePriorityHoles,
   onStartCardRound,
+  onStartBagTagCardRound,
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
@@ -66,6 +81,7 @@ export function LeagueScreen({
     playableCourses.find((c) => c.id === leagueEvent.courseId) ?? playableCourses[0] ?? sampleCourse;
 
   const [role, setRole] = useState<LeagueRole>('player');
+  const [leagueMode, setLeagueMode] = useState<LeagueMode>('doubles');
   const [playerSearch, setPlayerSearch] = useState('');
   const [newPlayerName, setNewPlayerName] = useState('');
   const [drawError, setDrawError] = useState('');
@@ -229,7 +245,33 @@ export function LeagueScreen({
         onChange={setRole}
       />
 
-      {role === 'player' ? (
+      <SegmentedControl<LeagueMode>
+        options={[
+          { value: 'doubles', label: 'Doubles & CTP' },
+          { value: 'bag-tags', label: 'Bag Tags' },
+        ]}
+        value={leagueMode}
+        disabled={locked}
+        onChange={setLeagueMode}
+      />
+
+      {leagueMode === 'bag-tags' ? (
+        <BagTagPanel
+          role={role}
+          course={selectedCourse}
+          priorityHoles={priorityHoles}
+          ctpHoleIndices={validCtpHoles}
+          roundMode={leagueEvent.roundMode}
+          rounds={rounds}
+          bagTagState={bagTagState}
+          locked={locked}
+          newId={newId}
+          rng={rng}
+          onSwitchRole={setRole}
+          onUpdateBagTagState={onUpdateBagTagState}
+          onStartBagTagCardRound={onStartBagTagCardRound}
+        />
+      ) : role === 'player' ? (
         <>
           <View style={shared.hero}>
             <Text style={shared.heroTag}>LEAGUE NIGHT · PLAYER VIEW</Text>
