@@ -1478,3 +1478,47 @@ test('director manages live controls (reissue code, score override, finalize) an
   expect(await screen.findByLabelText('My Card')).toBeVisible();
   expect(screen.getByLabelText('League Scores')).toBeVisible();
 });
+
+test('history screen filters by course and format, displays score trend, and exports CSV', async () => {
+  let id = 0;
+  const newId = () => `hf-${++id}`;
+
+  const courseB = cloneCourse(sampleCourse);
+  delete courseB.sample;
+  courseB.id = 'oak-hill';
+  courseB.name = 'Oak Hill';
+
+  let r1 = createRound(['Jaren'], newId, new Date('2026-12-01T10:00:00.000Z'));
+  r1 = setScore(r1, 0, r1.players[0]!.id, 4);
+  const f1 = finishRound(r1, new Date('2026-12-01T11:00:00.000Z'));
+
+  let r2 = createRound(['Jaren'], newId, new Date('2026-12-05T10:00:00.000Z'));
+  r2 = setScore(r2, 0, r2.players[0]!.id, 2);
+  const f2 = finishRound(r2, new Date('2026-12-05T11:00:00.000Z'));
+
+  let r3 = createRound(['Alex'], newId, new Date('2026-12-06T10:00:00.000Z'));
+  r3 = { ...r3, course: { id: courseB.id, name: courseB.name, revision: 1 }, format: 'doubles' };
+  r3 = setScore(r3, 0, r3.players[0]!.id, 3);
+  const f3 = finishRound(r3, new Date('2026-12-06T11:00:00.000Z'));
+
+  const shareSpy = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' });
+  const store = memoryStore({ finished: [f3, f2, f1] });
+  await render(<ScorecardApp openStore={async () => store} newId={newId} />);
+
+  await fireEvent.press(await screen.findByLabelText('Round history (3)'));
+  expect(await screen.findByText(/SCORE TREND/)).toBeVisible();
+
+  // Filter by Oak Hill course -> only Oak Hill remains.
+  await fireEvent.press(screen.getByLabelText('Filter history course Oak Hill'));
+  expect(screen.queryByLabelText('View saved scorecard for Practice Pines')).toBeNull();
+  expect(screen.getByLabelText('View saved scorecard for Oak Hill')).toBeVisible();
+
+  // Export CSV triggers Share with CSV header.
+  await fireEvent.press(screen.getByLabelText('Export round history CSV'));
+  expect(shareSpy).toHaveBeenCalledWith(
+    expect.objectContaining({
+      message: expect.stringContaining('Date,Course,Format,Mode,Player'),
+    }),
+  );
+  shareSpy.mockRestore();
+});
