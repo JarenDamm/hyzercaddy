@@ -153,6 +153,19 @@ export type LiveSyncStatusInfo = {
   detail: string;
 };
 
+export const LIVE_LEAGUE_QR_PREFIX = 'HCL1:';
+
+export type DecodedLiveLeagueQr = {
+  eventCode: string;
+  cardCode?: string;
+};
+
+export type ReissueCardCodeResult = {
+  cardId: string;
+  scorekeeperCode: string;
+  snapshot: LiveLeagueEventSnapshot;
+};
+
 export interface LiveLeagueClient {
   readonly configured: boolean;
   publishEvent(
@@ -177,10 +190,43 @@ export interface LiveLeagueClient {
     status?: LiveLeagueStatus;
     session?: AuthSession | null;
   }): Promise<LiveLeagueEventSnapshot>;
+  reissueCardCode(input: {
+    eventCode: string;
+    cardId: string;
+    directorSecret: string;
+    session?: AuthSession | null;
+  }): Promise<ReissueCardCodeResult>;
+  directorOverrideCardScores(input: {
+    eventCode: string;
+    cardId: string;
+    directorSecret: string;
+    scores: LiveCardParticipantScore[];
+    session?: AuthSession | null;
+  }): Promise<LiveLeagueEventSnapshot>;
 }
 
 export function normalizeLeagueCode(raw: string): string {
   return raw.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+}
+
+export function encodeLiveLeagueQr(eventCode: string, cardCode?: string): string {
+  const cleanEvent = normalizeLeagueCode(eventCode);
+  const cleanCard = cardCode ? normalizeLeagueCode(cardCode) : '';
+  return cleanCard
+    ? `${LIVE_LEAGUE_QR_PREFIX}${cleanEvent}:${cleanCard}`
+    : `${LIVE_LEAGUE_QR_PREFIX}${cleanEvent}`;
+}
+
+export function decodeLiveLeagueQr(raw: string): DecodedLiveLeagueQr | null {
+  const trimmed = raw.trim().replace(/\s+/g, '');
+  if (!trimmed.toUpperCase().startsWith(LIVE_LEAGUE_QR_PREFIX)) return null;
+  const body = trimmed.slice(LIVE_LEAGUE_QR_PREFIX.length);
+  const parts = body.split(':').map(normalizeLeagueCode).filter(Boolean);
+  if (parts.length === 0 || parts[0]!.length < 4) return null;
+  if (parts.length >= 2 && parts[1]!.length >= 4) {
+    return { eventCode: parts[0]!, cardCode: parts[1]! };
+  }
+  return { eventCode: parts[0]! };
 }
 
 export function createEmptyLiveLeagueLocalState(): LiveLeagueLocalState {
@@ -855,6 +901,49 @@ export function createSupabaseLiveLeagueClient(
       const snapshot = parseSnapshotObject(result, new Date().toISOString());
       if (!snapshot) {
         throw new Error('Director update response was empty.');
+      }
+      return snapshot;
+    },
+
+    async reissueCardCode(input) {
+      const result = await callRpc(
+        'reissue_live_card_code',
+        {
+          p_event_code: normalizeLeagueCode(input.eventCode),
+          p_card_id: input.cardId,
+          p_director_secret: input.directorSecret,
+        },
+        input.session,
+      );
+      if (!result || typeof result !== 'object') {
+        throw new Error('Reissue card code response was empty.');
+      }
+      const obj = result as Record<string, unknown>;
+      const snapshot = parseSnapshotObject(obj.snapshot, new Date().toISOString());
+      if (!snapshot || typeof obj.cardId !== 'string' || typeof obj.scorekeeperCode !== 'string') {
+        throw new Error('Reissue card code response was incomplete.');
+      }
+      return {
+        cardId: obj.cardId,
+        scorekeeperCode: normalizeLeagueCode(obj.scorekeeperCode),
+        snapshot,
+      };
+    },
+
+    async directorOverrideCardScores(input) {
+      const result = await callRpc(
+        'director_override_live_card_scores',
+        {
+          p_event_code: normalizeLeagueCode(input.eventCode),
+          p_card_id: input.cardId,
+          p_director_secret: input.directorSecret,
+          p_scores: input.scores,
+        },
+        input.session,
+      );
+      const snapshot = parseSnapshotObject(result, new Date().toISOString());
+      if (!snapshot) {
+        throw new Error('Director score override response was empty.');
       }
       return snapshot;
     },

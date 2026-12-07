@@ -40,9 +40,11 @@ import {
   defaultLiveLeagueClient,
   enqueueLiveSyncItem,
   parseLiveLeagueLocalState,
+  type LiveCardParticipantScore,
   type LiveLeagueClient,
   type LiveLeagueEventSnapshot,
   type LiveLeagueLocalState,
+  type LiveLeagueStatus,
   type LiveLeagueSyncQueueItem,
   type PublishLiveLeaguePayload,
 } from './src/liveLeague';
@@ -650,6 +652,81 @@ function ScorecardShell({
       })
       .then((fresh) => applyLiveSnapshotToState(fresh))
       .catch(() => undefined);
+  }
+
+  async function handleToggleLiveEventStatus(nextStatus: LiveLeagueStatus) {
+    const hosted = liveLeagueStateRef.current.hosted;
+    if (!hosted || !liveLeagueClient.configured) {
+      throw new Error('No live league event is currently hosted on this device.');
+    }
+    setLiveLeagueSyncing(true);
+    try {
+      const fresh = await liveLeagueClient.updateDirectorState({
+        eventCode: hosted.snapshot.eventCode,
+        directorSecret: hosted.directorSecret,
+        status: nextStatus,
+        session,
+      });
+      applyLiveSnapshotToState(fresh);
+    } finally {
+      setLiveLeagueSyncing(false);
+    }
+  }
+
+  async function handleReissueLiveCardCode(cardId: string) {
+    const hosted = liveLeagueStateRef.current.hosted;
+    if (!hosted || !liveLeagueClient.configured) {
+      throw new Error('No live league event is currently hosted on this device.');
+    }
+    setLiveLeagueSyncing(true);
+    try {
+      const res = await liveLeagueClient.reissueCardCode({
+        eventCode: hosted.snapshot.eventCode,
+        cardId,
+        directorSecret: hosted.directorSecret,
+        session,
+      });
+      updateLiveLeagueState((curr) => ({
+        ...curr,
+        hosted:
+          curr.hosted && curr.hosted.snapshot.eventCode === res.snapshot.eventCode
+            ? {
+                ...curr.hosted,
+                snapshot: res.snapshot,
+                cardCodes: {
+                  ...curr.hosted.cardCodes,
+                  [res.cardId]: res.scorekeeperCode,
+                },
+              }
+            : curr.hosted,
+        lastSyncError: null,
+      }));
+    } finally {
+      setLiveLeagueSyncing(false);
+    }
+  }
+
+  async function handleOverrideLiveCardScores(
+    cardId: string,
+    scores: LiveCardParticipantScore[],
+  ) {
+    const hosted = liveLeagueStateRef.current.hosted;
+    if (!hosted || !liveLeagueClient.configured) {
+      throw new Error('No live league event is currently hosted on this device.');
+    }
+    setLiveLeagueSyncing(true);
+    try {
+      const fresh = await liveLeagueClient.directorOverrideCardScores({
+        eventCode: hosted.snapshot.eventCode,
+        cardId,
+        directorSecret: hosted.directorSecret,
+        scores,
+        session,
+      });
+      applyLiveSnapshotToState(fresh);
+    } finally {
+      setLiveLeagueSyncing(false);
+    }
   }
 
   function commitRound(next: Round, onSuccess?: () => void) {
@@ -1539,6 +1616,9 @@ function ScorecardShell({
                 updateLiveLeagueState((curr) => ({ ...curr, joined: null }))
               }
               onSyncLiveConfirmedCtpWinners={handleSyncLiveConfirmedCtpWinners}
+              onToggleLiveEventStatus={handleToggleLiveEventStatus}
+              onReissueLiveCardCode={handleReissueLiveCardCode}
+              onOverrideLiveCardScores={handleOverrideLiveCardScores}
             />
           )}
 

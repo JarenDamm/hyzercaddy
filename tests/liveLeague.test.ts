@@ -3,6 +3,8 @@ import {
   buildLiveScoresFromRound,
   computeLiveStandings,
   createSupabaseLiveLeagueClient,
+  decodeLiveLeagueQr,
+  encodeLiveLeagueQr,
   enqueueLiveSyncItem,
   extractLiveBagTagScores,
   formatLiveSyncStatus,
@@ -349,4 +351,51 @@ test('createSupabaseLiveLeagueClient invokes RPCs and persists local state clean
   );
   expect(reparsed.joined?.snapshot.eventCode).toBe('HZ7K2M');
   expect(reparsed.joined?.claimedCardId).toBe('card-2');
+});
+
+test('encodes and decodes HCL1 Live League QR codes and invokes director control RPCs', async () => {
+  const eventQr = encodeLiveLeagueQr('hz7k2m');
+  expect(eventQr).toBe('HCL1:HZ7K2M');
+  expect(decodeLiveLeagueQr(eventQr)).toEqual({ eventCode: 'HZ7K2M' });
+
+  const cardQr = encodeLiveLeagueQr('hz7k2m', 'k9p4');
+  expect(cardQr).toBe('HCL1:HZ7K2M:K9P4');
+  expect(decodeLiveLeagueQr(`  ${cardQr.toLowerCase()}  `)).toEqual({
+    eventCode: 'HZ7K2M',
+    cardCode: 'K9P4',
+  });
+  expect(decodeLiveLeagueQr('HC1:not-live')).toBeNull();
+
+  const snapshot = makeSnapshot();
+  const fetchMock = jest.fn(async (url: string) => {
+    if (url.endsWith('/rpc/reissue_live_card_code')) {
+      return new Response(
+        JSON.stringify({ cardId: 'card-1', scorekeeperCode: 'Z8M2', snapshot }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith('/rpc/director_override_live_card_scores')) {
+      return new Response(JSON.stringify(snapshot), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  });
+
+  const client = createSupabaseLiveLeagueClient(
+    { url: 'https://example.supabase.co', anonKey: 'anon-key' },
+    fetchMock as unknown as typeof fetch,
+  );
+  const reissued = await client.reissueCardCode({
+    eventCode: 'HZ7K2M',
+    cardId: 'card-1',
+    directorSecret: 'sec-1',
+  });
+  expect(reissued.scorekeeperCode).toBe('Z8M2');
+
+  const overridden = await client.directorOverrideCardScores({
+    eventCode: 'HZ7K2M',
+    cardId: 'card-1',
+    directorSecret: 'sec-1',
+    scores: [],
+  });
+  expect(overridden.eventCode).toBe('HZ7K2M');
 });

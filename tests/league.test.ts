@@ -209,3 +209,50 @@ test('saves reusable league templates separate from event overrides and archives
   const directorSummary = formatArchivedEventSummary(archived, true);
   expect(directorSummary).toContain('$30 pot');
 });
+
+test('A/B skill pool draw pairs A players with B players while keeping odd solo selection random', () => {
+  const poolA = ['A1', 'A2', 'A3'];
+  const poolB = ['B1', 'B2', 'B3'];
+
+  const evenDraw = runMasterShotgunDraw({
+    roster: [...poolA, ...poolB],
+    poolA,
+    poolB,
+    priorityHoleIndices: [0, 2],
+    holeCount: sampleCourse.holes.length,
+    rng: () => 0.4,
+  });
+  const teams = evenDraw.cards.flatMap((c) => c.teams);
+  expect(teams).toHaveLength(3);
+  for (const team of teams) {
+    expect(team.members).toHaveLength(2);
+    const hasA = team.members.some((m) => poolA.includes(m));
+    const hasB = team.members.some((m) => poolB.includes(m));
+    expect(hasA && hasB).toBe(true);
+  }
+
+  // With odd total (5 players: 3 A + 2 B), rng=0 picks an A player as solo, rng=0.99 picks a B player.
+  const soloFromA = runMasterShotgunDraw({
+    roster: ['A1', 'A2', 'A3', 'B1', 'B2'],
+    poolA: ['A1', 'A2', 'A3'],
+    poolB: ['B1', 'B2'],
+    priorityHoleIndices: [0],
+    holeCount: sampleCourse.holes.length,
+    rng: () => 0,
+  })
+    .cards.flatMap((c) => c.teams)
+    .find((t) => t.members.length === 1);
+  expect(['A1', 'A2', 'A3']).toContain(soloFromA?.members[0]);
+
+  const soloFromB = runMasterShotgunDraw({
+    roster: ['A1', 'A2', 'A3', 'B1', 'B2'],
+    poolA: ['A1', 'A2', 'A3'],
+    poolB: ['B1', 'B2'],
+    priorityHoleIndices: [0],
+    holeCount: sampleCourse.holes.length,
+    rng: () => 0.99,
+  })
+    .cards.flatMap((c) => c.teams)
+    .find((t) => t.members.length === 1);
+  expect(['B1', 'B2']).toContain(soloFromB?.members[0]);
+});

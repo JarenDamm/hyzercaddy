@@ -141,6 +141,19 @@ export function formatSoloRuleLabel(rule: SoloRule): string {
   return rule === 'two-throws' ? '2 throws / lie' : '1 mulligan / hole';
 }
 
+function shufflePool<T>(items: readonly T[], rng: () => number): T[] {
+  const pool = [...items];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const raw = rng();
+    const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+    const j = Math.floor(clamped * (i + 1));
+    const tmp = pool[i]!;
+    pool[i] = pool[j]!;
+    pool[j] = tmp;
+  }
+  return pool;
+}
+
 // Randomly pairs a roster into 2-player doubles teams via Fisher-Yates shuffle.
 // For odd attendance, the solo player is selected randomly as part of the draw.
 export function drawDoublesTeams(
@@ -151,15 +164,7 @@ export function drawDoublesTeams(
   if (cleaned.length < 2) {
     throw new Error('Enter at least 2 players to form doubles teams.');
   }
-  const pool = [...cleaned];
-  for (let i = pool.length - 1; i > 0; i--) {
-    const raw = rng();
-    const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
-    const j = Math.floor(clamped * (i + 1));
-    const tmp = pool[i]!;
-    pool[i] = pool[j]!;
-    pool[j] = tmp;
-  }
+  const pool = shufflePool(cleaned, rng);
 
   const teams: DoublesTeamInput[] = [];
   for (let i = 0; i < pool.length; i += 2) {
@@ -172,6 +177,65 @@ export function drawDoublesTeams(
     }
   }
   return teams;
+}
+
+// A/B skill-pool doubles draw: randomly pairs A-pool players with B-pool players, then randomly
+// pairs any overflow from the larger pool. For odd total attendance, the solo player is still
+// chosen randomly across ALL attendees before pairing (never organizer-picked).
+export function drawPooledDoublesTeams(
+  poolA: string[],
+  poolB: string[],
+  rng: () => number = Math.random,
+): DoublesTeamInput[] {
+  const cleanA = poolA.map((name) => name.trim()).filter(Boolean);
+  const cleanB = poolB.map((name) => name.trim()).filter(Boolean);
+  const total = cleanA.length + cleanB.length;
+  if (total < 2) {
+    throw new Error('Enter at least 2 players to form doubles teams.');
+  }
+
+  let soloName: string | null = null;
+  let remainingA = [...cleanA];
+  let remainingB = [...cleanB];
+
+  if (total % 2 === 1) {
+    const raw = rng();
+    const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+    const soloIdx = Math.floor(clamped * total);
+    if (soloIdx < remainingA.length) {
+      soloName = remainingA[soloIdx]!;
+      remainingA = remainingA.filter((_, i) => i !== soloIdx);
+    } else {
+      const bIdx = soloIdx - remainingA.length;
+      soloName = remainingB[bIdx]!;
+      remainingB = remainingB.filter((_, i) => i !== bIdx);
+    }
+  }
+
+  const shuffledA = shufflePool(remainingA, rng);
+  const shuffledB = shufflePool(remainingB, rng);
+  const teams: DoublesTeamInput[] = [];
+
+  const crossPairs = Math.min(shuffledA.length, shuffledB.length);
+  for (let i = 0; i < crossPairs; i++) {
+    teams.push({ members: [shuffledA[i]!, shuffledB[i]!] });
+  }
+
+  const leftovers = [...shuffledA.slice(crossPairs), ...shuffledB.slice(crossPairs)];
+  for (let i = 0; i < leftovers.length; i += 2) {
+    const first = leftovers[i]!;
+    const second = leftovers[i + 1];
+    if (second) {
+      teams.push({ members: [first, second] });
+    } else if (!soloName) {
+      soloName = first;
+    }
+  }
+
+  if (soloName) {
+    teams.push({ members: [soloName], soloRule: 'mulligan' });
+  }
+  return shufflePool(teams, rng);
 }
 
 function buildRoundPlayers(
