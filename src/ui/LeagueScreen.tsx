@@ -19,7 +19,16 @@ import {
   type RoundMode,
   type SoloRule,
 } from '../round';
+import {
+  buildDoublesPublishPayload,
+  formatLiveEventShareText,
+  mergeLiveCtpReports,
+  normalizeLeagueCode,
+  type LiveLeagueLocalState,
+  type PublishLiveLeaguePayload,
+} from '../liveLeague';
 import { BagTagPanel } from './BagTagPanel';
+import { LiveLeagueStandingsPanel } from './LiveLeagueStandingsPanel';
 import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
 
 type LeagueMode = 'doubles' | 'bag-tags';
@@ -31,6 +40,9 @@ type Props = {
   savedPriorityHoles: Record<string, number[]>;
   leagueEvent: LeagueEventState;
   bagTagState: BagTagLeagueState;
+  liveLeagueState: LiveLeagueLocalState;
+  liveConfigured: boolean;
+  liveSyncing: boolean;
   hasActiveRound: boolean;
   locked: boolean;
   newId: () => string;
@@ -50,6 +62,13 @@ type Props = {
     mode: RoundMode,
     ctpHoleIndices: number[],
   ) => void;
+  onPublishLiveEvent: (payload: PublishLiveLeaguePayload) => Promise<void>;
+  onJoinLiveEvent: (eventCode: string) => Promise<void>;
+  onClaimLiveCard: (eventCode: string, scorekeeperCode: string) => Promise<void>;
+  onRefreshLiveEvent: (eventCode: string) => Promise<void>;
+  onSyncLiveLeague: () => Promise<void>;
+  onLeaveJoinedLiveEvent: () => void;
+  onSyncLiveConfirmedCtpWinners: (winners: Record<string, string>) => void;
 };
 
 export function LeagueScreen({
@@ -59,6 +78,9 @@ export function LeagueScreen({
   savedPriorityHoles,
   leagueEvent,
   bagTagState,
+  liveLeagueState,
+  liveConfigured,
+  liveSyncing,
   hasActiveRound,
   locked,
   newId,
@@ -68,6 +90,13 @@ export function LeagueScreen({
   onSavePriorityHoles,
   onStartCardRound,
   onStartBagTagCardRound,
+  onPublishLiveEvent,
+  onJoinLiveEvent,
+  onClaimLiveCard,
+  onRefreshLiveEvent,
+  onSyncLiveLeague,
+  onLeaveJoinedLiveEvent,
+  onSyncLiveConfirmedCtpWinners,
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
@@ -85,6 +114,16 @@ export function LeagueScreen({
   const [playerSearch, setPlayerSearch] = useState('');
   const [newPlayerName, setNewPlayerName] = useState('');
   const [drawError, setDrawError] = useState('');
+  const [joinEventCode, setJoinEventCode] = useState('');
+  const [joinCardCode, setJoinCardCode] = useState('');
+  const [liveActionError, setLiveActionError] = useState('');
+
+  const activeDoublesLive =
+    liveLeagueState.hosted && liveLeagueState.hosted.snapshot.format === 'doubles'
+      ? liveLeagueState.hosted
+      : null;
+  const activeStandingsSnapshot =
+    liveLeagueState.joined?.snapshot ?? liveLeagueState.hosted?.snapshot ?? null;
 
   const priorityHoles = useMemo(() => {
     const saved = savedPriorityHoles[selectedCourse.id];
@@ -104,8 +143,12 @@ export function LeagueScreen({
   );
 
   const ctpReportsByHole = useMemo(
-    () => collectCtpReportsForCourse(selectedCourse.id, rounds),
-    [selectedCourse.id, rounds],
+    () =>
+      mergeLiveCtpReports(
+        collectCtpReportsForCourse(selectedCourse.id, rounds),
+        liveLeagueState.hosted?.snapshot ?? null,
+      ),
+    [selectedCourse.id, rounds, liveLeagueState.hosted?.snapshot],
   );
 
   const buyInAmount = useMemo(() => {
@@ -213,8 +256,47 @@ export function LeagueScreen({
       } else {
         delete nextWinners[String(holeIndex)];
       }
+      onSyncLiveConfirmedCtpWinners(nextWinners);
       return { ...curr, confirmedCtpWinners: nextWinners };
     });
+  }
+
+  async function handleJoinSubmit() {
+    const code = normalizeLeagueCode(joinEventCode);
+    if (code.length < 4) {
+      setLiveActionError('Enter the 6-character Event Code from your League Director.');
+      return;
+    }
+    setLiveActionError('');
+    try {
+      await onJoinLiveEvent(code);
+    } catch (error) {
+      setLiveActionError((error as Error).message);
+    }
+  }
+
+  async function handleClaimSubmit() {
+    const code = normalizeLeagueCode(joinEventCode);
+    const cardCode = normalizeLeagueCode(joinCardCode);
+    if (code.length < 4 || cardCode.length < 4) {
+      setLiveActionError('Enter both the Event Code and your 4-character Card Scorekeeper Code.');
+      return;
+    }
+    setLiveActionError('');
+    try {
+      await onClaimLiveCard(code, cardCode);
+    } catch (error) {
+      setLiveActionError((error as Error).message);
+    }
+  }
+
+  async function handleGoLive(payload: PublishLiveLeaguePayload) {
+    setLiveActionError('');
+    try {
+      await onPublishLiveEvent(payload);
+    } catch (error) {
+      setLiveActionError((error as Error).message);
+    }
   }
 
   const drawResult = leagueEvent.drawResult;
@@ -255,6 +337,103 @@ export function LeagueScreen({
         onChange={setLeagueMode}
       />
 
+      {role === 'player' && liveConfigured && (
+        <View style={shared.card}>
+          <Text style={shared.eyebrow}>LIVE MULTI-CARD LEAGUE</Text>
+          <Text style={shared.sectionTitle}>Join live league event</Text>
+          <Text style={shared.caption}>
+            Enter the Event Code to follow live standings (no account needed). Card scorekeepers:
+            add your 4-character Card Code to keep score for your group.
+          </Text>
+          <View style={shared.row}>
+            <TextInput
+              accessibilityLabel="Live event code"
+              placeholder="Event code (e.g. HZ7K2M)"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="done"
+              value={joinEventCode}
+              editable={!locked && !liveSyncing}
+              style={shared.input}
+              onChangeText={(text) => {
+                setJoinEventCode(text.toUpperCase());
+                setLiveActionError('');
+              }}
+            />
+            <TextInput
+              accessibilityLabel="Card scorekeeper code"
+              placeholder="Card code"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="done"
+              value={joinCardCode}
+              editable={!locked && !liveSyncing}
+              style={[shared.input, styles.cardCodeInput]}
+              onChangeText={(text) => {
+                setJoinCardCode(text.toUpperCase());
+                setLiveActionError('');
+              }}
+            />
+          </View>
+          {!!liveActionError && (
+            <Text accessibilityRole="alert" style={shared.error}>
+              {liveActionError}
+            </Text>
+          )}
+          <View style={shared.row}>
+            <View style={shared.flex}>
+              <Action
+                label={liveSyncing ? 'Loading…' : 'View live standings'}
+                accessibilityLabel="View live standings"
+                variant="secondary"
+                compact
+                disabled={locked || liveSyncing || normalizeLeagueCode(joinEventCode).length < 4}
+                onPress={() => void handleJoinSubmit()}
+              />
+            </View>
+            <View style={shared.flex}>
+              <Action
+                label={liveSyncing ? 'Claiming…' : 'Claim & score card'}
+                accessibilityLabel="Claim and score live card"
+                compact
+                disabled={
+                  locked ||
+                  liveSyncing ||
+                  normalizeLeagueCode(joinEventCode).length < 4 ||
+                  normalizeLeagueCode(joinCardCode).length < 4
+                }
+                onPress={() => void handleClaimSubmit()}
+              />
+            </View>
+          </View>
+        </View>
+      )}
+
+      {role === 'player' && activeStandingsSnapshot && (
+        <>
+          <LiveLeagueStandingsPanel
+            snapshot={activeStandingsSnapshot}
+            myCardId={liveLeagueState.joined?.claimedCardId ?? null}
+            pendingSyncCount={liveLeagueState.pendingSyncs.length}
+            lastSyncError={liveLeagueState.lastSyncError}
+            syncing={liveSyncing}
+            onRefresh={() => void onRefreshLiveEvent(activeStandingsSnapshot.eventCode)}
+            onSyncNow={() => void onSyncLiveLeague()}
+          />
+          {liveLeagueState.joined && (
+            <Action
+              label="Leave joined live event"
+              variant="ghost"
+              compact
+              disabled={locked}
+              onPress={onLeaveJoinedLiveEvent}
+            />
+          )}
+        </>
+      )}
+
       {leagueMode === 'bag-tags' ? (
         <BagTagPanel
           role={role}
@@ -264,12 +443,18 @@ export function LeagueScreen({
           roundMode={leagueEvent.roundMode}
           rounds={rounds}
           bagTagState={bagTagState}
+          liveHosted={liveLeagueState.hosted}
+          liveConfigured={liveConfigured}
+          liveSyncing={liveSyncing}
+          liveError={liveActionError || liveLeagueState.lastSyncError}
           locked={locked}
           newId={newId}
           rng={rng}
           onSwitchRole={setRole}
           onUpdateBagTagState={onUpdateBagTagState}
           onStartBagTagCardRound={onStartBagTagCardRound}
+          onPublishLiveEvent={handleGoLive}
+          onRefreshLiveEvent={onRefreshLiveEvent}
         />
       ) : role === 'player' ? (
         <>
@@ -806,6 +991,95 @@ export function LeagueScreen({
                 }
               />
 
+              {liveConfigured && (
+                <View
+                  style={[
+                    styles.cardBox,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={shared.eyebrow}>LIVE MULTI-CARD SYNC</Text>
+                  {activeDoublesLive ? (
+                    <>
+                      <Text style={[styles.cardHoleTitle, { color: colors.text }]}>
+                        Live Event Code: {activeDoublesLive.snapshot.eventCode}
+                      </Text>
+                      <Text style={shared.caption}>
+                        Share the Event Code for public live standings, plus each hole’s
+                        scorekeeper code below:
+                      </Text>
+                      {activeDoublesLive.snapshot.cards.map((liveCard) => (
+                        <Text key={liveCard.id} style={shared.caption}>
+                          • Hole {liveCard.startingHoleNumber}: Code{' '}
+                          {activeDoublesLive.cardCodes[liveCard.id] ?? '—'} (
+                          {liveCard.participants.map((p) => p.name).join(', ')})
+                        </Text>
+                      ))}
+                      {!!(liveActionError || liveLeagueState.lastSyncError) && (
+                        <Text style={shared.error}>
+                          {liveActionError || liveLeagueState.lastSyncError}
+                        </Text>
+                      )}
+                      <View style={shared.row}>
+                        <View style={shared.flex}>
+                          <Action
+                            label="Share codes"
+                            accessibilityLabel="Share live doubles codes"
+                            variant="secondary"
+                            compact
+                            disabled={locked}
+                            onPress={() => {
+                              void Share.share({
+                                message: formatLiveEventShareText(
+                                  activeDoublesLive.snapshot,
+                                  activeDoublesLive.cardCodes,
+                                ),
+                              }).catch(() => undefined);
+                            }}
+                          />
+                        </View>
+                        <View style={shared.flex}>
+                          <Action
+                            label={liveSyncing ? 'Refreshing…' : 'Refresh live'}
+                            accessibilityLabel="Refresh live doubles scores"
+                            variant="secondary"
+                            compact
+                            disabled={locked || liveSyncing}
+                            onPress={() =>
+                              void onRefreshLiveEvent(activeDoublesLive.snapshot.eventCode)
+                            }
+                          />
+                        </View>
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={shared.caption}>
+                        Go live so every card can score on their own phone and view provisional
+                        league standings from inside their scorecard.
+                      </Text>
+                      {!!liveActionError && <Text style={shared.error}>{liveActionError}</Text>}
+                      <Action
+                        label={liveSyncing ? 'Going live…' : 'Go live (Event & Card codes)'}
+                        accessibilityLabel="Go live with doubles event"
+                        variant="secondary"
+                        compact
+                        disabled={locked || liveSyncing}
+                        onPress={() => {
+                          const payload = buildDoublesPublishPayload({
+                            course: selectedCourse,
+                            cards: drawResult.cards,
+                            roundMode: leagueEvent.roundMode,
+                            ctpHoleIndices: validCtpHoles,
+                          });
+                          void handleGoLive(payload);
+                        }}
+                      />
+                    </>
+                  )}
+                </View>
+              )}
+
               {drawResult.cards.map((card, cIdx) => {
                 const isLarge = card.teams.length >= 3;
                 return (
@@ -1007,6 +1281,7 @@ const styles = StyleSheet.create({
   ctpBadge: { paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8 },
   ctpBadgeText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
   buyInInput: { maxWidth: 145 },
+  cardCodeInput: { maxWidth: 120 },
   recentWrap: { gap: 6 },
   attendeeRow: {
     flexDirection: 'row',
