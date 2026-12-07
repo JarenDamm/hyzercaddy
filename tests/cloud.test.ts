@@ -1,4 +1,5 @@
 import { createSupabaseCloudClient } from '../src/cloud';
+import { createLayoutFromCourse } from '../src/layout';
 import { createCourseDraft, sampleCourse } from '../src/course';
 import { createSecureSessionStorage, type AuthSession, type KeyValueSecureBackend } from '../src/secureSession';
 
@@ -146,4 +147,36 @@ test('cloud client enforces OTP validation, atomic complete publish, and fail-cl
   expect(submitted.status).toBe('open');
   const resolved = await client.resolveCourseReport(session, submitted.id);
   expect(resolved.status).toBe('resolved');
+});
+
+test('publishes and lists official shared course layouts via Supabase RPCs', async () => {
+  let id = 0;
+  const officialLayout = createLayoutFromCourse(sampleCourse, 'Club Shorts', 'first', () => `ly-${++id}`);
+  const fetchMock = jest.fn(async (url: string) => {
+    if (url.endsWith('/rpc/publish_shared_course_layout')) {
+      return new Response(JSON.stringify(officialLayout), { status: 200 });
+    }
+    if (url.endsWith('/rpc/list_shared_course_layouts')) {
+      return new Response(JSON.stringify([officialLayout]), { status: 200 });
+    }
+    return new Response('{}', { status: 404 });
+  });
+
+  const client = createSupabaseCloudClient(
+    { url: 'https://example.supabase.co', anonKey: 'anon-key' },
+    fetchMock as unknown as typeof fetch,
+  );
+  const session = {
+    accessToken: 'tok',
+    refreshToken: 'ref',
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'u1', email: 'creator@example.com' },
+  };
+
+  const published = await client.publishSharedCourseLayout!(session, officialLayout);
+  expect(published.name).toBe('Club Shorts');
+
+  const listed = await client.listSharedCourseLayouts!(sampleCourse.id);
+  expect(listed).toHaveLength(1);
+  expect(listed[0]?.name).toBe('Club Shorts');
 });
