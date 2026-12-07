@@ -28,6 +28,7 @@ export type StartRoundPayload = {
   teams?: DoublesTeamInput[];
   startingHole?: number;
   sideGame?: RoundSideGame | null;
+  trackStats?: boolean;
 };
 
 type Props = {
@@ -72,6 +73,7 @@ export function RoundSetupScreen({
   const [activeTeamIndex, setActiveTeamIndex] = useState(0);
   const [sideGameChoice, setSideGameChoice] = useState<SideGameChoice>('none');
   const [skinValueText, setSkinValueText] = useState('');
+  const [trackStats, setTrackStats] = useState(false);
   const [formError, setFormError] = useState('');
 
   const selectedLayoutInspection =
@@ -242,6 +244,7 @@ export function RoundSetupScreen({
         format: 'singles',
         startingHole: effectiveStartingHole,
         sideGame: resolvedSideGame,
+        trackStats,
       };
     } else {
       if (roster.length < 2) {
@@ -263,6 +266,7 @@ export function RoundSetupScreen({
           teams: drawnTeams,
           startingHole: effectiveStartingHole,
           sideGame: resolvedSideGame,
+          trackStats,
         };
       } else {
         if (unassignedRoster.length > 0) {
@@ -284,6 +288,7 @@ export function RoundSetupScreen({
           teams: populated,
           startingHole: effectiveStartingHole,
           sideGame: resolvedSideGame,
+          trackStats,
         };
       }
     }
@@ -492,6 +497,22 @@ export function RoundSetupScreen({
             wins).
           </Text>
         )}
+
+        <View style={[shared.rowBetween, styles.sectionGap]}>
+          <View style={shared.flex}>
+            <Text style={shared.sectionTitle}>Throw &amp; putting stats</Text>
+            <Text style={shared.caption}>
+              Optional per-hole Fairway, C1/C2 putt &amp; OB tags (can toggle anytime mid-round).
+            </Text>
+          </View>
+          <Chip
+            label={trackStats ? 'Tracking On ✓' : 'Off'}
+            accessibilityLabel="Toggle throw and putting stats tracking"
+            selected={trackStats}
+            disabled={locked}
+            onPress={() => setTrackStats((v) => !v)}
+          />
+        </View>
       </View>
 
       {/* Roster Card */}

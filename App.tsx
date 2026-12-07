@@ -798,6 +798,7 @@ function ScorecardShell({
       liveLeague,
       sideGame: payload.sideGame,
       bonusAceHoleIndex,
+      trackStats: payload.trackStats,
       mode,
       newId,
     });
@@ -821,6 +822,7 @@ function ScorecardShell({
       teams: payload.teams,
       startingHole: payload.startingHole,
       sideGame: payload.sideGame,
+      trackStats: payload.trackStats,
       newId,
     });
     commitRound(nextRound, () => {

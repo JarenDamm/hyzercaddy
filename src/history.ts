@@ -1,5 +1,11 @@
 import { formatAvgRelative } from './caddy';
-import { formatRelativePar, roundScoreStats, totals, type Round } from './round';
+import {
+  formatRelativePar,
+  roundScoreStats,
+  roundThrowStats,
+  totals,
+  type Round,
+} from './round';
 
 export type HistoryFormatFilter = 'all' | 'singles' | 'doubles';
 
@@ -165,6 +171,10 @@ export function formatRoundsCsv(rounds: readonly Round[]): string {
     'BirdiesOrBetter',
     'Pars',
     'BogeyOrWorse',
+    'FairwayPct',
+    'C1PuttPct',
+    'C2PuttPct',
+    'OBStrokes',
   ].join(',');
 
   const rows: string[] = [header];
@@ -174,6 +184,7 @@ export function formatRoundsCsv(rounds: readonly Round[]): string {
     for (const player of round.players) {
       const total = totals(round, player.id);
       const stats = roundScoreStats(round, player.id);
+      const throwStats = roundThrowStats(round, player.id);
       rows.push(
         [
           dateStr,
@@ -187,6 +198,10 @@ export function formatRoundsCsv(rounds: readonly Round[]): string {
           String(stats.birdies + stats.eaglesOrBetter),
           String(stats.pars),
           String(stats.bogeys + stats.doubleBogeyPlus),
+          throwStats.fairwayPct !== null ? `${throwStats.fairwayPct}%` : '',
+          throwStats.c1Pct !== null ? `${throwStats.c1Pct}%` : '',
+          throwStats.c2Pct !== null ? `${throwStats.c2Pct}%` : '',
+          throwStats.holesWithStats > 0 ? String(throwStats.obTotal) : '',
         ]
           .map(csvEscape)
           .join(','),

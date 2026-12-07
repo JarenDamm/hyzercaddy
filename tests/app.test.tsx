@@ -1674,3 +1674,47 @@ test('creator publishes official course layouts and downloading a shared course 
   expect(await screen.findByText('Published 1 official layout for Pine Crest.')).toBeVisible();
   expect(cloud.publishSharedCourseLayout).toHaveBeenCalledTimes(1);
 });
+
+test('tracks optional Fairway, C1/C2 putt, and OB stats on scorecard and displays them in History & Caddy Book', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `ts-ui-${++id}`} />);
+
+  // Start a fixed round without stats enabled initially -> verify stat chips are hidden cleanly.
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.press(await screen.findByLabelText('Fixed layout'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  expect(screen.queryByLabelText(/Fairway for Jaren/)).toBeNull();
+
+  // Toggle Stats on mid-round and log Fairway hit, C1 made, OB +1, and Par on Hole 1.
+  await fireEvent.press(await screen.findByLabelText('Toggle throw and putting stats'));
+  await fireEvent.press(await screen.findByLabelText('Quick par for Jaren, currently unplayed'));
+  await fireEvent.press(screen.getByLabelText('Fairway for Jaren, unset'));
+  await fireEvent.press(screen.getByLabelText('Circle 1 putt for Jaren, unset'));
+  await fireEvent.press(screen.getByLabelText('OB penalties for Jaren, 0'));
+
+  expect(await screen.findByLabelText('Fairway for Jaren, hit')).toBeVisible();
+  expect(screen.getByLabelText('Circle 1 putt for Jaren, made')).toBeVisible();
+  expect(screen.getByLabelText('OB penalties for Jaren, 1')).toBeVisible();
+
+  // Finish round and open saved scorecard in Round History.
+  await fireEvent.press(screen.getByLabelText('Finish round'));
+  await fireEvent.press(await screen.findByLabelText('Confirm finish round'));
+  await fireEvent.press(await screen.findByLabelText('View saved scorecard for Practice Pines'));
+
+  expect(await screen.findByText('FWY 100% (1/1)')).toBeVisible();
+  expect(screen.getByText('C1 100% (1/1)')).toBeVisible();
+  expect(screen.getByText('OB 1')).toBeVisible();
+  expect(screen.getByText(/FWY ✓ C1 ✓ OB \+1/)).toBeVisible();
+
+  // Check Caddy Book course summary shows the tracked course stats too.
+  await fireEvent.press(screen.getByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Caddy book for Practice Pines'));
+  expect(await screen.findByText('FWY 100% (1/1)')).toBeVisible();
+  expect(screen.getByText('C1 100% (1/1)')).toBeVisible();
+  expect(screen.getByText('OB 1')).toBeVisible();
+});

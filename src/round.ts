@@ -27,6 +27,31 @@ export type DoublesTeamInput = {
 export type RoundMode = 'fixed' | 'random';
 export type RoundStatus = 'active' | 'finished';
 
+export type FairwayResult = 'hit' | 'miss';
+export type PuttResult = 'made' | 'miss';
+
+export type HolePlayerStats = {
+  fairway?: FairwayResult | null;
+  c1Putt?: PuttResult | null;
+  c2Putt?: PuttResult | null;
+  obCount?: number;
+};
+
+export type RoundThrowStats = {
+  fairwayHits: number;
+  fairwayAttempts: number;
+  fairwayPct: number | null;
+  c1Makes: number;
+  c1Attempts: number;
+  c1Pct: number | null;
+  c2Makes: number;
+  c2Attempts: number;
+  c2Pct: number | null;
+  obTotal: number;
+  obHoles: number;
+  holesWithStats: number;
+};
+
 export type RoundHole = {
   id: string;
   courseHoleId?: string;
@@ -50,6 +75,7 @@ export type RoundHole = {
   parAdjusted: boolean;
   groupSkipped: boolean;
   scores: Record<string, Score>;
+  stats?: Record<string, HolePlayerStats>;
 };
 
 export type CtpReport = {
@@ -95,6 +121,7 @@ export type Round = {
   liveLeague?: RoundLiveLeagueLink | null;
   sideGame?: RoundSideGame | null;
   bonusAceHoleIndex?: number | null;
+  trackStats?: boolean;
 };
 
 export type CreateRoundOptions = {
@@ -108,6 +135,7 @@ export type CreateRoundOptions = {
   liveLeague?: RoundLiveLeagueLink | null;
   sideGame?: RoundSideGame | null;
   bonusAceHoleIndex?: number | null;
+  trackStats?: boolean;
   newId: () => string;
   now?: Date;
 };
@@ -123,6 +151,7 @@ export type CreateRoundFromLayoutOptions = {
   liveLeague?: RoundLiveLeagueLink | null;
   sideGame?: RoundSideGame | null;
   bonusAceHoleIndex?: number | null;
+  trackStats?: boolean;
   newId: () => string;
   now?: Date;
 };
@@ -323,6 +352,7 @@ export function createRoundFromCourse({
   liveLeague,
   sideGame,
   bonusAceHoleIndex,
+  trackStats,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -398,6 +428,7 @@ export function createRoundFromCourse({
     bonusAceHoleIndex < holes.length
       ? { bonusAceHoleIndex }
       : {}),
+    ...(trackStats ? { trackStats: true } : {}),
   };
 }
 
@@ -412,6 +443,7 @@ export function createRoundFromLayout({
   liveLeague,
   sideGame,
   bonusAceHoleIndex,
+  trackStats,
   newId,
   now = new Date(),
 }: CreateRoundFromLayoutOptions): Round {
@@ -495,6 +527,7 @@ export function createRoundFromLayout({
     bonusAceHoleIndex < holes.length
       ? { bonusAceHoleIndex }
       : {}),
+    ...(trackStats ? { trackStats: true } : {}),
   };
 }
 
@@ -796,6 +829,159 @@ export function moveToHole(round: Round, index: number): Round {
   return { ...round, currentHole: index };
 }
 
+export function setRoundTrackStats(round: Round, enabled: boolean): Round {
+  if (round.status !== 'active') {
+    throw new Error('Finished rounds cannot be modified.');
+  }
+  return { ...round, trackStats: enabled };
+}
+
+function sanitizeHolePlayerStats(raw: HolePlayerStats | undefined | null): HolePlayerStats | null {
+  if (!raw) return null;
+  const cleaned: HolePlayerStats = {};
+  if (raw.fairway === 'hit' || raw.fairway === 'miss') cleaned.fairway = raw.fairway;
+  if (raw.c1Putt === 'made' || raw.c1Putt === 'miss') cleaned.c1Putt = raw.c1Putt;
+  if (raw.c2Putt === 'made' || raw.c2Putt === 'miss') cleaned.c2Putt = raw.c2Putt;
+  if (typeof raw.obCount === 'number' && Number.isSafeInteger(raw.obCount) && raw.obCount > 0) {
+    cleaned.obCount = Math.min(raw.obCount, 20);
+  }
+  return Object.keys(cleaned).length > 0 ? cleaned : null;
+}
+
+export function setHolePlayerStats(
+  round: Round,
+  holeIndex: number,
+  playerId: string,
+  patch: Partial<HolePlayerStats>,
+): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole || !round.players.some((player) => player.id === playerId)) {
+    throw new Error('This player or hole is not part of the round.');
+  }
+  if (round.status !== 'active') {
+    throw new Error('Finished rounds cannot be modified.');
+  }
+  const existing = hole.stats?.[playerId] ?? {};
+  const merged = sanitizeHolePlayerStats({ ...existing, ...patch });
+  const nextStats: Record<string, HolePlayerStats> = { ...(hole.stats ?? {}) };
+  if (merged) {
+    nextStats[playerId] = merged;
+  } else {
+    delete nextStats[playerId];
+  }
+  return {
+    ...round,
+    holes: round.holes.map((item, idx) => {
+      if (idx !== holeIndex) return item;
+      if (Object.keys(nextStats).length === 0) {
+        const rest = { ...item };
+        delete rest.stats;
+        return rest;
+      }
+      return { ...item, stats: nextStats };
+    }),
+  };
+}
+
+export function summarizeHoleStatsList(
+  entries: readonly (HolePlayerStats | null | undefined)[],
+): RoundThrowStats {
+  let fairwayHits = 0;
+  let fairwayAttempts = 0;
+  let c1Makes = 0;
+  let c1Attempts = 0;
+  let c2Makes = 0;
+  let c2Attempts = 0;
+  let obTotal = 0;
+  let obHoles = 0;
+  let holesWithStats = 0;
+
+  for (const raw of entries) {
+    const s = sanitizeHolePlayerStats(raw);
+    if (!s) continue;
+    holesWithStats++;
+    if (s.fairway === 'hit' || s.fairway === 'miss') {
+      fairwayAttempts++;
+      if (s.fairway === 'hit') fairwayHits++;
+    }
+    if (s.c1Putt === 'made' || s.c1Putt === 'miss') {
+      c1Attempts++;
+      if (s.c1Putt === 'made') c1Makes++;
+    }
+    if (s.c2Putt === 'made' || s.c2Putt === 'miss') {
+      c2Attempts++;
+      if (s.c2Putt === 'made') c2Makes++;
+    }
+    if (s.obCount && s.obCount > 0) {
+      obTotal += s.obCount;
+      obHoles++;
+    }
+  }
+
+  return {
+    fairwayHits,
+    fairwayAttempts,
+    fairwayPct: fairwayAttempts > 0 ? Math.round((fairwayHits / fairwayAttempts) * 100) : null,
+    c1Makes,
+    c1Attempts,
+    c1Pct: c1Attempts > 0 ? Math.round((c1Makes / c1Attempts) * 100) : null,
+    c2Makes,
+    c2Attempts,
+    c2Pct: c2Attempts > 0 ? Math.round((c2Makes / c2Attempts) * 100) : null,
+    obTotal,
+    obHoles,
+    holesWithStats,
+  };
+}
+
+export function roundThrowStats(round: Round, playerId: string): RoundThrowStats {
+  return summarizeHoleStatsList(round.holes.map((hole) => hole.stats?.[playerId]));
+}
+
+export function formatThrowStatsLine(stats: RoundThrowStats, includeCounts = true): string {
+  if (stats.holesWithStats === 0) return '';
+  const parts: string[] = [];
+  if (stats.fairwayPct !== null) {
+    parts.push(
+      includeCounts
+        ? `FWY ${stats.fairwayPct}% (${stats.fairwayHits}/${stats.fairwayAttempts})`
+        : `FWY ${stats.fairwayPct}%`,
+    );
+  }
+  if (stats.c1Pct !== null) {
+    parts.push(
+      includeCounts
+        ? `C1 ${stats.c1Pct}% (${stats.c1Makes}/${stats.c1Attempts})`
+        : `C1 ${stats.c1Pct}%`,
+    );
+  }
+  if (stats.c2Pct !== null) {
+    parts.push(
+      includeCounts
+        ? `C2 ${stats.c2Pct}% (${stats.c2Makes}/${stats.c2Attempts})`
+        : `C2 ${stats.c2Pct}%`,
+    );
+  }
+  if (stats.obTotal > 0) {
+    parts.push(`OB ${stats.obTotal}`);
+  }
+  return parts.join(' · ');
+}
+
+export function formatHolePlayerStatsTags(stats: HolePlayerStats | null | undefined): string[] {
+  const s = sanitizeHolePlayerStats(stats);
+  if (!s) return [];
+  const tags: string[] = [];
+  if (s.fairway === 'hit') tags.push('FWY ✓');
+  else if (s.fairway === 'miss') tags.push('FWY ✗');
+  if (s.c1Putt === 'made') tags.push('C1 ✓');
+  else if (s.c1Putt === 'miss') tags.push('C1 ✗');
+  if (s.c2Putt === 'made') tags.push('C2 ✓');
+  else if (s.c2Putt === 'miss') tags.push('C2 ✗');
+  if (s.obCount && s.obCount > 0) tags.push(`OB +${s.obCount}`);
+  return tags;
+}
+
 // Logs an individual player's CTP flag claim on a designated CTP hole, retaining all prior
 // reports on the round so the league director can review and confirm the final CTP winner.
 export function recordCtpClaim(
@@ -1049,6 +1235,10 @@ export function formatRoundSummary(round: Round): string {
     lines.push(
       `${player.name}${soloPart}: ${scorePart} · ${t.played} played${skipPart}${statsLine ? ` (${statsLine})` : ''}`,
     );
+    const throwLine = formatThrowStatsLine(roundThrowStats(round, player.id));
+    if (throwLine) {
+      lines.push(`  Stats: ${throwLine}`);
+    }
   }
 
   lines.push('');
@@ -1376,6 +1566,8 @@ export function decodeRound(json: string): Round {
       ? round.bonusAceHoleIndex
       : undefined;
 
+  const decodedTrackStats = typeof round.trackStats === 'boolean' ? round.trackStats : undefined;
+
   return {
     ...(round as Round),
     format: (round.format as RoundFormat | undefined) ?? 'singles',
@@ -1388,13 +1580,48 @@ export function decodeRound(json: string): Round {
     ...(decodedBonusAceHoleIndex !== undefined
       ? { bonusAceHoleIndex: decodedBonusAceHoleIndex }
       : {}),
-    holes: (round.holes as RoundHole[]).map((hole) => ({
-      ...hole,
-      obNotes: hole.obNotes ?? '',
-      playProcedure: hole.playProcedure ?? '',
-      plannedBasket: hole.plannedBasket ?? null,
-      substituted: hole.substituted ?? false,
-      manualOverride: hole.manualOverride ?? false,
-    })),
+    ...(decodedTrackStats !== undefined ? { trackStats: decodedTrackStats } : {}),
+    holes: (round.holes as RoundHole[]).map((hole) => {
+      const decodedStats: Record<string, HolePlayerStats> = {};
+      if (isObject(hole.stats)) {
+        for (const pid of playerIds) {
+          const rawEntry = (hole.stats as Record<string, unknown>)[pid];
+          if (!isObject(rawEntry)) continue;
+          const cleaned = sanitizeHolePlayerStats({
+            fairway:
+              rawEntry.fairway === 'hit' || rawEntry.fairway === 'miss'
+                ? rawEntry.fairway
+                : undefined,
+            c1Putt:
+              rawEntry.c1Putt === 'made' || rawEntry.c1Putt === 'miss'
+                ? rawEntry.c1Putt
+                : undefined,
+            c2Putt:
+              rawEntry.c2Putt === 'made' || rawEntry.c2Putt === 'miss'
+                ? rawEntry.c2Putt
+                : undefined,
+            obCount:
+              typeof rawEntry.obCount === 'number' && Number.isSafeInteger(rawEntry.obCount)
+                ? rawEntry.obCount
+                : undefined,
+          });
+          if (cleaned) decodedStats[pid] = cleaned;
+        }
+      }
+      const baseHole: RoundHole = {
+        ...hole,
+        obNotes: hole.obNotes ?? '',
+        playProcedure: hole.playProcedure ?? '',
+        plannedBasket: hole.plannedBasket ?? null,
+        substituted: hole.substituted ?? false,
+        manualOverride: hole.manualOverride ?? false,
+      };
+      if (Object.keys(decodedStats).length > 0) {
+        baseHole.stats = decodedStats;
+      } else {
+        delete baseHole.stats;
+      }
+      return baseHole;
+    }),
   };
 }
