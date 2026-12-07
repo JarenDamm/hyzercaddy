@@ -3,14 +3,20 @@ import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 
 import type { BagTagCard, BagTagLeagueState } from '../bagTags';
 import { courseReadiness, sampleCourse, type Course } from '../course';
 import {
+  applyTemplateToLeagueEvent,
+  buildLeagueEventArchiveRecord,
   collectCtpReportsForCourse,
+  createLeagueTemplate,
   defaultPriorityHoles,
+  formatArchivedEventSummary,
   formatLeagueDrawSummary,
   runMasterShotgunDraw,
   sanitizePriorityHoles,
   type LeagueCard,
+  type LeagueEventArchiveRecord,
   type LeagueEventState,
   type LeagueRole,
+  type LeagueTemplate,
 } from '../league';
 import {
   formatSoloRuleLabel,
@@ -40,6 +46,8 @@ type Props = {
   savedPriorityHoles: Record<string, number[]>;
   leagueEvent: LeagueEventState;
   bagTagState: BagTagLeagueState;
+  leagueTemplates: LeagueTemplate[];
+  leagueArchive: LeagueEventArchiveRecord[];
   liveLeagueState: LiveLeagueLocalState;
   liveConfigured: boolean;
   liveSyncing: boolean;
@@ -49,6 +57,10 @@ type Props = {
   rng?: () => number;
   onUpdateLeagueEvent: (updater: (current: LeagueEventState) => LeagueEventState) => void;
   onUpdateBagTagState: (updater: (current: BagTagLeagueState) => BagTagLeagueState) => void;
+  onSaveLeagueTemplate: (template: LeagueTemplate) => void;
+  onDeleteLeagueTemplate: (templateId: string) => void;
+  onArchiveLeagueEvent: (record: LeagueEventArchiveRecord) => void;
+  onDeleteArchivedLeagueEvent: (recordId: string) => void;
   onSavePriorityHoles: (courseId: string, indices: number[]) => void;
   onStartCardRound: (
     course: Course,
@@ -78,6 +90,8 @@ export function LeagueScreen({
   savedPriorityHoles,
   leagueEvent,
   bagTagState,
+  leagueTemplates,
+  leagueArchive,
   liveLeagueState,
   liveConfigured,
   liveSyncing,
@@ -87,6 +101,10 @@ export function LeagueScreen({
   rng = Math.random,
   onUpdateLeagueEvent,
   onUpdateBagTagState,
+  onSaveLeagueTemplate,
+  onDeleteLeagueTemplate,
+  onArchiveLeagueEvent,
+  onDeleteArchivedLeagueEvent,
   onSavePriorityHoles,
   onStartCardRound,
   onStartBagTagCardRound,
@@ -117,6 +135,10 @@ export function LeagueScreen({
   const [joinEventCode, setJoinEventCode] = useState('');
   const [joinCardCode, setJoinCardCode] = useState('');
   const [liveActionError, setLiveActionError] = useState('');
+  const [templateName, setTemplateName] = useState('');
+  const [activeTemplateTitle, setActiveTemplateTitle] = useState('');
+  const [templateNotice, setTemplateNotice] = useState('');
+  const [archiveNotice, setArchiveNotice] = useState('');
 
   const activeDoublesLive =
     liveLeagueState.hosted && liveLeagueState.hosted.snapshot.format === 'doubles'
@@ -299,6 +321,81 @@ export function LeagueScreen({
     }
   }
 
+  function handleSaveCurrentTemplate() {
+    try {
+      const tpl = createLeagueTemplate(
+        {
+          name: templateName,
+          format: leagueMode,
+          courseId: selectedCourse.id,
+          priorityHoleIndices: priorityHoles,
+          ctpHoleIndices: validCtpHoles,
+          buyInText: leagueEvent.buyInText,
+          roundMode: leagueEvent.roundMode,
+          ...(leagueMode === 'bag-tags' ? { bagTagSettings: bagTagState.settings } : {}),
+        },
+        newId,
+      );
+      onSaveLeagueTemplate(tpl);
+      setActiveTemplateTitle(tpl.name);
+      setTemplateName('');
+      setTemplateNotice(`Saved “${tpl.name}” defaults. Event edits stay separate from this template.`);
+    } catch (error) {
+      setTemplateNotice((error as Error).message);
+    }
+  }
+
+  function handleApplyTemplate(tpl: LeagueTemplate) {
+    const targetCourse = playableCourses.find((c) => c.id === tpl.courseId) ?? selectedCourse;
+    if (tpl.priorityHoleIndices.length > 0) {
+      onSavePriorityHoles(
+        targetCourse.id,
+        sanitizePriorityHoles(tpl.priorityHoleIndices, targetCourse.holes.length),
+      );
+    }
+    onUpdateLeagueEvent((curr) =>
+      applyTemplateToLeagueEvent({ ...tpl, courseId: targetCourse.id }, curr),
+    );
+    if (tpl.format === 'bag-tags' && tpl.bagTagSettings) {
+      onUpdateBagTagState((curr) => ({
+        ...curr,
+        settings: { ...tpl.bagTagSettings! },
+      }));
+    }
+    setLeagueMode(tpl.format);
+    setActiveTemplateTitle(tpl.name);
+    setTemplateNotice(
+      `Loaded “${tpl.name}” into tonight’s event. Any adjustments below only apply to tonight.`,
+    );
+    setArchiveNotice('');
+  }
+
+  function handleArchiveCurrentDoublesEvent() {
+    try {
+      const record = buildLeagueEventArchiveRecord({
+        title: activeTemplateTitle || `${selectedCourse.name} Doubles`,
+        course: selectedCourse,
+        event: leagueEvent,
+        liveEventCode: activeDoublesLive?.snapshot.eventCode,
+        newId,
+      });
+      onArchiveLeagueEvent(record);
+      onUpdateLeagueEvent((curr) => ({
+        ...curr,
+        drawResult: null,
+        confirmedCtpWinners: {},
+        attendees: curr.attendees.map((a) => ({ ...a, paid: false })),
+      }));
+      setArchiveNotice(
+        `Archived “${record.title}” (${record.attendeeCount} players${
+          record.totalPot > 0 ? ` · $${record.totalPot.toFixed(0)} pot` : ''
+        }${record.ctpWinners.length > 0 ? ` · ${record.ctpWinners.length} CTP` : ''}).`,
+      );
+    } catch (error) {
+      setDrawError((error as Error).message);
+    }
+  }
+
   const drawResult = leagueEvent.drawResult;
   const searchTerm = playerSearch.trim().toLowerCase();
   const visiblePlayerCards = useMemo(() => {
@@ -336,6 +433,92 @@ export function LeagueScreen({
         disabled={locked}
         onChange={setLeagueMode}
       />
+
+      {role === 'director' && (
+        <View style={shared.card}>
+          <Text style={shared.eyebrow}>REUSABLE LEAGUE DEFAULTS</Text>
+          <Text style={shared.sectionTitle}>League templates</Text>
+          <Text style={shared.caption}>
+            Save recurring setups (course, starting holes, CTPs, buy-in, tag rules). Loading a
+            template starts a fresh event without overwriting saved defaults.
+          </Text>
+
+          {leagueTemplates.length > 0 && (
+            <View style={styles.templateList}>
+              {leagueTemplates.map((tpl) => {
+                const tplCourse = playableCourses.find((c) => c.id === tpl.courseId);
+                return (
+                  <View
+                    key={tpl.id}
+                    style={[
+                      styles.templateRow,
+                      { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                    ]}
+                  >
+                    <View style={shared.flex}>
+                      <Text style={[styles.teamLabel, { color: colors.text }]} numberOfLines={1}>
+                        {tpl.name}
+                      </Text>
+                      <Text style={shared.caption}>
+                        {tpl.format === 'bag-tags' ? 'Bag Tags' : 'Doubles'} ·{' '}
+                        {tplCourse?.name ?? 'Course'}
+                        {tpl.ctpHoleIndices.length > 0 ? ` · ${tpl.ctpHoleIndices.length} CTP` : ''}
+                        {tpl.buyInText ? ` · $${tpl.buyInText}` : ''}
+                      </Text>
+                    </View>
+                    <Action
+                      label="Load"
+                      accessibilityLabel={`Load league template ${tpl.name}`}
+                      variant="secondary"
+                      compact
+                      disabled={locked}
+                      onPress={() => handleApplyTemplate(tpl)}
+                    />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Delete league template ${tpl.name}`}
+                      disabled={locked}
+                      onPress={() => onDeleteLeagueTemplate(tpl.id)}
+                      style={styles.removeBtn}
+                    >
+                      <Text style={[styles.removeText, { color: colors.muted }]}>×</Text>
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          )}
+
+          <View style={shared.row}>
+            <TextInput
+              accessibilityLabel="League template name"
+              placeholder={
+                leagueMode === 'bag-tags' ? 'e.g. Sunday Bag Tags' : 'e.g. Thursday Doubles'
+              }
+              placeholderTextColor={colors.muted}
+              value={templateName}
+              editable={!locked}
+              returnKeyType="done"
+              style={shared.input}
+              onChangeText={(text) => {
+                setTemplateName(text);
+                setTemplateNotice('');
+              }}
+              onSubmitEditing={handleSaveCurrentTemplate}
+            />
+            <Action
+              label="Save"
+              accessibilityLabel="Save league template"
+              variant="secondary"
+              compact
+              disabled={locked || !templateName.trim()}
+              onPress={handleSaveCurrentTemplate}
+            />
+          </View>
+
+          {!!templateNotice && <Text style={shared.caption}>{templateNotice}</Text>}
+        </View>
+      )}
 
       {role === 'player' && liveConfigured && (
         <View style={shared.card}>
@@ -608,6 +791,51 @@ export function LeagueScreen({
                   </View>
                 ))
               )}
+            </View>
+          )}
+
+          {leagueArchive.length > 0 && (
+            <View style={shared.card}>
+              <Text style={shared.eyebrow}>PAST EVENTS</Text>
+              <Text style={shared.sectionTitle}>League archive ({leagueArchive.length})</Text>
+              {leagueArchive.slice(0, 8).map((rec) => (
+                <View
+                  key={rec.id}
+                  style={[
+                    styles.cardBox,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <View style={shared.rowBetween}>
+                    <View style={shared.flex}>
+                      <Text style={[styles.cardHoleTitle, { color: colors.text }]}>{rec.title}</Text>
+                      <Text style={shared.caption}>
+                        {new Date(rec.dateIso).toLocaleDateString()} · {rec.courseName} ·{' '}
+                        {rec.attendeeCount} players
+                      </Text>
+                    </View>
+                    <Action
+                      label="Share"
+                      accessibilityLabel={`Share archived event ${rec.title}`}
+                      variant="ghost"
+                      compact
+                      onPress={() => {
+                        void Share.share({
+                          message: formatArchivedEventSummary(rec, false),
+                        }).catch(() => undefined);
+                      }}
+                    />
+                  </View>
+                  {rec.ctpWinners.length > 0 && (
+                    <Text style={shared.caption}>
+                      CTP winners:{' '}
+                      {rec.ctpWinners
+                        .map((w) => `H${w.holeNumber} ${w.winnerName}`)
+                        .join(' · ')}
+                    </Text>
+                  )}
+                </View>
+              ))}
             </View>
           )}
         </>
@@ -1178,6 +1406,21 @@ export function LeagueScreen({
                   </View>
                 );
               })}
+
+              <Action
+                label="Archive event & start fresh"
+                accessibilityLabel="Archive league event"
+                variant="secondary"
+                compact
+                disabled={locked}
+                onPress={handleArchiveCurrentDoublesEvent}
+              />
+            </View>
+          )}
+
+          {!!archiveNotice && (
+            <View style={shared.noteBox}>
+              <Text style={shared.noteText}>{archiveNotice}</Text>
             </View>
           )}
 
@@ -1250,6 +1493,68 @@ export function LeagueScreen({
               })}
             </View>
           )}
+
+          {/* Director Past Events Archive (includes private buy-in & pot totals) */}
+          {leagueArchive.length > 0 && (
+            <View style={shared.card}>
+              <Text style={shared.eyebrow}>EVENT ARCHIVE</Text>
+              <Text style={shared.sectionTitle}>
+                Past Doubles &amp; CTP nights ({leagueArchive.length})
+              </Text>
+              {leagueArchive.slice(0, 10).map((rec) => (
+                <View
+                  key={rec.id}
+                  style={[
+                    styles.cardBox,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <View style={shared.rowBetween}>
+                    <View style={shared.flex}>
+                      <Text style={[styles.cardHoleTitle, { color: colors.text }]}>{rec.title}</Text>
+                      <Text style={shared.caption}>
+                        {new Date(rec.dateIso).toLocaleDateString()} · {rec.courseName} ·{' '}
+                        {rec.attendeeCount} players
+                        {rec.buyInAmount > 0
+                          ? ` · ${rec.paidCount}/${rec.attendeeCount} paid ($${rec.totalPot.toFixed(0)} pot)`
+                          : ''}
+                      </Text>
+                    </View>
+                    <View style={shared.row}>
+                      <Action
+                        label="Share"
+                        accessibilityLabel={`Share archived event ${rec.title}`}
+                        variant="ghost"
+                        compact
+                        onPress={() => {
+                          void Share.share({
+                            message: formatArchivedEventSummary(rec, true),
+                          }).catch(() => undefined);
+                        }}
+                      />
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete archived event ${rec.title}`}
+                        disabled={locked}
+                        onPress={() => onDeleteArchivedLeagueEvent(rec.id)}
+                        style={styles.removeBtn}
+                      >
+                        <Text style={[styles.removeText, { color: colors.muted }]}>×</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                  {rec.ctpWinners.length > 0 && (
+                    <Text style={shared.caption}>
+                      CTP winners:{' '}
+                      {rec.ctpWinners
+                        .map((w) => `H${w.holeNumber} ${w.winnerName}`)
+                        .join(' · ')}
+                    </Text>
+                  )}
+                </View>
+              ))}
+            </View>
+          )}
         </>
       )}
     </>
@@ -1303,4 +1608,14 @@ const styles = StyleSheet.create({
   soloBadge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
   soloBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
   soloOptions: { paddingLeft: 12, gap: 6 },
+  templateList: { gap: 8 },
+  templateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
 });

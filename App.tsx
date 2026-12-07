@@ -89,9 +89,14 @@ import { LeagueScreen } from './src/ui/LeagueScreen';
 import { RoundSetupScreen, type StartRoundPayload } from './src/ui/RoundSetupScreen';
 import {
   createEmptyLeagueEvent,
+  parseLeagueEventArchive,
   parseLeagueEventState,
+  parseLeagueTemplates,
+  upsertLeagueTemplate,
   type LeagueCard,
+  type LeagueEventArchiveRecord,
   type LeagueEventState,
+  type LeagueTemplate,
 } from './src/league';
 import { ScorecardScreen } from './src/ui/ScorecardScreen';
 import { SettingsScreen } from './src/ui/SettingsScreen';
@@ -248,6 +253,8 @@ function ScorecardShell({
   const [bagTagState, setBagTagState] = useState<BagTagLeagueState>(() =>
     createEmptyBagTagState(),
   );
+  const [leagueTemplates, setLeagueTemplates] = useState<LeagueTemplate[]>([]);
+  const [leagueArchive, setLeagueArchive] = useState<LeagueEventArchiveRecord[]>([]);
   const [liveLeagueState, setLiveLeagueState] = useState<LiveLeagueLocalState>(() =>
     createEmptyLiveLeagueLocalState(),
   );
@@ -289,6 +296,8 @@ function ScorecardShell({
           savedLeagueHoles,
           savedLeagueEvent,
           savedBagTags,
+          savedLeagueTemplates,
+          savedLeagueArchive,
           savedLiveLeague,
           savedProfile,
           savedCaddyBook,
@@ -305,6 +314,8 @@ function ScorecardShell({
           opened.getPreference('league_priority_holes').catch(() => null),
           opened.getPreference('league_event_v1').catch(() => null),
           opened.getPreference('bag_tag_league_v1').catch(() => null),
+          opened.getPreference('league_templates_v1').catch(() => null),
+          opened.getPreference('league_archive_v1').catch(() => null),
           opened.getPreference('live_league_state_v1').catch(() => null),
           opened.getPreference('player_profile_v1').catch(() => null),
           opened.getPreference('caddy_book_v1').catch(() => null),
@@ -323,6 +334,8 @@ function ScorecardShell({
         setSavedPriorityHoles(parsePriorityHolesMap(savedLeagueHoles));
         setLeagueEvent(parseLeagueEventState(savedLeagueEvent, sampleCourse.id));
         setBagTagState(parseBagTagLeagueState(savedBagTags));
+        setLeagueTemplates(parseLeagueTemplates(savedLeagueTemplates));
+        setLeagueArchive(parseLeagueEventArchive(savedLeagueArchive));
         const parsedLive = parseLiveLeagueLocalState(savedLiveLeague);
         liveLeagueStateRef.current = parsedLive;
         setLiveLeagueState(parsedLive);
@@ -821,6 +834,54 @@ function ScorecardShell({
     });
   }
 
+  function handleSaveLeagueTemplate(template: LeagueTemplate) {
+    setLeagueTemplates((current) => {
+      const next = upsertLeagueTemplate(current, template);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('league_templates_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
+  function handleDeleteLeagueTemplate(templateId: string) {
+    setLeagueTemplates((current) => {
+      const next = current.filter((t) => t.id !== templateId);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('league_templates_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
+  function handleArchiveLeagueEvent(record: LeagueEventArchiveRecord) {
+    setLeagueArchive((current) => {
+      const next = [record, ...current.filter((r) => r.id !== record.id)];
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('league_archive_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
+  function handleDeleteArchivedLeagueEvent(recordId: string) {
+    setLeagueArchive((current) => {
+      const next = current.filter((r) => r.id !== recordId);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('league_archive_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
   function handleSavePriorityHoles(courseId: string, indices: number[]) {
     setSavedPriorityHoles((current) => {
       const next = { ...current, [courseId]: indices };
@@ -1001,6 +1062,8 @@ function ScorecardShell({
       finishedRounds,
       savedPriorityHoles,
       bagTagState,
+      leagueTemplates,
+      leagueArchive,
     };
 
     const remote = await personalSyncClient.fetchBackup(activeSession);
@@ -1021,6 +1084,8 @@ function ScorecardShell({
       store.setPreference('caddy_book_v1', JSON.stringify(merged.caddyBook)),
       store.setPreference('league_priority_holes', JSON.stringify(merged.savedPriorityHoles)),
       store.setPreference('bag_tag_league_v1', JSON.stringify(merged.bagTagState)),
+      store.setPreference('league_templates_v1', JSON.stringify(merged.leagueTemplates ?? [])),
+      store.setPreference('league_archive_v1', JSON.stringify(merged.leagueArchive ?? [])),
     ]);
 
     setCourses(merged.courses);
@@ -1030,6 +1095,8 @@ function ScorecardShell({
     setCaddyBook(merged.caddyBook);
     setSavedPriorityHoles(merged.savedPriorityHoles);
     setBagTagState(merged.bagTagState);
+    setLeagueTemplates(merged.leagueTemplates ?? []);
+    setLeagueArchive(merged.leagueArchive ?? []);
 
     const saved = await personalSyncClient.saveBackup(activeSession, merged);
     const nextMeta: PersonalSyncMeta = {
@@ -1445,6 +1512,8 @@ function ScorecardShell({
               savedPriorityHoles={savedPriorityHoles}
               leagueEvent={leagueEvent}
               bagTagState={bagTagState}
+              leagueTemplates={leagueTemplates}
+              leagueArchive={leagueArchive}
               liveLeagueState={liveLeagueState}
               liveConfigured={liveLeagueClient.configured}
               liveSyncing={liveLeagueSyncing}
@@ -1454,6 +1523,10 @@ function ScorecardShell({
               rng={rng}
               onUpdateLeagueEvent={handleUpdateLeagueEvent}
               onUpdateBagTagState={handleUpdateBagTagState}
+              onSaveLeagueTemplate={handleSaveLeagueTemplate}
+              onDeleteLeagueTemplate={handleDeleteLeagueTemplate}
+              onArchiveLeagueEvent={handleArchiveLeagueEvent}
+              onDeleteArchivedLeagueEvent={handleDeleteArchivedLeagueEvent}
               onSavePriorityHoles={handleSavePriorityHoles}
               onStartCardRound={handleStartLeagueCardRound}
               onStartBagTagCardRound={handleStartBagTagCardRound}

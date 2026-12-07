@@ -1295,3 +1295,50 @@ test('imports a course along with bundled predefined layouts from an HC1 code', 
     expect(store.getLayouts().some((l) => l.name === 'League Main')).toBe(true);
   });
 });
+
+test('director saves reusable league template, archives completed doubles night, and hides pot from player archive', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `lg-${++id}`} rng={() => 0.25} />);
+
+  await fireEvent.press(await screen.findByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Director'));
+
+  // Configure buy-in $5 and CTP Hole 2, then save reusable template.
+  await fireEvent.press(await screen.findByLabelText('Toggle CTP hole 2'));
+  await fireEvent.changeText(screen.getByLabelText('Buy-in amount'), '5');
+  await fireEvent.changeText(screen.getByLabelText('League template name'), 'Thursday Doubles');
+  await fireEvent.press(screen.getByLabelText('Save league template'));
+  expect(await screen.findByText('Thursday Doubles')).toBeVisible();
+
+  // Change tonight's buy-in to $10, then reload template -> restores $5 cleanly.
+  await fireEvent.changeText(screen.getByLabelText('Buy-in amount'), '10');
+  await fireEvent.press(screen.getByLabelText('Load league template Thursday Doubles'));
+  expect(screen.getByLabelText('Buy-in amount').props.value).toBe('5');
+
+  // Check in 4 players, mark 3 paid ($15 pot), run draw, confirm CTP winner, and archive.
+  for (const name of ['Alex', 'Taylor', 'Sam', 'Jordan']) {
+    await fireEvent.changeText(screen.getByLabelText('Check-in player name'), name);
+    await fireEvent.press(screen.getByLabelText('Add player to league check-in'));
+  }
+  const unpaidButtons = screen.getAllByLabelText('Unpaid');
+  await fireEvent.press(unpaidButtons[0]!);
+  await fireEvent.press(unpaidButtons[1]!);
+  await fireEvent.press(unpaidButtons[2]!);
+
+  await fireEvent.press(screen.getByLabelText('Master randomize teams & cards'));
+  await fireEvent.press(await screen.findByLabelText('Confirm Hole 2 CTP winner Taylor'));
+  await fireEvent.press(screen.getByLabelText('Archive league event'));
+
+  // Director archive shows $15 pot and CTP winner.
+  expect(await screen.findByText(/Past Doubles & CTP nights \(1\)/)).toBeVisible();
+  expect(screen.getByText(/3\/4 paid \(\$15 pot\)/)).toBeVisible();
+  expect(screen.getByText(/CTP winners: H2 Taylor/)).toBeVisible();
+
+  // Player archive shows event and CTP winner without private buy-in/pot details.
+  await fireEvent.press(screen.getByLabelText('Player'));
+  expect(await screen.findByText('League archive (1)')).toBeVisible();
+  expect(screen.getByText(/CTP winners: H2 Taylor/)).toBeVisible();
+  expect(screen.queryByText(/\$15 pot/)).toBeNull();
+});

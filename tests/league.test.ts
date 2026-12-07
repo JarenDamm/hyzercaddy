@@ -1,11 +1,19 @@
 import {
+  applyTemplateToLeagueEvent,
+  buildLeagueEventArchiveRecord,
   collectCtpReportsForCourse,
   computeBackwardGaps,
+  createEmptyLeagueEvent,
+  createLeagueTemplate,
   defaultPriorityHoles,
   distributeTeamsToStartingHoles,
+  formatArchivedEventSummary,
   formatLeagueDrawSummary,
+  parseLeagueEventArchive,
   parseLeagueEventState,
+  parseLeagueTemplates,
   runMasterShotgunDraw,
+  upsertLeagueTemplate,
 } from '../src/league';
 import {
   createRoundFromCourse,
@@ -140,4 +148,64 @@ test('records and retains individual CTP reports on designated holes across shot
   );
   expect(parsed.ctpHoleIndices).toEqual([1]);
   expect(parsed.confirmedCtpWinners['1']).toBe('Jordan');
+});
+
+test('saves reusable league templates separate from event overrides and archives completed events', () => {
+  let id = 0;
+  const nextId = () => `tpl-${++id}`;
+
+  const tpl = createLeagueTemplate(
+    {
+      name: 'Thursday Doubles',
+      format: 'doubles',
+      courseId: sampleCourse.id,
+      priorityHoleIndices: [0, 2],
+      ctpHoleIndices: [1],
+      buyInText: '5',
+      roundMode: 'random',
+    },
+    nextId,
+  );
+  const templates = upsertLeagueTemplate([], tpl);
+  expect(parseLeagueTemplates(JSON.stringify(templates))).toHaveLength(1);
+
+  // Loading template into tonight's event does not mutate the template when event changes.
+  const baseEvent = createEmptyLeagueEvent(sampleCourse.id);
+  const event = applyTemplateToLeagueEvent(tpl, baseEvent);
+  event.buyInText = '10';
+  event.attendees = [
+    { id: 'a1', name: 'Alex', paid: true },
+    { id: 'a2', name: 'Taylor', paid: true },
+    { id: 'a3', name: 'Sam', paid: false },
+    { id: 'a4', name: 'Jordan', paid: true },
+  ];
+  event.drawResult = runMasterShotgunDraw({
+    roster: event.attendees.map((a) => a.name),
+    priorityHoleIndices: [0, 2],
+    holeCount: sampleCourse.holes.length,
+    rng: () => 0.1,
+  });
+  event.confirmedCtpWinners = { '1': 'Taylor' };
+
+  expect(tpl.buyInText).toBe('5');
+
+  const archived = buildLeagueEventArchiveRecord({
+    title: 'Thursday Doubles',
+    course: sampleCourse,
+    event,
+    newId: nextId,
+    now: new Date('2026-12-07T18:00:00.000Z'),
+  });
+  expect(archived.paidCount).toBe(3);
+  expect(archived.totalPot).toBe(30);
+  expect(archived.ctpWinners).toEqual([{ holeNumber: 2, winnerName: 'Taylor' }]);
+  expect(parseLeagueEventArchive(JSON.stringify([archived]))).toHaveLength(1);
+
+  // Player summary omits private buy-in/pot details; Director summary includes them.
+  const playerSummary = formatArchivedEventSummary(archived, false);
+  expect(playerSummary).toContain('Hole 2: Taylor');
+  expect(playerSummary).not.toContain('$30');
+
+  const directorSummary = formatArchivedEventSummary(archived, true);
+  expect(directorSummary).toContain('$30 pot');
 });

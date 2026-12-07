@@ -16,6 +16,12 @@ import {
 import { readPublicCloudConfig, type CloudConfig } from './cloud';
 import { decodeCourse, sampleCourse, type Course } from './course';
 import { decodeLayout, type PredefinedLayout } from './layout';
+import {
+  parseLeagueEventArchive,
+  parseLeagueTemplates,
+  type LeagueEventArchiveRecord,
+  type LeagueTemplate,
+} from './league';
 import { decodeRound, type Round } from './round';
 import type { AuthSession } from './secureSession';
 
@@ -29,6 +35,8 @@ export type PersonalBackupPayload = {
   finishedRounds: Round[];
   savedPriorityHoles: Record<string, number[]>;
   bagTagState: BagTagLeagueState;
+  leagueTemplates?: LeagueTemplate[];
+  leagueArchive?: LeagueEventArchiveRecord[];
 };
 
 export type RemotePersonalBackup = {
@@ -154,6 +162,15 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
       ? parseBagTagLeagueState(JSON.stringify(obj.bagTagState))
       : createEmptyBagTagState();
 
+  const leagueTemplates =
+    obj.leagueTemplates !== undefined
+      ? parseLeagueTemplates(JSON.stringify(obj.leagueTemplates))
+      : [];
+  const leagueArchive =
+    obj.leagueArchive !== undefined
+      ? parseLeagueEventArchive(JSON.stringify(obj.leagueArchive))
+      : [];
+
   return {
     schemaVersion: 1,
     exportedAt: typeof obj.exportedAt === 'string' ? obj.exportedAt : new Date().toISOString(),
@@ -164,6 +181,8 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
     finishedRounds,
     savedPriorityHoles,
     bagTagState,
+    leagueTemplates,
+    leagueArchive,
   };
 }
 
@@ -360,6 +379,28 @@ export function mergePersonalBackups(
     history: mergedHistory,
   };
 
+  // 8. League Templates (union by id; newer updatedAt wins) & Past League Event Archive (union by id)
+  const templateMap = new Map<string, LeagueTemplate>();
+  for (const t of local.leagueTemplates ?? []) templateMap.set(t.id, t);
+  for (const rt of remote.leagueTemplates ?? []) {
+    const existing = templateMap.get(rt.id);
+    if (!existing || parseTimestampMs(rt.updatedAt) > parseTimestampMs(existing.updatedAt)) {
+      templateMap.set(rt.id, rt);
+    }
+  }
+  const mergedTemplates = Array.from(templateMap.values()).sort(
+    (a, b) => parseTimestampMs(b.updatedAt) - parseTimestampMs(a.updatedAt),
+  );
+
+  const archiveMap = new Map<string, LeagueEventArchiveRecord>();
+  for (const rec of local.leagueArchive ?? []) archiveMap.set(rec.id, rec);
+  for (const rrec of remote.leagueArchive ?? []) {
+    if (!archiveMap.has(rrec.id)) archiveMap.set(rrec.id, rrec);
+  }
+  const mergedArchive = Array.from(archiveMap.values()).sort(
+    (a, b) => parseTimestampMs(b.dateIso) - parseTimestampMs(a.dateIso),
+  );
+
   return {
     merged: {
       schemaVersion: 1,
@@ -371,6 +412,8 @@ export function mergePersonalBackups(
       finishedRounds: mergedRounds,
       savedPriorityHoles: mergedPriorityHoles,
       bagTagState: mergedBagTagState,
+      leagueTemplates: mergedTemplates,
+      leagueArchive: mergedArchive,
     },
     stats: {
       addedCourses,

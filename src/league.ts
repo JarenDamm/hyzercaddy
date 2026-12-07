@@ -1,3 +1,5 @@
+import type { BagTagSettings } from './bagTags.ts';
+import type { Course } from './course.ts';
 import {
   drawDoublesTeams,
   formatSoloRuleLabel,
@@ -9,6 +11,40 @@ import {
 } from './round.ts';
 
 export type LeagueRole = 'player' | 'director';
+export type LeagueTemplateFormat = 'doubles' | 'bag-tags';
+
+export type LeagueTemplate = {
+  id: string;
+  name: string;
+  format: LeagueTemplateFormat;
+  courseId: string;
+  priorityHoleIndices: number[];
+  ctpHoleIndices: number[];
+  buyInText: string;
+  roundMode: RoundMode;
+  bagTagSettings?: BagTagSettings;
+  updatedAt: string;
+};
+
+export type LeagueArchivedCtpWinner = {
+  holeNumber: number;
+  winnerName: string;
+};
+
+export type LeagueEventArchiveRecord = {
+  id: string;
+  title: string;
+  dateIso: string;
+  courseId: string;
+  courseName: string;
+  attendeeCount: number;
+  paidCount: number;
+  buyInAmount: number;
+  totalPot: number;
+  cards: LeagueCard[];
+  ctpWinners: LeagueArchivedCtpWinner[];
+  liveEventCode?: string;
+};
 
 export type LeagueAttendee = {
   id: string;
@@ -324,4 +360,246 @@ export function formatLeagueDrawSummary(
   }
 
   return lines.join('\n').trimEnd();
+}
+
+export function createLeagueTemplate(
+  input: {
+    name: string;
+    format: LeagueTemplateFormat;
+    courseId: string;
+    priorityHoleIndices: readonly number[];
+    ctpHoleIndices: readonly number[];
+    buyInText: string;
+    roundMode: RoundMode;
+    bagTagSettings?: BagTagSettings;
+  },
+  newId: () => string,
+  now = new Date(),
+): LeagueTemplate {
+  const name = input.name.trim();
+  if (!name) {
+    throw new Error('Enter a name for this league template.');
+  }
+  return {
+    id: newId(),
+    name,
+    format: input.format,
+    courseId: input.courseId,
+    priorityHoleIndices: [...input.priorityHoleIndices],
+    ctpHoleIndices: Array.from(new Set(input.ctpHoleIndices)).sort((a, b) => a - b),
+    buyInText: input.buyInText.trim(),
+    roundMode: input.roundMode,
+    ...(input.bagTagSettings ? { bagTagSettings: { ...input.bagTagSettings } } : {}),
+    updatedAt: now.toISOString(),
+  };
+}
+
+export function upsertLeagueTemplate(
+  templates: readonly LeagueTemplate[],
+  template: LeagueTemplate,
+): LeagueTemplate[] {
+  const normalized = template.name.trim().toLowerCase();
+  const existing = templates.find(
+    (t) => t.id === template.id || t.name.trim().toLowerCase() === normalized,
+  );
+  const saved: LeagueTemplate = existing ? { ...template, id: existing.id } : template;
+  return [saved, ...templates.filter((t) => t.id !== saved.id)];
+}
+
+export function applyTemplateToLeagueEvent(
+  template: LeagueTemplate,
+  current: LeagueEventState,
+): LeagueEventState {
+  return {
+    ...current,
+    courseId: template.courseId,
+    ctpHoleIndices: [...template.ctpHoleIndices],
+    buyInText: template.buyInText,
+    roundMode: template.roundMode,
+    drawResult: null,
+    confirmedCtpWinners: {},
+  };
+}
+
+export function buildLeagueEventArchiveRecord(options: {
+  title?: string;
+  course: Course;
+  event: LeagueEventState;
+  liveEventCode?: string;
+  newId: () => string;
+  now?: Date;
+}): LeagueEventArchiveRecord {
+  const { course, event, newId, now = new Date() } = options;
+  if (!event.drawResult || event.drawResult.cards.length === 0) {
+    throw new Error('Run Master Randomize before archiving this league event.');
+  }
+  const rawBuyIn = Number(event.buyInText.trim());
+  const buyInAmount = Number.isFinite(rawBuyIn) && rawBuyIn > 0 ? rawBuyIn : 0;
+  const paidCount = event.attendees.filter((a) => a.paid).length;
+  const totalPot = Math.round(paidCount * buyInAmount * 100) / 100;
+
+  const ctpWinners: LeagueArchivedCtpWinner[] = [];
+  for (const [holeIdxKey, winnerName] of Object.entries(event.confirmedCtpWinners)) {
+    const holeIdx = Number(holeIdxKey);
+    const trimmed = winnerName.trim();
+    if (!Number.isInteger(holeIdx) || !trimmed) continue;
+    const holeNumber = course.holes[holeIdx]?.number ?? holeIdx + 1;
+    ctpWinners.push({ holeNumber, winnerName: trimmed });
+  }
+  ctpWinners.sort((a, b) => a.holeNumber - b.holeNumber);
+
+  return {
+    id: newId(),
+    title: options.title?.trim() || `${course.name} Doubles`,
+    dateIso: now.toISOString(),
+    courseId: course.id,
+    courseName: course.name,
+    attendeeCount: event.attendees.length,
+    paidCount,
+    buyInAmount,
+    totalPot,
+    cards: event.drawResult.cards.map((card) => ({
+      ...card,
+      teams: card.teams.map((t) => ({ ...t, members: [...t.members] })),
+    })),
+    ctpWinners,
+    ...(options.liveEventCode ? { liveEventCode: options.liveEventCode } : {}),
+  };
+}
+
+export function formatArchivedEventSummary(
+  record: LeagueEventArchiveRecord,
+  includeFinancials = false,
+): string {
+  const dateLabel = new Date(record.dateIso).toLocaleDateString();
+  const totalTeams = record.cards.reduce((sum, c) => sum + c.teams.length, 0);
+  const lines: string[] = [
+    `HyzerCaddy League Archive — ${record.title} (${dateLabel})`,
+    `${record.courseName} · ${record.attendeeCount} players · ${totalTeams} ${totalTeams === 1 ? 'team' : 'teams'}`,
+  ];
+  if (includeFinancials && record.buyInAmount > 0) {
+    lines.push(
+      `Buy-in: $${record.buyInAmount} · ${record.paidCount}/${record.attendeeCount} paid ($${record.totalPot.toFixed(0)} pot)`,
+    );
+  }
+  if (record.ctpWinners.length > 0) {
+    lines.push('');
+    lines.push('Confirmed CTP Winners:');
+    for (const w of record.ctpWinners) {
+      lines.push(`  ⚑ Hole ${w.holeNumber}: ${w.winnerName}`);
+    }
+  }
+  lines.push('');
+  lines.push('Starting Cards:');
+  for (const card of record.cards) {
+    const teamsLabel = card.teams.map((t) => formatTeamName(t.members)).join(' | ');
+    lines.push(`  • Hole ${card.startingHoleNumber}: ${teamsLabel}`);
+  }
+  return lines.join('\n').trimEnd();
+}
+
+export function parseLeagueTemplates(raw: string | null): LeagueTemplate[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const list: LeagueTemplate[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      if (
+        typeof obj.id !== 'string' ||
+        typeof obj.name !== 'string' ||
+        !obj.name.trim() ||
+        typeof obj.courseId !== 'string'
+      ) {
+        continue;
+      }
+      const rawBg = obj.bagTagSettings as Record<string, unknown> | undefined;
+      const bagTagSettings: BagTagSettings | undefined =
+        rawBg && typeof rawBg === 'object'
+          ? {
+              redistributionMode:
+                rawBg.redistributionMode === 'event-wide' ? 'event-wide' : 'within-card',
+              cardGrouping: rawBg.cardGrouping === 'random' ? 'random' : 'by-tag',
+              preferredCardSize: rawBg.preferredCardSize === 3 ? 3 : 4,
+              requirePhysicalTag: rawBg.requirePhysicalTag !== false,
+            }
+          : undefined;
+      list.push({
+        id: obj.id,
+        name: obj.name.trim(),
+        format: obj.format === 'bag-tags' ? 'bag-tags' : 'doubles',
+        courseId: obj.courseId,
+        priorityHoleIndices: Array.isArray(obj.priorityHoleIndices)
+          ? obj.priorityHoleIndices.filter(
+              (n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0,
+            )
+          : [],
+        ctpHoleIndices: Array.isArray(obj.ctpHoleIndices)
+          ? obj.ctpHoleIndices.filter(
+              (n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0,
+            )
+          : [],
+        buyInText: typeof obj.buyInText === 'string' ? obj.buyInText : '',
+        roundMode: obj.roundMode === 'fixed' ? 'fixed' : 'random',
+        ...(bagTagSettings ? { bagTagSettings } : {}),
+        updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : '',
+      });
+    }
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export function parseLeagueEventArchive(raw: string | null): LeagueEventArchiveRecord[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const records: LeagueEventArchiveRecord[] = [];
+    for (const item of parsed) {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) continue;
+      const obj = item as Record<string, unknown>;
+      if (
+        typeof obj.id !== 'string' ||
+        typeof obj.title !== 'string' ||
+        typeof obj.dateIso !== 'string' ||
+        typeof obj.courseId !== 'string' ||
+        typeof obj.courseName !== 'string' ||
+        !Array.isArray(obj.cards)
+      ) {
+        continue;
+      }
+      const ctpWinners: LeagueArchivedCtpWinner[] = Array.isArray(obj.ctpWinners)
+        ? obj.ctpWinners
+            .filter(
+              (w): w is LeagueArchivedCtpWinner =>
+                typeof w === 'object' &&
+                w !== null &&
+                typeof (w as Record<string, unknown>).holeNumber === 'number' &&
+                typeof (w as Record<string, unknown>).winnerName === 'string',
+            )
+            .map((w) => ({ holeNumber: w.holeNumber, winnerName: w.winnerName }))
+        : [];
+      records.push({
+        id: obj.id,
+        title: obj.title,
+        dateIso: obj.dateIso,
+        courseId: obj.courseId,
+        courseName: obj.courseName,
+        attendeeCount: Number(obj.attendeeCount ?? 0),
+        paidCount: Number(obj.paidCount ?? 0),
+        buyInAmount: Number(obj.buyInAmount ?? 0),
+        totalPot: Number(obj.totalPot ?? 0),
+        cards: obj.cards as LeagueCard[],
+        ctpWinners,
+        ...(typeof obj.liveEventCode === 'string' ? { liveEventCode: obj.liveEventCode } : {}),
+      });
+    }
+    return records;
+  } catch {
+    return [];
+  }
 }
