@@ -1277,6 +1277,8 @@ function ScorecardShell({
               course={route.course}
               bag={playerProfile.bag}
               caddyBook={caddyBook}
+              finishedRounds={finishedRounds}
+              playerDisplayName={playerProfile.displayName}
               locked={locked}
               onSaveEntry={handleSaveCaddyEntry}
               onGoToBag={() => {
@@ -1337,6 +1339,8 @@ function ScorecardShell({
                 round={activeRound}
                 bag={playerProfile.bag}
                 caddyBook={caddyBook}
+                finishedRounds={finishedRounds}
+                playerDisplayName={playerProfile.displayName}
                 liveSnapshot={activeLiveSnapshot}
                 livePendingCount={activeLivePendingCount}
                 liveLastError={liveLeagueState.lastSyncError}

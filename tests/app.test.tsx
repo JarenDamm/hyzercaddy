@@ -9,7 +9,7 @@ import { createEmptyBagTagState } from '../src/bagTags';
 import { cloneCourse, sampleCourse, type Course } from '../src/course';
 import { encodeCourseTransfer } from '../src/courseTransfer';
 import { createLayoutFromCourse, type PredefinedLayout } from '../src/layout';
-import { createRound, moveToHole, setScore, type Round } from '../src/round';
+import { createRound, finishRound, moveToHole, setScore, type Round } from '../src/round';
 import type { AuthSession, SessionStorage } from '../src/secureSession';
 import type { AppStore } from '../src/storage';
 
@@ -1233,4 +1233,33 @@ test('signed-in user syncs and merges personal cloud backup across devices from 
   // Verify course was saved locally and merged payload was pushed back to cloud.
   expect(store.getCourses().some((c) => c.name === 'Cedar Creek')).toBe(true);
   expect(savedPayloads[0]?.profile.bag.map((d) => d.name)).toEqual(['Envy']);
+});
+
+test('shows personal hole and course analytics in Caddy Book and live Scorecard', async () => {
+  let id = 0;
+  const newId = () => `stat-${++id}`;
+  let past = createRound(['Jaren'], newId, new Date('2026-12-01T10:00:00.000Z'));
+  past = setScore(past, 0, past.players[0]!.id, 2); // Birdie on Hole 1 (-1)
+  past = setScore(past, 1, past.players[0]!.id, 5); // Bogey on Hole 2 (+1)
+  past = setScore(past, 2, past.players[0]!.id, 3); // Par on Hole 3 (E)
+  const finishedPast = finishRound(past, new Date('2026-12-01T11:00:00.000Z'));
+
+  const store = memoryStore({ finished: [finishedPast] });
+  await render(<ScorecardApp openStore={async () => store} newId={newId} />);
+
+  // Open Courses -> Caddy Book for Practice Pines and verify Course Stats + Hole 1 History.
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Caddy book for Practice Pines'));
+  expect(await screen.findByText('YOUR COURSE STATS · SINGLES')).toBeVisible();
+  expect(screen.getByText('Easiest: Hole 1 (-1.0)')).toBeVisible();
+  expect(screen.getByText('Toughest: Hole 2 (+1.0)')).toBeVisible();
+  expect(screen.getByText('100%')).toBeVisible();
+
+  // Start a new fixed round and verify Hole 1 history appears right inside the live Scorecard.
+  await fireEvent.press(screen.getByLabelText('Back to courses'));
+  await fireEvent.press(await screen.findByLabelText('Play course'));
+  await fireEvent.changeText(await screen.findByLabelText('Player 1 name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Start randomized round'));
+
+  expect(await screen.findByText('Avg 2.0 (-1.0) · Best 2 · 100% Birdie+')).toBeVisible();
 });

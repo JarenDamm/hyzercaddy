@@ -14,6 +14,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   caddyTargetKey,
+  computeHoleScoringStats,
+  formatAvgRelative,
   formatFlightNumbers,
   getExactCaddyEntry,
   resolveCaddyEntry,
@@ -76,6 +78,8 @@ type Props = {
   round: Round;
   bag: Disc[];
   caddyBook: CaddyBook;
+  finishedRounds?: Round[];
+  playerDisplayName?: string;
   liveSnapshot?: LiveLeagueEventSnapshot | null;
   livePendingCount?: number;
   liveLastError?: string | null;
@@ -104,6 +108,8 @@ export function ScorecardScreen({
   round,
   bag,
   caddyBook,
+  finishedRounds = [],
+  playerDisplayName = '',
   liveSnapshot = null,
   livePendingCount = 0,
   liveLastError = null,
@@ -255,6 +261,13 @@ export function ScorecardScreen({
     : [];
   const editingDiscIds = exactCaddy?.discIds ?? [];
   const editingNote = exactCaddy?.note ?? '';
+  const holeHistoryStats = computeHoleScoringStats(finishedRounds, playerDisplayName, {
+    courseId: round.course.id,
+    holeId: courseHoleId,
+    holeNumber: hole.number,
+    teeId: hole.tee?.id ?? null,
+    basketId: hole.basket?.id ?? null,
+  });
 
   const liveLink = round.liveLeague ?? null;
   const matchedLiveCard =
@@ -780,8 +793,8 @@ export function ScorecardScreen({
         </View>
       )}
 
-      {/* Personal Caddy Book (Private Disc Picks + Shot Notes) */}
-      {(resolvedCaddy || editingCaddy) ? (
+      {/* Personal Caddy Book (Private Disc Picks + Shot Notes + Hole History) */}
+      {(resolvedCaddy || editingCaddy || holeHistoryStats) ? (
         <View style={shared.card}>
           <View style={shared.rowBetween}>
             <View style={shared.flex}>
@@ -795,13 +808,39 @@ export function ScorecardScreen({
               </Text>
             </View>
             <Chip
-              label={editingCaddy ? 'Done' : 'Edit'}
-              accessibilityLabel={editingCaddy ? 'Finish editing caddy note' : 'Edit caddy note'}
+              label={editingCaddy ? 'Done' : resolvedCaddy ? 'Edit' : '+ Note'}
+              accessibilityLabel={
+                editingCaddy
+                  ? 'Finish editing caddy note'
+                  : resolvedCaddy
+                    ? 'Edit caddy note'
+                    : 'Add caddy note'
+              }
               selected={editingCaddy}
               disabled={locked}
               onPress={() => setEditingCaddy((v) => !v)}
             />
           </View>
+
+          {holeHistoryStats && (
+            <View
+              style={[
+                styles.holeStatsStrip,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.holeStatsSummary, { color: colors.text }]}>
+                Avg {holeHistoryStats.averageStrokes.toFixed(1)} (
+                {formatAvgRelative(holeHistoryStats.averageRelative)}) · Best{' '}
+                {holeHistoryStats.bestStrokes} · {holeHistoryStats.birdieOrBetterPct}% Birdie+
+              </Text>
+              <Text style={shared.caption}>
+                {holeHistoryStats.scope === 'combo' ? 'This combo' : 'Hole overall'} (
+                {holeHistoryStats.plays} {holeHistoryStats.plays === 1 ? 'play' : 'plays'}) · Last:{' '}
+                {holeHistoryStats.recentScores.map((r) => r.strokes).join(', ')}
+              </Text>
+            </View>
+          )}
 
           {!editingCaddy && resolvedCaddy && (
             <>
@@ -1534,4 +1573,12 @@ const styles = StyleSheet.create({
   },
   liveMiniBadge: { fontSize: 11, fontWeight: '900', letterSpacing: 0.5 },
   liveMiniText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
+  holeStatsStrip: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 2,
+  },
+  holeStatsSummary: { fontSize: 13, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });
