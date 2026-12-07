@@ -1,12 +1,49 @@
 # Supabase Backend Setup for HyzerCaddy
 
-This directory holds the SQL migrations for shared courses, creator-only editing, atomic publishing, consistent course downloads, and private correction reports.
+This directory holds the Supabase CLI configuration (`config.toml`) and SQL migrations for shared courses, official course layouts, live multi-card league sync, director controls, and personal cloud backup.
 
-## 1. Apply the Migration
+## Migrations
+
+1. [`migrations/202612020001_shared_courses.sql`](migrations/202612020001_shared_courses.sql) — Shared courses, revisions, atomic publishing, and correction reports.
+2. [`migrations/202612030001_hole_ob_and_procedure.sql`](migrations/202612030001_hole_ob_and_procedure.sql) — Hole OB rules, mandatories, and drop-zone procedure notes.
+3. [`migrations/202612070001_live_league_sync.sql`](migrations/202612070001_live_league_sync.sql) — Live multi-card league rooms, card join codes, and standings sync.
+4. [`migrations/202612070002_personal_cloud_sync.sql`](migrations/202612070002_personal_cloud_sync.sql) — Personal data cloud backup & cross-device sync snapshots.
+5. [`migrations/202612070003_live_league_director_controls.sql`](migrations/202612070003_live_league_director_controls.sql) — Director finalize lock, card code reissuing, and score overrides.
+6. [`migrations/202612070004_shared_course_layouts.sql`](migrations/202612070004_shared_course_layouts.sql) — Cloud-shared official predefined course layouts.
+
+## 1. Automated Deployment via GitHub Actions (Recommended)
+
+The workflow [`.github/workflows/supabase-migrations.yml`](../.github/workflows/supabase-migrations.yml) automatically pushes new migrations in `supabase/migrations/**` to Supabase whenever they are merged into `main`.
+
+### One-Time GitHub Repository Secrets
+
+In GitHub → **Settings → Secrets and variables → Actions → New repository secret**, add:
+
+| Secret | Value |
+| --- | --- |
+| `SUPABASE_PROJECT_REF` | Your project ref (`byeiowzimnghawzsnrdq`) |
+| `SUPABASE_ACCESS_TOKEN` | A Supabase Personal Access Token (**Supabase Dashboard → Account → Access Tokens**) |
+| `SUPABASE_DB_PASSWORD` | Your Postgres database password (**Supabase Dashboard → Project Settings → Database**) |
+
+Never commit any of these values to the repository or `.env`.
+
+### One-Time Baseline for Already-Applied Migrations
+
+If migrations `202612020001` through `202612070004` were already run manually in the Supabase SQL Editor before enabling GitHub Actions:
+
+1. Open GitHub → **Actions → Deploy Supabase migrations → Run workflow**.
+2. Check **`baseline_existing`** (`true`) and leave **`dry_run`** unchecked (`false`), then click **Run workflow**.
+3. The workflow runs `supabase migration repair --status applied` for the 6 initial migrations, verifies no pending migrations remain, and prints `supabase migration list`.
+
+After that one-time run, every new `.sql` file added to `supabase/migrations/` (matching the existing numeric prefix ordering, e.g. `202612070005_feature_name.sql` or `YYYYMMDDHHMMSS_feature_name.sql` on future dates) will deploy automatically when merged to `main`. You can also trigger **Run workflow** with **`dry_run`** checked to preview pending migrations without modifying the database.
+
+### Manual Fallback (SQL Editor)
+
+If you ever need to apply a migration manually:
 
 1. Open your Supabase project (`byeiowzimnghawzsnrdq`) in the Supabase Dashboard (unpause it if the Free tier paused after 7 days of inactivity).
 2. Open **SQL Editor → New query**.
-3. Paste and run [`migrations/202612020001_shared_courses.sql`](migrations/202612020001_shared_courses.sql).
+3. Paste and run the migration SQL file from `supabase/migrations/`.
 
 ## 2. Configure Email OTP Authentication
 
