@@ -1,5 +1,13 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  computeHistoryTrend,
+  filterFinishedRounds,
+  formatAvgRelative,
+  formatRoundsCsv,
+  listHistoryCourses,
+  type HistoryFormatFilter,
+} from '../history';
 import {
   formatRelativePar,
   formatRoundSummary,
@@ -8,10 +16,19 @@ import {
   totals,
   type Round,
 } from '../round';
-import { Action, makeSharedStyles, relativeTone, useTheme } from './theme';
+import {
+  Action,
+  Chip,
+  makeSharedStyles,
+  relativeTone,
+  scoreTone,
+  SegmentedControl,
+  useTheme,
+} from './theme';
 
 type Props = {
   rounds: Round[];
+  playerDisplayName?: string;
   locked: boolean;
   onDeleteRound: (roundId: string) => void;
 };
@@ -23,11 +40,45 @@ function formatDate(iso: string | null): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
-export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
+function formatShortDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'numeric', day: 'numeric' });
+}
+
+export function HistoryScreen({
+  rounds,
+  playerDisplayName = '',
+  locked,
+  onDeleteRound,
+}: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [formatFilter, setFormatFilter] = useState<HistoryFormatFilter>('all');
+  const [courseFilterId, setCourseFilterId] = useState<string | null>(null);
+
   const selected = rounds.find((r) => r.id === selectedId) ?? null;
+
+  const courseOptions = useMemo(() => listHistoryCourses(rounds), [rounds]);
+  const activeCourseId =
+    courseFilterId && courseOptions.some((c) => c.id === courseFilterId) ? courseFilterId : null;
+
+  const filteredRounds = useMemo(
+    () =>
+      filterFinishedRounds(rounds, {
+        query: searchQuery,
+        format: formatFilter,
+        courseId: activeCourseId,
+      }),
+    [rounds, searchQuery, formatFilter, activeCourseId],
+  );
+
+  const trend = useMemo(
+    () => computeHistoryTrend(filteredRounds, playerDisplayName),
+    [filteredRounds, playerDisplayName],
+  );
 
   if (selected) {
     const complete = isRoundComplete(selected);
@@ -152,12 +203,19 @@ export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
                   const score = hole.scores[player.id];
                   const label =
                     typeof score === 'number' ? String(score) : score === 'skipped' ? 'Skip' : '—';
+                  const tone =
+                    typeof score === 'number'
+                      ? scoreTone(colors, score, hole.par)
+                      : { bg: colors.surfaceAlt, text: colors.text, border: colors.border };
                   return (
                     <View
                       key={player.id}
-                      style={[styles.holeScorePill, { backgroundColor: colors.surfaceAlt }]}
+                      style={[
+                        styles.holeScorePill,
+                        { backgroundColor: tone.bg, borderColor: tone.border },
+                      ]}
                     >
-                      <Text style={[styles.holeScoreText, { color: colors.text }]}>
+                      <Text style={[styles.holeScoreText, { color: tone.text }]}>
                         {player.name}: {label}
                       </Text>
                     </View>
@@ -207,7 +265,23 @@ export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
 
   return (
     <>
-      <Text style={shared.title}>Round history</Text>
+      <View style={shared.rowBetween}>
+        <Text style={shared.title}>Round history</Text>
+        {filteredRounds.length > 0 && (
+          <Action
+            label="Export CSV"
+            accessibilityLabel="Export round history CSV"
+            variant="ghost"
+            compact
+            onPress={() => {
+              void Share.share({
+                message: formatRoundsCsv(filteredRounds),
+                title: 'HyzerCaddy Round History (CSV)',
+              }).catch(() => undefined);
+            }}
+          />
+        )}
+      </View>
 
       {rounds.length === 0 ? (
         <View style={shared.card}>
@@ -217,54 +291,219 @@ export function HistoryScreen({ rounds, locked, onDeleteRound }: Props) {
           </Text>
         </View>
       ) : (
-        rounds.map((round) => {
-          const complete = isRoundComplete(round);
-          return (
-            <Pressable
-              key={round.id}
-              accessibilityRole="button"
-              accessibilityLabel={`View saved scorecard for ${round.course.name}`}
-              onPress={() => setSelectedId(round.id)}
-              style={({ pressed }) => [shared.card, pressed && shared.dim]}
-            >
+        <>
+          {/* Search & Filters */}
+          <View style={shared.card}>
+            <TextInput
+              accessibilityLabel="Search round history"
+              placeholder="Search course, layout, or player…"
+              placeholderTextColor={colors.muted}
+              value={searchQuery}
+              returnKeyType="search"
+              style={shared.input}
+              onChangeText={setSearchQuery}
+            />
+
+            <SegmentedControl<HistoryFormatFilter>
+              options={[
+                { value: 'all', label: `All (${rounds.length})` },
+                { value: 'singles', label: 'Singles' },
+                { value: 'doubles', label: 'Doubles' },
+              ]}
+              value={formatFilter}
+              onChange={setFormatFilter}
+            />
+
+            {courseOptions.length >= 2 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.courseFilterStrip}
+              >
+                <Chip
+                  label="All courses"
+                  accessibilityLabel="Filter history all courses"
+                  selected={activeCourseId === null}
+                  onPress={() => setCourseFilterId(null)}
+                />
+                {courseOptions.map((c) => (
+                  <Chip
+                    key={c.id}
+                    label={`${c.name} (${c.count})`}
+                    accessibilityLabel={`Filter history course ${c.name}`}
+                    selected={activeCourseId === c.id}
+                    onPress={() => setCourseFilterId(activeCourseId === c.id ? null : c.id)}
+                  />
+                ))}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* Filtered Progression & Trend Card */}
+          {trend && (
+            <View style={shared.card}>
               <View style={shared.rowBetween}>
                 <Text style={shared.eyebrow}>
-                  {round.format === 'doubles' ? 'DOUBLES · ' : ''}
-                  {round.layout
-                    ? round.layout.name.toUpperCase()
-                    : round.mode === 'random'
-                      ? 'RANDOMIZED'
-                      : 'FIXED'}{' '}
-                  · {formatDate(round.finishedAt ?? round.createdAt)}
+                  SCORE TREND · {activeCourseId ? courseOptions.find((c) => c.id === activeCourseId)?.name.toUpperCase() : 'FILTERED ROUNDS'}
                 </Text>
+                {trend.deltaFromAvg !== null && (
+                  <Text
+                    style={[
+                      styles.deltaText,
+                      {
+                        color:
+                          trend.deltaFromAvg <= 0 ? colors.birdieText : colors.bogeyText,
+                      },
+                    ]}
+                  >
+                    Latest {trend.deltaFromAvg <= 0 ? trend.deltaFromAvg.toFixed(1) : `+${trend.deltaFromAvg.toFixed(1)}`} vs avg
+                  </Text>
+                )}
+              </View>
+
+              <View style={styles.statGrid}>
                 <View
                   style={[
-                    styles.badge,
-                    { backgroundColor: complete ? colors.birdieBg : colors.accentSoft },
+                    styles.statTile,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <Text style={[styles.statVal, { color: colors.text }]}>{trend.roundsCount}</Text>
+                  <Text style={shared.caption}>Rounds</Text>
+                </View>
+                <View
+                  style={[
+                    styles.statTile,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
                   ]}
                 >
                   <Text
                     style={[
-                      styles.badgeText,
-                      { color: complete ? colors.birdieText : colors.accentSoftText },
+                      styles.statVal,
+                      { color: relativeTone(colors, trend.averageRelative).text },
                     ]}
                   >
-                    {complete ? 'COMPLETE' : 'INCOMPLETE'}
+                    {formatAvgRelative(trend.averageRelative)}
                   </Text>
+                  <Text style={shared.caption}>Avg +/-</Text>
+                </View>
+                <View
+                  style={[
+                    styles.statTile,
+                    { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statVal,
+                      { color: relativeTone(colors, trend.bestRelative).text },
+                    ]}
+                  >
+                    {formatRelativePar(trend.bestRelative)}
+                  </Text>
+                  <Text style={shared.caption}>Best ({trend.bestStrokes})</Text>
                 </View>
               </View>
-              <Text style={[styles.courseName, { color: colors.text }]}>{round.course.name}</Text>
+
+              <View style={styles.sparkRow}>
+                {trend.recentPoints.map((pt) => {
+                  const tone = relativeTone(colors, pt.relative);
+                  return (
+                    <Pressable
+                      key={pt.roundId}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Open round from ${formatShortDate(pt.dateIso)}`}
+                      onPress={() => setSelectedId(pt.roundId)}
+                      style={styles.sparkCol}
+                    >
+                      <View
+                        style={[
+                          styles.sparkPill,
+                          { backgroundColor: tone.bg, borderColor: colors.border },
+                        ]}
+                      >
+                        <Text style={[styles.sparkVal, { color: tone.text }]}>
+                          {formatRelativePar(pt.relative)}
+                        </Text>
+                      </View>
+                      <Text style={[styles.sparkDate, { color: colors.muted }]}>
+                        {formatShortDate(pt.dateIso)}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {filteredRounds.length === 0 ? (
+            <View style={shared.card}>
+              <Text style={shared.sectionTitle}>No matching rounds</Text>
               <Text style={shared.caption}>
-                {round.players
-                  .map((p) => {
-                    const t = totals(round, p.id);
-                    return `${p.name}: ${t.played ? `${t.strokes} (${formatRelativePar(t.relative)})` : '—'}`;
-                  })
-                  .join(' · ')}
+                Try clearing your search or switching the course/format filter above.
               </Text>
-            </Pressable>
-          );
-        })
+              <Action
+                label="Clear filters"
+                variant="secondary"
+                compact
+                onPress={() => {
+                  setSearchQuery('');
+                  setFormatFilter('all');
+                  setCourseFilterId(null);
+                }}
+              />
+            </View>
+          ) : (
+            filteredRounds.map((round) => {
+              const complete = isRoundComplete(round);
+              return (
+                <Pressable
+                  key={round.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`View saved scorecard for ${round.course.name}`}
+                  onPress={() => setSelectedId(round.id)}
+                  style={({ pressed }) => [shared.card, pressed && shared.dim]}
+                >
+                  <View style={shared.rowBetween}>
+                    <Text style={shared.eyebrow}>
+                      {round.format === 'doubles' ? 'DOUBLES · ' : ''}
+                      {round.layout
+                        ? round.layout.name.toUpperCase()
+                        : round.mode === 'random'
+                          ? 'RANDOMIZED'
+                          : 'FIXED'}{' '}
+                      · {formatDate(round.finishedAt ?? round.createdAt)}
+                    </Text>
+                    <View
+                      style={[
+                        styles.badge,
+                        { backgroundColor: complete ? colors.birdieBg : colors.accentSoft },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.badgeText,
+                          { color: complete ? colors.birdieText : colors.accentSoftText },
+                        ]}
+                      >
+                        {complete ? 'COMPLETE' : 'INCOMPLETE'}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={[styles.courseName, { color: colors.text }]}>{round.course.name}</Text>
+                  <Text style={shared.caption}>
+                    {round.players
+                      .map((p) => {
+                        const t = totals(round, p.id);
+                        return `${p.name}: ${t.played ? `${t.strokes} (${formatRelativePar(t.relative)})` : '—'}`;
+                      })
+                      .join(' · ')}
+                  </Text>
+                </Pressable>
+              );
+            })
+          )}
+        </>
       )}
     </>
   );
@@ -287,6 +526,31 @@ const styles = StyleSheet.create({
   totalValue: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
   holeRow: { gap: 4, paddingVertical: 10, borderBottomWidth: 1 },
   holeHeading: { fontSize: 14, fontWeight: '700' },
-  holeScorePill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8 },
-  holeScoreText: { fontSize: 12, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  holeScorePill: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, borderWidth: 1 },
+  holeScoreText: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  courseFilterStrip: { gap: 8, paddingVertical: 2 },
+  deltaText: { fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statGrid: { flexDirection: 'row', gap: 8 },
+  statTile: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 11,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    gap: 2,
+  },
+  statVal: { fontSize: 17, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  sparkRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  sparkCol: { alignItems: 'center', gap: 3, minWidth: 38 },
+  sparkPill: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    minWidth: 36,
+    alignItems: 'center',
+  },
+  sparkVal: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  sparkDate: { fontSize: 10, fontWeight: '600', fontVariant: ['tabular-nums'] },
 });

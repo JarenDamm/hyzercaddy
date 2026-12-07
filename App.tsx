@@ -1664,6 +1664,7 @@ function ScorecardShell({
           {route.name === 'history' && (
             <HistoryScreen
               rounds={finishedRounds}
+              playerDisplayName={playerProfile.displayName}
               locked={locked}
               onDeleteRound={handleDeleteRound}
             />
