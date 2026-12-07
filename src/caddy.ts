@@ -61,6 +61,28 @@ export type LifetimeStats = {
   bestRelative: number | null;
 };
 
+export type HoleScoringStats = {
+  plays: number;
+  averageStrokes: number;
+  averageRelative: number;
+  bestStrokes: number;
+  bestRelative: number;
+  birdieOrBetterPct: number;
+  parPct: number;
+  bogeyOrWorsePct: number;
+  recentScores: { strokes: number; par: number; relative: number }[];
+  scope: 'combo' | 'hole';
+};
+
+export type CourseScoringSummary = {
+  roundsPlayed: number;
+  averageRelative: number;
+  bestRelative: number;
+  bestStrokes: number;
+  easiestHole: { holeNumber: number; avgRelative: number; plays: number } | null;
+  hardestHole: { holeNumber: number; avgRelative: number; plays: number } | null;
+};
+
 export function createEmptyProfile(): PlayerProfile {
   return { displayName: '', bag: [] };
 }
@@ -239,6 +261,174 @@ export function computePlayerLifetimeStats(
   }
 
   return result;
+}
+
+function findMatchedSinglesPlayer(round: Round, normalizedName: string) {
+  if (round.status !== 'finished' || round.format === 'doubles') return null;
+  return normalizedName
+    ? round.players.find((p) => p.name.trim().toLowerCase() === normalizedName) ?? null
+    : round.players[0] ?? null;
+}
+
+function summarizeHoleEntries(
+  entries: { strokes: number; par: number; relative: number; atMs: number }[],
+  scope: 'combo' | 'hole',
+): HoleScoringStats | null {
+  if (entries.length === 0) return null;
+  const sorted = [...entries].sort((a, b) => b.atMs - a.atMs);
+  let totalStrokes = 0;
+  let totalRel = 0;
+  let bestStrokes = Number.POSITIVE_INFINITY;
+  let bestRelative = Number.POSITIVE_INFINITY;
+  let birdiesPlus = 0;
+  let pars = 0;
+  let bogeysPlus = 0;
+
+  for (const e of sorted) {
+    totalStrokes += e.strokes;
+    totalRel += e.relative;
+    if (e.strokes < bestStrokes) bestStrokes = e.strokes;
+    if (e.relative < bestRelative) bestRelative = e.relative;
+    if (e.relative <= -1) birdiesPlus++;
+    else if (e.relative === 0) pars++;
+    else bogeysPlus++;
+  }
+
+  const plays = sorted.length;
+  return {
+    plays,
+    averageStrokes: Math.round((totalStrokes / plays) * 10) / 10,
+    averageRelative: Math.round((totalRel / plays) * 100) / 100,
+    bestStrokes,
+    bestRelative,
+    birdieOrBetterPct: Math.round((birdiesPlus / plays) * 100),
+    parPct: Math.round((pars / plays) * 100),
+    bogeyOrWorsePct: Math.round((bogeysPlus / plays) * 100),
+    recentScores: sorted.slice(0, 5).map(({ strokes, par, relative }) => ({
+      strokes,
+      par,
+      relative,
+    })),
+    scope,
+  };
+}
+
+export function computeHoleScoringStats(
+  finishedRounds: readonly Round[],
+  displayName: string,
+  options: {
+    courseId: string;
+    holeId: string;
+    holeNumber: number;
+    teeId?: string | null;
+    basketId?: string | null;
+  },
+): HoleScoringStats | null {
+  const normalized = displayName.trim().toLowerCase();
+  const comboEntries: { strokes: number; par: number; relative: number; atMs: number }[] = [];
+  const holeEntries: { strokes: number; par: number; relative: number; atMs: number }[] = [];
+  const checkCombo = Boolean(options.teeId && options.basketId);
+
+  for (const round of finishedRounds) {
+    if (round.course.id !== options.courseId) continue;
+    const player = findMatchedSinglesPlayer(round, normalized);
+    if (!player) continue;
+
+    const atMs = Date.parse(round.finishedAt ?? round.createdAt) || 0;
+    for (const h of round.holes) {
+      const sameHole =
+        h.courseHoleId === options.holeId ||
+        h.id === options.holeId ||
+        h.number === options.holeNumber;
+      if (!sameHole) continue;
+      const score = h.scores[player.id];
+      if (typeof score !== 'number') continue;
+
+      const entry = { strokes: score, par: h.par, relative: score - h.par, atMs };
+      holeEntries.push(entry);
+      if (checkCombo && h.tee?.id === options.teeId && h.basket?.id === options.basketId) {
+        comboEntries.push(entry);
+      }
+    }
+  }
+
+  if (checkCombo && comboEntries.length > 0) {
+    return summarizeHoleEntries(comboEntries, 'combo');
+  }
+  return summarizeHoleEntries(holeEntries, 'hole');
+}
+
+export function computeCourseScoringSummary(
+  finishedRounds: readonly Round[],
+  displayName: string,
+  courseId: string,
+): CourseScoringSummary | null {
+  const normalized = displayName.trim().toLowerCase();
+  let roundsPlayed = 0;
+  let totalRel = 0;
+  let bestRelative = Number.POSITIVE_INFINITY;
+  let bestStrokes = Number.POSITIVE_INFINITY;
+  const holeAcc = new Map<number, { relSum: number; plays: number }>();
+
+  for (const round of finishedRounds) {
+    if (round.course.id !== courseId) continue;
+    const player = findMatchedSinglesPlayer(round, normalized);
+    if (!player) continue;
+    const total = totals(round, player.id);
+    if (total.played === 0) continue;
+
+    roundsPlayed++;
+    totalRel += total.relative;
+    if (total.relative < bestRelative || (total.relative === bestRelative && total.strokes < bestStrokes)) {
+      bestRelative = total.relative;
+      bestStrokes = total.strokes;
+    }
+
+    for (const h of round.holes) {
+      const score = h.scores[player.id];
+      if (typeof score !== 'number') continue;
+      const prev = holeAcc.get(h.number) ?? { relSum: 0, plays: 0 };
+      holeAcc.set(h.number, { relSum: prev.relSum + (score - h.par), plays: prev.plays + 1 });
+    }
+  }
+
+  if (roundsPlayed === 0) return null;
+
+  let easiestHole: { holeNumber: number; avgRelative: number; plays: number } | null = null;
+  let hardestHole: { holeNumber: number; avgRelative: number; plays: number } | null = null;
+
+  for (const [holeNumber, acc] of holeAcc.entries()) {
+    const avgRelative = Math.round((acc.relSum / acc.plays) * 100) / 100;
+    if (
+      !easiestHole ||
+      avgRelative < easiestHole.avgRelative ||
+      (avgRelative === easiestHole.avgRelative && holeNumber < easiestHole.holeNumber)
+    ) {
+      easiestHole = { holeNumber, avgRelative, plays: acc.plays };
+    }
+    if (
+      !hardestHole ||
+      avgRelative > hardestHole.avgRelative ||
+      (avgRelative === hardestHole.avgRelative && holeNumber < hardestHole.holeNumber)
+    ) {
+      hardestHole = { holeNumber, avgRelative, plays: acc.plays };
+    }
+  }
+
+  return {
+    roundsPlayed,
+    averageRelative: Math.round((totalRel / roundsPlayed) * 10) / 10,
+    bestRelative,
+    bestStrokes,
+    easiestHole,
+    hardestHole,
+  };
+}
+
+export function formatAvgRelative(avgRel: number): string {
+  const rounded = Math.round(avgRel * 10) / 10;
+  if (Math.abs(rounded) < 0.05) return 'E';
+  return rounded > 0 ? `+${rounded.toFixed(1)}` : rounded.toFixed(1);
 }
 
 function isDiscCategory(value: unknown): value is DiscCategory {

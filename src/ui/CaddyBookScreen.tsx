@@ -1,18 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
+  computeCourseScoringSummary,
+  computeHoleScoringStats,
+  formatAvgRelative,
   formatFlightNumbers,
   getExactCaddyEntry,
   type CaddyBook,
   type Disc,
 } from '../caddy';
 import { comboKey, resolveCombinationPar, type Course } from '../course';
-import { Action, Chip, makeSharedStyles, useTheme } from './theme';
+import { formatRelativePar, type Round } from '../round';
+import { Action, Chip, makeSharedStyles, relativeTone, scoreTone, useTheme } from './theme';
 
 type Props = {
   course: Course;
   bag: Disc[];
   caddyBook: CaddyBook;
+  finishedRounds?: Round[];
+  playerDisplayName?: string;
   locked: boolean;
   onSaveEntry: (
     courseId: string,
@@ -29,6 +35,8 @@ export function CaddyBookScreen({
   course,
   bag,
   caddyBook,
+  finishedRounds = [],
+  playerDisplayName = '',
   locked,
   onSaveEntry,
   onGoToBag,
@@ -43,11 +51,13 @@ export function CaddyBookScreen({
 
   const combos = useMemo(() => {
     if (!hole) return [];
-    const list: { key: string; label: string; par: number }[] = [];
+    const list: { key: string; teeId: string; basketId: string; label: string; par: number }[] = [];
     for (const tee of hole.tees) {
       for (const basket of hole.baskets) {
         list.push({
           key: comboKey(tee.id, basket.id),
+          teeId: tee.id,
+          basketId: basket.id,
           label: `${tee.label} → ${basket.label}`,
           par: resolveCombinationPar(hole, tee.id, basket.id),
         });
@@ -58,11 +68,27 @@ export function CaddyBookScreen({
 
   const [selectedTargetByHole, setSelectedTargetByHole] = useState<Record<string, string>>({});
 
-  if (!hole) return null;
+  const courseSummary = useMemo(
+    () => computeCourseScoringSummary(finishedRounds, playerDisplayName, course.id),
+    [finishedRounds, playerDisplayName, course.id],
+  );
 
   const defaultTargetKey = combos[0]?.key ?? 'default';
-  const targetKey = selectedTargetByHole[hole.id] ?? defaultTargetKey;
+  const targetKey = hole ? selectedTargetByHole[hole.id] ?? defaultTargetKey : 'default';
   const activeCombo = combos.find((c) => c.key === targetKey) ?? null;
+
+  const holeStats = useMemo(() => {
+    if (!hole) return null;
+    return computeHoleScoringStats(finishedRounds, playerDisplayName, {
+      courseId: course.id,
+      holeId: hole.id,
+      holeNumber: hole.number,
+      teeId: activeCombo?.teeId ?? null,
+      basketId: activeCombo?.basketId ?? null,
+    });
+  }, [finishedRounds, playerDisplayName, course.id, hole, activeCombo]);
+
+  if (!hole) return null;
 
   const entry = getExactCaddyEntry(caddyBook, course.id, hole.id, targetKey);
   const selectedDiscIds = entry?.discIds ?? [];
@@ -88,9 +114,93 @@ export function CaddyBookScreen({
         <Text style={shared.heroTag}>MY CADDY BOOK · PRIVATE ON THIS DEVICE</Text>
         <Text style={shared.heroTitle}>{course.name}</Text>
         <Text style={shared.heroBody}>
-          Pick discs from your bag and save personal shot notes for any Tee → Basket combo.
+          Pick discs from your bag, track personal hole averages, and save shot notes per Tee →
+          Basket combo.
         </Text>
       </View>
+
+      {/* Personal Course Analytics Overview */}
+      {courseSummary && (
+        <View style={shared.card}>
+          <Text style={shared.eyebrow}>YOUR COURSE STATS · SINGLES</Text>
+          <View style={styles.statGrid}>
+            <View
+              style={[
+                styles.statTile,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.statVal, { color: colors.text }]}>
+                {courseSummary.roundsPlayed}
+              </Text>
+              <Text style={shared.caption}>Rounds</Text>
+            </View>
+            <View
+              style={[
+                styles.statTile,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statVal,
+                  { color: relativeTone(colors, courseSummary.averageRelative).text },
+                ]}
+              >
+                {formatAvgRelative(courseSummary.averageRelative)}
+              </Text>
+              <Text style={shared.caption}>Avg +/-</Text>
+            </View>
+            <View
+              style={[
+                styles.statTile,
+                { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statVal,
+                  { color: relativeTone(colors, courseSummary.bestRelative).text },
+                ]}
+              >
+                {formatRelativePar(courseSummary.bestRelative)}
+              </Text>
+              <Text style={shared.caption}>Best ({courseSummary.bestStrokes})</Text>
+            </View>
+          </View>
+          {(courseSummary.easiestHole || courseSummary.hardestHole) && (
+            <View style={shared.wrapRow}>
+              {courseSummary.easiestHole && (
+                <View
+                  style={[
+                    styles.calloutPill,
+                    { backgroundColor: colors.birdieBg, borderColor: colors.birdieBorder },
+                  ]}
+                >
+                  <Text style={[styles.calloutText, { color: colors.birdieText }]}>
+                    Easiest: Hole {courseSummary.easiestHole.holeNumber} (
+                    {formatAvgRelative(courseSummary.easiestHole.avgRelative)})
+                  </Text>
+                </View>
+              )}
+              {courseSummary.hardestHole &&
+                courseSummary.hardestHole.holeNumber !== courseSummary.easiestHole?.holeNumber && (
+                  <View
+                    style={[
+                      styles.calloutPill,
+                      { backgroundColor: colors.bogeyBg, borderColor: colors.bogeyBorder },
+                    ]}
+                  >
+                    <Text style={[styles.calloutText, { color: colors.bogeyText }]}>
+                      Toughest: Hole {courseSummary.hardestHole.holeNumber} (
+                      {formatAvgRelative(courseSummary.hardestHole.avgRelative)})
+                    </Text>
+                  </View>
+                )}
+            </View>
+          )}
+        </View>
+      )}
 
       {/* Hole Strip */}
       <View style={shared.card}>
@@ -209,6 +319,87 @@ export function CaddyBookScreen({
             onPress={() => selectTarget('default')}
           />
         </View>
+
+        {/* Hole / Combo Personal Scoring History */}
+        {holeStats && (
+          <View
+            style={[
+              styles.holeStatsBox,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            ]}
+          >
+            <View style={shared.rowBetween}>
+              <Text style={shared.eyebrow}>
+                YOUR HOLE {hole.number} HISTORY ·{' '}
+                {holeStats.scope === 'combo' && activeCombo
+                  ? activeCombo.label.toUpperCase()
+                  : 'ALL COMBOS'}
+              </Text>
+              <Text style={shared.caption}>
+                {holeStats.plays} {holeStats.plays === 1 ? 'play' : 'plays'}
+              </Text>
+            </View>
+            <View style={styles.statGrid}>
+              <View
+                style={[
+                  styles.statTile,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.statVal, { color: colors.text }]}>
+                  {holeStats.averageStrokes.toFixed(1)}
+                </Text>
+                <Text style={shared.caption}>
+                  Avg ({formatAvgRelative(holeStats.averageRelative)})
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.statTile,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.statVal,
+                    { color: relativeTone(colors, holeStats.bestRelative).text },
+                  ]}
+                >
+                  {holeStats.bestStrokes}
+                </Text>
+                <Text style={shared.caption}>Best</Text>
+              </View>
+              <View
+                style={[
+                  styles.statTile,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Text style={[styles.statVal, { color: colors.birdieText }]}>
+                  {holeStats.birdieOrBetterPct}%
+                </Text>
+                <Text style={shared.caption}>Birdie+</Text>
+              </View>
+            </View>
+            <View style={styles.recentRow}>
+              <Text style={shared.caption}>Recent:</Text>
+              {holeStats.recentScores.map((r, idx) => {
+                const tone = scoreTone(colors, r.strokes, r.par);
+                return (
+                  <View
+                    key={idx}
+                    style={[
+                      styles.recentPill,
+                      { backgroundColor: tone.bg, borderColor: tone.border },
+                    ]}
+                  >
+                    <Text style={[styles.recentPillText, { color: tone.text }]}>{r.strokes}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </View>
+        )}
 
         <Text style={[styles.subLabel, { color: colors.text }]}>Discs from My Bag</Text>
         {bag.length === 0 ? (
@@ -335,4 +526,39 @@ const styles = StyleSheet.create({
   discDot: { width: 12, height: 12, borderRadius: 999, borderWidth: 1 },
   discChipText: { fontSize: 13, fontWeight: '700' },
   noteInput: { minHeight: 74, textAlignVertical: 'top' },
+  statGrid: { flexDirection: 'row', gap: 8 },
+  statTile: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 11,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    gap: 2,
+  },
+  statVal: { fontSize: 17, fontWeight: '900', fontVariant: ['tabular-nums'] },
+  calloutPill: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  calloutText: { fontSize: 12, fontWeight: '800' },
+  holeStatsBox: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    gap: 8,
+  },
+  recentRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  recentPill: {
+    borderWidth: 1,
+    borderRadius: 8,
+    minWidth: 28,
+    height: 26,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recentPillText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

@@ -1,7 +1,10 @@
 import {
   caddyTargetKey,
+  computeCourseScoringSummary,
+  computeHoleScoringStats,
   computePlayerLifetimeStats,
   countCaddyHolesForCourse,
+  formatAvgRelative,
   formatFlightNumbers,
   parseCaddyBook,
   parseFlightNumber,
@@ -11,7 +14,14 @@ import {
   upsertCaddyEntry,
   type CaddyBook,
 } from '../src/caddy';
-import { createRound, finishRound, sampleCourse, setScore } from '../src/round';
+import {
+  createRound,
+  createRoundFromCourse,
+  finishRound,
+  sampleCourse,
+  setHoleManualSelection,
+  setScore,
+} from '../src/round';
 
 test('parses and formats disc flight numbers including half-steps', () => {
   expect(parseFlightNumber('12')).toBe(12);
@@ -116,4 +126,90 @@ test('computes lifetime player stats and safely decodes profile and caddy book J
   expect(decodedProfile.bag).toHaveLength(1);
   expect(parsePlayerProfile('invalid')).toEqual({ displayName: '', bag: [] });
   expect(parseCaddyBook('invalid')).toEqual({});
+});
+
+test('computes per-combo and per-hole scoring stats plus course easiest/hardest holes', () => {
+  let id = 0;
+  const newId = () => `r-${++id}`;
+  const h1 = sampleCourse.holes[0]!;
+  const shortTee = h1.tees[0]!;
+  const longTee = h1.tees[1]!;
+  const shortBasket = h1.baskets[0]!;
+  const longBasket = h1.baskets[1]!;
+
+  // Round 1 (Short -> Short on Hole 1: birdie 2 on Par 3; Hole 2: bogey 5 on Par 4)
+  let r1 = createRound(['Jaren'], newId, new Date('2026-12-01T10:00:00.000Z'));
+  r1 = setScore(r1, 0, r1.players[0]!.id, 2);
+  r1 = setScore(r1, 1, r1.players[0]!.id, 5);
+  r1 = setScore(r1, 2, r1.players[0]!.id, 3);
+  const f1 = finishRound(r1, new Date('2026-12-01T11:00:00.000Z'));
+
+  // Round 2 (Long -> Long on Hole 1: par 4 on Par 4; Hole 2: bogey 5 on Par 4; Hole 3: birdie 2)
+  let r2 = createRound(['Jaren'], newId, new Date('2026-12-05T10:00:00.000Z'));
+  r2 = setHoleManualSelection(r2, 0, longTee.id, longBasket.id);
+  r2 = setScore(r2, 0, r2.players[0]!.id, 4);
+  r2 = setScore(r2, 1, r2.players[0]!.id, 5);
+  r2 = setScore(r2, 2, r2.players[0]!.id, 2);
+  const f2 = finishRound(r2, new Date('2026-12-05T11:00:00.000Z'));
+
+  // Doubles round should not skew personal singles hole averages.
+  let d1 = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Jaren', 'Alex'],
+    format: 'doubles',
+    teams: [{ members: ['Jaren', 'Alex'] }],
+    mode: 'fixed',
+    newId,
+  });
+  d1 = setScore(d1, 0, d1.players[0]!.id, 1);
+  const fd1 = finishRound(d1);
+
+  // Exact combo Short -> Short on Hole 1
+  const shortStats = computeHoleScoringStats([f1, f2, fd1], 'Jaren', {
+    courseId: sampleCourse.id,
+    holeId: h1.id,
+    holeNumber: 1,
+    teeId: shortTee.id,
+    basketId: shortBasket.id,
+  });
+  expect(shortStats).toMatchObject({
+    scope: 'combo',
+    plays: 1,
+    averageStrokes: 2,
+    averageRelative: -1,
+    bestStrokes: 2,
+    birdieOrBetterPct: 100,
+  });
+
+  // Unplayed combo Short -> Long falls back to Hole overall (both Round 1 and Round 2)
+  const fallbackStats = computeHoleScoringStats([f1, f2, fd1], 'Jaren', {
+    courseId: sampleCourse.id,
+    holeId: h1.id,
+    holeNumber: 1,
+    teeId: shortTee.id,
+    basketId: longBasket.id,
+  });
+  expect(fallbackStats).toMatchObject({
+    scope: 'hole',
+    plays: 2,
+    averageStrokes: 3,
+    averageRelative: -0.5,
+    bestStrokes: 2,
+    birdieOrBetterPct: 50,
+  });
+  expect(fallbackStats?.recentScores.map((s) => s.strokes)).toEqual([4, 2]);
+
+  // Course summary picks easiest (Hole 1 at -0.5) and toughest (Hole 2 at +1.0)
+  const summary = computeCourseScoringSummary([f1, f2, fd1], 'Jaren', sampleCourse.id);
+  expect(summary).toMatchObject({
+    roundsPlayed: 2,
+    averageRelative: 0,
+    bestRelative: 0,
+  });
+  expect(summary?.easiestHole).toMatchObject({ holeNumber: 1, avgRelative: -0.5 });
+  expect(summary?.hardestHole).toMatchObject({ holeNumber: 2, avgRelative: 1 });
+
+  expect(formatAvgRelative(0)).toBe('E');
+  expect(formatAvgRelative(-0.46)).toBe('-0.5');
+  expect(formatAvgRelative(0.74)).toBe('+0.7');
 });
