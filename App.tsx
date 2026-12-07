@@ -40,6 +40,12 @@ import {
 } from './src/secureSession';
 import type { AppStore } from './src/storage';
 import {
+  createEmptyBagTagState,
+  parseBagTagLeagueState,
+  type BagTagCard,
+  type BagTagLeagueState,
+} from './src/bagTags';
+import {
   createEmptyProfile,
   parseCaddyBook,
   parsePlayerProfile,
@@ -212,6 +218,9 @@ function ScorecardShell({
   const [leagueEvent, setLeagueEvent] = useState<LeagueEventState>(() =>
     createEmptyLeagueEvent(sampleCourse.id),
   );
+  const [bagTagState, setBagTagState] = useState<BagTagLeagueState>(() =>
+    createEmptyBagTagState(),
+  );
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => createEmptyProfile());
   const [caddyBook, setCaddyBook] = useState<CaddyBook>({});
   const [session, setSession] = useState<AuthSession | null>(null);
@@ -245,6 +254,7 @@ function ScorecardShell({
           savedRecentPlayers,
           savedLeagueHoles,
           savedLeagueEvent,
+          savedBagTags,
           savedProfile,
           savedCaddyBook,
         ] = await Promise.all([
@@ -258,6 +268,7 @@ function ScorecardShell({
           opened.getPreference('recent_players').catch(() => null),
           opened.getPreference('league_priority_holes').catch(() => null),
           opened.getPreference('league_event_v1').catch(() => null),
+          opened.getPreference('bag_tag_league_v1').catch(() => null),
           opened.getPreference('player_profile_v1').catch(() => null),
           opened.getPreference('caddy_book_v1').catch(() => null),
         ]);
@@ -273,6 +284,7 @@ function ScorecardShell({
         setRecentPlayers(parseRecentPlayers(savedRecentPlayers));
         setSavedPriorityHoles(parsePriorityHolesMap(savedLeagueHoles));
         setLeagueEvent(parseLeagueEventState(savedLeagueEvent, sampleCourse.id));
+        setBagTagState(parseBagTagLeagueState(savedBagTags));
         setPlayerProfile(parsePlayerProfile(savedProfile));
         setCaddyBook(parseCaddyBook(savedCaddyBook));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
@@ -416,6 +428,36 @@ function ScorecardShell({
       mode,
       ctpHoleIndices,
     );
+  }
+
+  function handleStartBagTagCardRound(
+    course: Course,
+    card: BagTagCard,
+    mode: RoundMode,
+    ctpHoleIndices: number[],
+  ) {
+    handleStartRound(
+      course,
+      {
+        names: card.players.map((p) => p.name),
+        format: 'singles',
+        startingHole: card.startingHoleIndex,
+      },
+      mode,
+      ctpHoleIndices,
+    );
+  }
+
+  function handleUpdateBagTagState(updater: (current: BagTagLeagueState) => BagTagLeagueState) {
+    setBagTagState((current) => {
+      const next = updater(current);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('bag_tag_league_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
   }
 
   function handleUpdateLeagueEvent(updater: (current: LeagueEventState) => LeagueEventState) {
@@ -926,13 +968,16 @@ function ScorecardShell({
               recentPlayers={recentPlayers}
               savedPriorityHoles={savedPriorityHoles}
               leagueEvent={leagueEvent}
+              bagTagState={bagTagState}
               hasActiveRound={activeRound !== null}
               locked={locked}
               newId={newId}
               rng={rng}
               onUpdateLeagueEvent={handleUpdateLeagueEvent}
+              onUpdateBagTagState={handleUpdateBagTagState}
               onSavePriorityHoles={handleSavePriorityHoles}
               onStartCardRound={handleStartLeagueCardRound}
+              onStartBagTagCardRound={handleStartBagTagCardRound}
             />
           )}
 
