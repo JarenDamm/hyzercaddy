@@ -35,7 +35,7 @@ import {
   type LiveLeagueStatus,
   type PublishLiveLeaguePayload,
 } from '../liveLeague';
-import type { AcePotState } from '../sideGames';
+import { activeBonusAceHoleForCourse, type AcePotState } from '../sideGames';
 import { AcePotCard } from './AcePotCard';
 import { BagTagPanel } from './BagTagPanel';
 import { DirectorLiveControlsBox } from './DirectorLiveControlsBox';
@@ -486,12 +486,13 @@ export function LeagueScreen({
 
       <AcePotCard
         role={role}
-        courseName={selectedCourse.name}
+        course={selectedCourse}
         attendeeNames={leagueEvent.attendees.map((a) => a.name.trim()).filter(Boolean)}
         paidAttendeeCount={paidCount}
         acePot={acePot}
         locked={locked}
         newId={newId}
+        rng={rng}
         onUpdateAcePot={onUpdateAcePot}
       />
 
@@ -1300,6 +1301,7 @@ export function LeagueScreen({
                         drawResult,
                         buyInSummary,
                         ctpHoleNumbers,
+                        activeBonusAceHoleForCourse(acePot, selectedCourse.id)?.holeNumber ?? null,
                       ),
                     }).catch(() => undefined);
                   }}

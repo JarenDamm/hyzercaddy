@@ -1,3 +1,4 @@
+import type { Course } from './course';
 import { roundPlayOrder, type Round } from './round';
 
 export type SkinsHoleResult = {
@@ -49,11 +50,18 @@ export type AcePotClaim = {
   payoutEach: number;
   payoutPercent: number;
   holeNumber?: number;
+  isBonusHole?: boolean;
+  bonusPayoutTotal?: number;
 };
 
 export type AcePotState = {
   balance: number;
   buyInPerPlayer: number;
+  bonusBalance: number;
+  bonusHoleCourseId: string | null;
+  bonusHoleIndex: number | null;
+  bonusHoleNumber: number | null;
+  bonusEligibleByCourse: Record<string, number[]>;
   history: AcePotClaim[];
 };
 
@@ -220,6 +228,11 @@ export function createEmptyAcePotState(): AcePotState {
   return {
     balance: 0,
     buyInPerPlayer: 1,
+    bonusBalance: 0,
+    bonusHoleCourseId: null,
+    bonusHoleIndex: null,
+    bonusHoleNumber: null,
+    bonusEligibleByCourse: {},
     history: [],
   };
 }
@@ -247,6 +260,105 @@ export function adjustAcePotBalance(state: AcePotState, delta: number): AcePotSt
   return { ...state, balance: next };
 }
 
+export function adjustBonusAcePotBalance(state: AcePotState, delta: number): AcePotState {
+  if (!Number.isFinite(delta)) return state;
+  const next = Math.max(0, Math.round((state.bonusBalance + delta) * 100) / 100);
+  return { ...state, bonusBalance: next };
+}
+
+export function toggleBonusAceEligibleHole(
+  state: AcePotState,
+  course: Course,
+  holeIndex: number,
+): AcePotState {
+  if (!Number.isInteger(holeIndex) || holeIndex < 0 || holeIndex >= course.holes.length) {
+    return state;
+  }
+  const existing = state.bonusEligibleByCourse[course.id];
+  const basePool =
+    existing && existing.length > 0
+      ? existing.filter((i) => i >= 0 && i < course.holes.length)
+      : course.holes.map((_, i) => i);
+  const nextPool = basePool.includes(holeIndex)
+    ? basePool.filter((i) => i !== holeIndex)
+    : [...basePool, holeIndex].sort((a, b) => a - b);
+  return {
+    ...state,
+    bonusEligibleByCourse: {
+      ...state.bonusEligibleByCourse,
+      [course.id]: nextPool,
+    },
+  };
+}
+
+// Uniformly draws a random Bonus Ace Pot hole from the course's eligible holes (defaults to all holes).
+export function drawBonusAceHole(
+  state: AcePotState,
+  course: Course,
+  rng: () => number = Math.random,
+): AcePotState {
+  if (course.holes.length === 0) {
+    throw new Error('Course must have at least 1 hole to draw a Bonus Ace Hole.');
+  }
+  const savedEligible = state.bonusEligibleByCourse[course.id];
+  const pool =
+    savedEligible && savedEligible.length > 0
+      ? savedEligible.filter((idx) => idx >= 0 && idx < course.holes.length)
+      : course.holes.map((_, idx) => idx);
+  if (pool.length === 0) {
+    throw new Error('Select at least 1 eligible hole before drawing a Bonus Ace Hole.');
+  }
+
+  const raw = rng();
+  const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+  const chosenIndex = pool[Math.floor(clamped * pool.length)]!;
+  const chosenHole = course.holes[chosenIndex]!;
+
+  return {
+    ...state,
+    bonusHoleCourseId: course.id,
+    bonusHoleIndex: chosenIndex,
+    bonusHoleNumber: chosenHole.number,
+  };
+}
+
+export function setBonusAceHole(
+  state: AcePotState,
+  course: Course,
+  holeIndex: number | null,
+): AcePotState {
+  if (holeIndex === null) {
+    return {
+      ...state,
+      bonusHoleCourseId: null,
+      bonusHoleIndex: null,
+      bonusHoleNumber: null,
+    };
+  }
+  const hole = course.holes[holeIndex];
+  if (!hole) return state;
+  return {
+    ...state,
+    bonusHoleCourseId: course.id,
+    bonusHoleIndex: holeIndex,
+    bonusHoleNumber: hole.number,
+  };
+}
+
+export function activeBonusAceHoleForCourse(
+  state: AcePotState,
+  courseId: string,
+): { holeIndex: number; holeNumber: number } | null {
+  if (
+    state.bonusHoleCourseId === courseId &&
+    state.bonusHoleIndex !== null &&
+    state.bonusHoleNumber !== null
+  ) {
+    return { holeIndex: state.bonusHoleIndex, holeNumber: state.bonusHoleNumber };
+  }
+  return null;
+}
+
 export function recordAcePotPayout(
   state: AcePotState,
   options: {
@@ -254,6 +366,7 @@ export function recordAcePotPayout(
     courseName: string;
     holeNumber?: number;
     payoutPercent?: number;
+    includeBonusPot?: boolean;
     newId: () => string;
     now?: Date;
   },
@@ -262,9 +375,13 @@ export function recordAcePotPayout(
   if (winners.length === 0) {
     throw new Error('Select or enter at least one Ace winner.');
   }
-  if (state.balance <= 0) {
-    throw new Error('Ace Pot balance is $0. Add funds before recording a payout.');
-  }
+  const isBonusHit =
+    options.includeBonusPot !== undefined
+      ? options.includeBonusPot
+      : options.holeNumber !== undefined &&
+        state.bonusHoleNumber !== null &&
+        options.holeNumber === state.bonusHoleNumber;
+
   const pct =
     options.payoutPercent !== undefined &&
     Number.isFinite(options.payoutPercent) &&
@@ -273,9 +390,20 @@ export function recordAcePotPayout(
       ? options.payoutPercent
       : 100;
 
-  const payoutTotal = Math.round(state.balance * (pct / 100) * 100) / 100;
+  const basePayout = Math.round(state.balance * (pct / 100) * 100) / 100;
+  const bonusPayout =
+    isBonusHit && state.bonusBalance > 0
+      ? Math.round(state.bonusBalance * (pct / 100) * 100) / 100
+      : 0;
+  const payoutTotal = Math.round((basePayout + bonusPayout) * 100) / 100;
+
+  if (payoutTotal <= 0) {
+    throw new Error('Ace Pot balance is $0. Add funds before recording a payout.');
+  }
+
   const payoutEach = Math.round((payoutTotal / winners.length) * 100) / 100;
-  const nextBalance = Math.max(0, Math.round((state.balance - payoutTotal) * 100) / 100);
+  const nextBalance = Math.max(0, Math.round((state.balance - basePayout) * 100) / 100);
+  const nextBonusBalance = Math.max(0, Math.round((state.bonusBalance - bonusPayout) * 100) / 100);
 
   const claim: AcePotClaim = {
     id: options.newId(),
@@ -288,22 +416,30 @@ export function recordAcePotPayout(
     ...(options.holeNumber && Number.isSafeInteger(options.holeNumber) && options.holeNumber >= 1
       ? { holeNumber: options.holeNumber }
       : {}),
+    ...(isBonusHit ? { isBonusHole: true } : {}),
+    ...(bonusPayout > 0 ? { bonusPayoutTotal: bonusPayout } : {}),
   };
 
   return {
     ...state,
     balance: nextBalance,
+    bonusBalance: nextBonusBalance,
     history: [claim, ...state.history],
   };
 }
 
 export function formatAcePotClaimSummary(claim: AcePotClaim): string {
   const holePart = claim.holeNumber ? ` on Hole ${claim.holeNumber}` : '';
+  const bonusTag = claim.isBonusHole
+    ? claim.bonusPayoutTotal && claim.bonusPayoutTotal > 0
+      ? ` ★ BONUS ACE (+$${claim.bonusPayoutTotal.toFixed(0)})`
+      : ' ★ BONUS ACE HOLE'
+    : '';
   const splitPart =
     claim.winners.length > 1
       ? ` ($${claim.payoutEach.toFixed(0)} each · $${claim.payoutTotal.toFixed(0)} total)`
       : ` ($${claim.payoutTotal.toFixed(0)})`;
-  return `${claim.winners.join(' & ')} hit an Ace${holePart} at ${claim.courseName}${splitPart}!`;
+  return `${claim.winners.join(' & ')} hit an Ace${holePart}${bonusTag} at ${claim.courseName}${splitPart}!`;
 }
 
 export function parseAcePotState(raw: string | null): AcePotState {
@@ -324,6 +460,44 @@ export function parseAcePotState(raw: string | null): AcePotState {
       obj.buyInPerPlayer >= 0
         ? Math.round(obj.buyInPerPlayer * 100) / 100
         : 1;
+    const bonusBalance =
+      typeof obj.bonusBalance === 'number' &&
+      Number.isFinite(obj.bonusBalance) &&
+      obj.bonusBalance >= 0
+        ? Math.round(obj.bonusBalance * 100) / 100
+        : 0;
+    const bonusHoleCourseId =
+      typeof obj.bonusHoleCourseId === 'string' && obj.bonusHoleCourseId
+        ? obj.bonusHoleCourseId
+        : null;
+    const bonusHoleIndex =
+      typeof obj.bonusHoleIndex === 'number' &&
+      Number.isInteger(obj.bonusHoleIndex) &&
+      obj.bonusHoleIndex >= 0
+        ? obj.bonusHoleIndex
+        : null;
+    const bonusHoleNumber =
+      typeof obj.bonusHoleNumber === 'number' &&
+      Number.isInteger(obj.bonusHoleNumber) &&
+      obj.bonusHoleNumber >= 1
+        ? obj.bonusHoleNumber
+        : null;
+
+    const bonusEligibleByCourse: Record<string, number[]> = {};
+    if (
+      typeof obj.bonusEligibleByCourse === 'object' &&
+      obj.bonusEligibleByCourse !== null &&
+      !Array.isArray(obj.bonusEligibleByCourse)
+    ) {
+      for (const [k, v] of Object.entries(obj.bonusEligibleByCourse as Record<string, unknown>)) {
+        if (Array.isArray(v)) {
+          bonusEligibleByCourse[k] = v.filter(
+            (n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0,
+          );
+        }
+      }
+    }
+
     const history: AcePotClaim[] = Array.isArray(obj.history)
       ? obj.history
           .filter(
@@ -343,9 +517,22 @@ export function parseAcePotState(raw: string | null): AcePotState {
             payoutEach: Number(c.payoutEach ?? 0),
             payoutPercent: Number(c.payoutPercent ?? 100),
             ...(typeof c.holeNumber === 'number' ? { holeNumber: c.holeNumber } : {}),
+            ...(c.isBonusHole === true ? { isBonusHole: true } : {}),
+            ...(typeof c.bonusPayoutTotal === 'number'
+              ? { bonusPayoutTotal: c.bonusPayoutTotal }
+              : {}),
           }))
       : [];
-    return { balance, buyInPerPlayer, history };
+    return {
+      balance,
+      buyInPerPlayer,
+      bonusBalance,
+      bonusHoleCourseId,
+      bonusHoleIndex,
+      bonusHoleNumber,
+      bonusEligibleByCourse,
+      history,
+    };
   } catch {
     return createEmptyAcePotState();
   }

@@ -336,6 +336,7 @@ export function formatLeagueDrawSummary(
   result: ShotgunDrawResult,
   buyInNote?: string,
   ctpHoleNumbers?: readonly number[],
+  bonusAceHoleNumber?: number | null,
 ): string {
   const totalTeams = result.cards.reduce((sum, c) => sum + c.teams.length, 0);
   const totalPlayers = result.cards.reduce(
@@ -348,6 +349,9 @@ export function formatLeagueDrawSummary(
   ];
   if (ctpHoleNumbers && ctpHoleNumbers.length > 0) {
     lines.push(`CTP Holes: ${ctpHoleNumbers.map((n) => `Hole ${n}`).join(', ')}`);
+  }
+  if (bonusAceHoleNumber) {
+    lines.push(`Bonus Ace Pot Hole: Hole ${bonusAceHoleNumber}`);
   }
   lines.push('');
 

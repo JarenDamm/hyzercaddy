@@ -94,6 +94,7 @@ export type Round = {
   ctpReports: CtpReport[];
   liveLeague?: RoundLiveLeagueLink | null;
   sideGame?: RoundSideGame | null;
+  bonusAceHoleIndex?: number | null;
 };
 
 export type CreateRoundOptions = {
@@ -106,6 +107,7 @@ export type CreateRoundOptions = {
   ctpHoleIndices?: number[];
   liveLeague?: RoundLiveLeagueLink | null;
   sideGame?: RoundSideGame | null;
+  bonusAceHoleIndex?: number | null;
   newId: () => string;
   now?: Date;
 };
@@ -120,6 +122,7 @@ export type CreateRoundFromLayoutOptions = {
   ctpHoleIndices?: number[];
   liveLeague?: RoundLiveLeagueLink | null;
   sideGame?: RoundSideGame | null;
+  bonusAceHoleIndex?: number | null;
   newId: () => string;
   now?: Date;
 };
@@ -319,6 +322,7 @@ export function createRoundFromCourse({
   ctpHoleIndices,
   liveLeague,
   sideGame,
+  bonusAceHoleIndex,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -388,6 +392,12 @@ export function createRoundFromCourse({
     ctpReports: [],
     ...(liveLeague ? { liveLeague: { ...liveLeague } } : {}),
     ...(sideGame ? { sideGame: { ...sideGame } } : {}),
+    ...(typeof bonusAceHoleIndex === 'number' &&
+    Number.isInteger(bonusAceHoleIndex) &&
+    bonusAceHoleIndex >= 0 &&
+    bonusAceHoleIndex < holes.length
+      ? { bonusAceHoleIndex }
+      : {}),
   };
 }
 
@@ -401,6 +411,7 @@ export function createRoundFromLayout({
   ctpHoleIndices,
   liveLeague,
   sideGame,
+  bonusAceHoleIndex,
   newId,
   now = new Date(),
 }: CreateRoundFromLayoutOptions): Round {
@@ -478,6 +489,12 @@ export function createRoundFromLayout({
     ctpReports: [],
     ...(liveLeague ? { liveLeague: { ...liveLeague } } : {}),
     ...(sideGame ? { sideGame: { ...sideGame } } : {}),
+    ...(typeof bonusAceHoleIndex === 'number' &&
+    Number.isInteger(bonusAceHoleIndex) &&
+    bonusAceHoleIndex >= 0 &&
+    bonusAceHoleIndex < holes.length
+      ? { bonusAceHoleIndex }
+      : {}),
   };
 }
 
@@ -1351,6 +1368,14 @@ export function decodeRound(json: string): Round {
           }
         : undefined;
 
+  const decodedBonusAceHoleIndex =
+    typeof round.bonusAceHoleIndex === 'number' &&
+    Number.isInteger(round.bonusAceHoleIndex) &&
+    round.bonusAceHoleIndex >= 0 &&
+    round.bonusAceHoleIndex < holeCount
+      ? round.bonusAceHoleIndex
+      : undefined;
+
   return {
     ...(round as Round),
     format: (round.format as RoundFormat | undefined) ?? 'singles',
@@ -1360,6 +1385,9 @@ export function decodeRound(json: string): Round {
     ctpReports: rawCtpReports,
     ...(decodedLiveLeague ? { liveLeague: decodedLiveLeague } : {}),
     ...(decodedSideGame ? { sideGame: decodedSideGame } : {}),
+    ...(decodedBonusAceHoleIndex !== undefined
+      ? { bonusAceHoleIndex: decodedBonusAceHoleIndex }
+      : {}),
     holes: (round.holes as RoundHole[]).map((hole) => ({
       ...hole,
       obNotes: hole.obNotes ?? '',

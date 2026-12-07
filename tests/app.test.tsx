@@ -1565,3 +1565,34 @@ test('plays a live Skins side game with carry-over and tracks League Ace Pot pay
   expect((await screen.findAllByText(/Alex hit an Ace on Hole 3/)).length).toBeGreaterThanOrEqual(1);
   expect(screen.getByText('$0')).toBeVisible();
 });
+
+test('director randomly assigns a Bonus Ace Hole shown to players and on the live scorecard', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  // rng=0 draws Hole 1 (index 0) as the Bonus Ace Hole.
+  await render(<ScorecardApp openStore={async () => store} newId={() => `ba-${++id}`} rng={() => 0} />);
+
+  await fireEvent.press(await screen.findByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Director'));
+
+  await fireEvent.press(await screen.findByLabelText('Add 5 to Ace Pot'));
+  await fireEvent.press(screen.getByLabelText('Add 5 to Bonus Ace Pot'));
+  await fireEvent.press(screen.getByLabelText('Randomize bonus ace hole'));
+
+  expect(await screen.findByText('Hole 1 · +$5 bonus')).toBeVisible();
+
+  // Check in 2 players, run draw, and verify Player view displays the Bonus Ace Hole banner.
+  for (const name of ['Alex', 'Taylor']) {
+    await fireEvent.changeText(screen.getByLabelText('Check-in player name'), name);
+    await fireEvent.press(screen.getByLabelText('Add player to league check-in'));
+  }
+  await fireEvent.press(screen.getByLabelText('Master randomize teams & cards'));
+
+  await fireEvent.press(screen.getByLabelText('Player'));
+  expect(await screen.findByText('★ BONUS ACE HOLE · HOLE 1')).toBeVisible();
+
+  // Launch Hole 1 scorecard and verify live ★ BONUS ACE POT HOLE banner appears.
+  await fireEvent.press(screen.getByLabelText('Start Hole 1 scorecard'));
+  expect(await screen.findByText('★ BONUS ACE POT HOLE')).toBeVisible();
+});
