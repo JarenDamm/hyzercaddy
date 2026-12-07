@@ -895,6 +895,30 @@ function ScorecardShell({
     });
   }
 
+  function handleImportCourseBundle(course: Course, importedLayouts: PredefinedLayout[]) {
+    void executeWrite({
+      message: '',
+      run: async (store) => {
+        await store.saveCourse(course);
+        for (const layout of importedLayouts) {
+          await store.saveLayout(layout);
+        }
+      },
+      apply: () => {
+        setCourses((prev) => [course, ...prev.filter((c) => c.id !== course.id)]);
+        if (importedLayouts.length > 0) {
+          const importedIds = new Set(importedLayouts.map((l) => l.id));
+          setLayouts((prev) => [
+            ...importedLayouts,
+            ...prev.filter((l) => !importedIds.has(l.id)),
+          ]);
+        }
+        setRoute({ name: 'courses' });
+        scrollToTop();
+      },
+    });
+  }
+
   function handleDeleteCourse(courseId: string) {
     void executeWrite({
       message: '',
@@ -1240,7 +1264,9 @@ function ScorecardShell({
                 });
                 scrollToTop();
               }}
-              onImportCourse={(imported) => handleSaveCourse(imported, true)}
+              onImportCourse={(imported, importedLayouts) =>
+                handleImportCourseBundle(imported, importedLayouts)
+              }
               onEditCourse={(course) => {
                 setRoute({
                   name: 'courseEditor',

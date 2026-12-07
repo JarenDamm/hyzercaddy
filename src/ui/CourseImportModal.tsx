@@ -17,7 +17,11 @@ import {
   formatCombinationCount,
   type Course,
 } from '../course';
-import { decodeCourseTransfer } from '../courseTransfer';
+import {
+  decodeCourseTransferBundle,
+  type DecodedCourseTransferBundle,
+} from '../courseTransfer';
+import type { PredefinedLayout } from '../layout';
 import { Action, makeSharedStyles, SegmentedControl, useTheme } from './theme';
 
 type ImportTab = 'scan' | 'paste';
@@ -26,7 +30,7 @@ type Props = {
   visible: boolean;
   locked: boolean;
   newId: () => string;
-  onImportCourse: (course: Course) => void;
+  onImportCourse: (course: Course, layouts: PredefinedLayout[]) => void;
   onClose: () => void;
 };
 
@@ -43,12 +47,12 @@ export function CourseImportModal({
 
   const [tab, setTab] = useState<ImportTab>(Platform.OS === 'web' ? 'paste' : 'scan');
   const [codeInput, setCodeInput] = useState('');
-  const [previewCourse, setPreviewCourse] = useState<Course | null>(null);
+  const [previewBundle, setPreviewBundle] = useState<DecodedCourseTransferBundle | null>(null);
   const [error, setError] = useState('');
 
   function resetAndClose() {
     setCodeInput('');
-    setPreviewCourse(null);
+    setPreviewBundle(null);
     setError('');
     onClose();
   }
@@ -56,13 +60,15 @@ export function CourseImportModal({
   function handleDecode(raw: string) {
     try {
       setError('');
-      const decoded = decodeCourseTransfer(raw, newId);
-      setPreviewCourse(decoded);
+      const decoded = decodeCourseTransferBundle(raw, newId);
+      setPreviewBundle(decoded);
     } catch (err) {
       setError((err as Error).message);
     }
   }
 
+  const previewCourse = previewBundle?.course ?? null;
+  const previewLayouts = previewBundle?.layouts ?? [];
   const readiness = previewCourse ? courseReadiness(previewCourse) : null;
   const randomLayouts =
     previewCourse && readiness?.isComplete
@@ -115,15 +121,28 @@ export function CourseImportModal({
                         {[previewCourse.city, previewCourse.region].filter(Boolean).join(', ')}
                       </Text>
                     )}
+                    {previewLayouts.length > 0 && (
+                      <Text style={[styles.layoutListText, { color: colors.primary }]}>
+                        Includes {previewLayouts.length}{' '}
+                        {previewLayouts.length === 1 ? 'layout' : 'layouts'}:{' '}
+                        {previewLayouts.map((l) => l.name).join(', ')}
+                      </Text>
+                    )}
                   </View>
 
                   <Action
-                    label="Save imported course"
+                    label={
+                      previewLayouts.length > 0
+                        ? `Save course + ${previewLayouts.length} ${previewLayouts.length === 1 ? 'layout' : 'layouts'}`
+                        : 'Save imported course'
+                    }
+                    accessibilityLabel="Save imported course"
                     disabled={locked}
                     onPress={() => {
                       const toSave = previewCourse;
+                      const layoutsToSave = previewLayouts;
                       resetAndClose();
-                      onImportCourse(toSave);
+                      onImportCourse(toSave, layoutsToSave);
                     }}
                   />
                   <Action
@@ -132,7 +151,7 @@ export function CourseImportModal({
                     compact
                     disabled={locked}
                     onPress={() => {
-                      setPreviewCourse(null);
+                      setPreviewBundle(null);
                       setError('');
                     }}
                   />
@@ -263,4 +282,5 @@ const styles = StyleSheet.create({
   codeInput: { minHeight: 88, textAlignVertical: 'top', fontFamily: 'monospace', fontSize: 12 },
   previewBox: { borderWidth: 1, borderRadius: 14, padding: 14, gap: 4 },
   previewTitle: { fontSize: 19, fontWeight: '800' },
+  layoutListText: { fontSize: 12, fontWeight: '700', marginTop: 2 },
 });

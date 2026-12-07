@@ -7,8 +7,10 @@ import {
 import {
   COURSE_TRANSFER_PREFIX,
   decodeCourseTransfer,
+  decodeCourseTransferBundle,
   encodeCourseTransfer,
 } from '../src/courseTransfer';
+import { createLayoutFromCourse, inspectLayoutAgainstCourse } from '../src/layout';
 
 test('encodes and decodes a course preserving tees, baskets, remapped combo pars, OB, and play procedure', () => {
   const encoded = encodeCourseTransfer(sampleCourse);
@@ -80,4 +82,32 @@ test('rejects invalid course transfer codes cleanly', () => {
   expect(() => decodeCourseTransfer('', () => '1')).toThrow(/paste/i);
   expect(() => decodeCourseTransfer('not-a-code', () => '1')).toThrow(/HC1:/i);
   expect(() => decodeCourseTransfer('HC1:!!!bad!!!', () => '1')).toThrow(/could not read/i);
+});
+
+test('bundles and remaps predefined layouts cleanly inside HC1 QR codes', () => {
+  let id = 0;
+  const nextId = () => `ly-${++id}`;
+  const shorts = createLayoutFromCourse(sampleCourse, 'Shorts', 'first', nextId);
+  const longs = createLayoutFromCourse(sampleCourse, 'Longs', 'last', nextId);
+
+  const encoded = encodeCourseTransfer(sampleCourse, [shorts, longs]);
+  expect(encoded.fitsQr).toBe(true);
+  expect(encoded.layoutCount).toBe(2);
+
+  const bundle = decodeCourseTransferBundle(encoded.code, () => `imp-${++id}`);
+  expect(bundle.layouts).toHaveLength(2);
+  expect(bundle.layouts.map((l) => l.name)).toEqual(['Shorts', 'Longs']);
+
+  for (const layout of bundle.layouts) {
+    expect(layout.courseId).toBe(bundle.course.id);
+    const check = inspectLayoutAgainstCourse(layout, bundle.course);
+    expect(check.needsRepair).toBe(false);
+    expect(check.isEmpty).toBe(false);
+  }
+
+  // Verify Longs layout selected the last tee and last basket on Hole 1.
+  const h1 = bundle.course.holes[0]!;
+  const longsH1 = bundle.layouts[1]!.holes[0]!;
+  expect(longsH1.teeId).toBe(h1.tees[h1.tees.length - 1]!.id);
+  expect(longsH1.basketId).toBe(h1.baskets[h1.baskets.length - 1]!.id);
 });

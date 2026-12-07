@@ -1263,3 +1263,35 @@ test('shows personal hole and course analytics in Caddy Book and live Scorecard'
 
   expect(await screen.findByText('Avg 2.0 (-1.0) · Best 2 · 100% Birdie+')).toBeVisible();
 });
+
+test('imports a course along with bundled predefined layouts from an HC1 code', async () => {
+  let id = 0;
+  const newId = () => `bnd-${++id}`;
+  const sourceCourse = cloneCourse(sampleCourse);
+  delete sourceCourse.sample;
+  sourceCourse.id = 'src-course-1';
+  sourceCourse.name = 'River Bend';
+  const leagueLayout = createLayoutFromCourse(sourceCourse, 'League Main', 'last', newId);
+  const { code } = encodeCourseTransfer(sourceCourse, [leagueLayout]);
+
+  const store = memoryStore();
+  await render(<ScorecardApp openStore={async () => store} newId={newId} />);
+
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('Import course'));
+  const pasteTab = screen.queryByLabelText('Paste code');
+  if (pasteTab) {
+    await fireEvent.press(pasteTab);
+  }
+  await fireEvent.changeText(await screen.findByLabelText('Course share code'), code);
+  await fireEvent.press(screen.getByLabelText('Preview course'));
+
+  expect(await screen.findByText('River Bend')).toBeVisible();
+  expect(screen.getByText('Includes 1 layout: League Main')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Save imported course'));
+  await waitFor(() => {
+    expect(store.getCourses().some((c) => c.name === 'River Bend')).toBe(true);
+    expect(store.getLayouts().some((l) => l.name === 'League Main')).toBe(true);
+  });
+});

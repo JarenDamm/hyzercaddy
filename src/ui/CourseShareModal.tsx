@@ -3,23 +3,37 @@ import { Modal, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Course } from '../course';
 import { encodeCourseTransfer } from '../courseTransfer';
+import type { PredefinedLayout } from '../layout';
 import { QrCodeView } from './QrCodeView';
-import { Action, makeSharedStyles, useTheme } from './theme';
+import { Action, Chip, makeSharedStyles, useTheme } from './theme';
 
 type Props = {
   course: Course | null;
+  layouts?: PredefinedLayout[];
   onClose: () => void;
 };
 
-export function CourseShareModal({ course, onClose }: Props) {
+export function CourseShareModal({ course, layouts = [], onClose }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
   const [copiedNotice, setCopiedNotice] = useState('');
+  const [excludedLayoutIds, setExcludedLayoutIds] = useState<string[]>([]);
+
+  const includedLayouts = useMemo(
+    () => layouts.filter((l) => !excludedLayoutIds.includes(l.id)),
+    [layouts, excludedLayoutIds],
+  );
 
   const encoded = useMemo(
-    () => (course ? encodeCourseTransfer(course) : null),
-    [course],
+    () => (course ? encodeCourseTransfer(course, includedLayouts) : null),
+    [course, includedLayouts],
   );
+
+  function toggleLayout(layoutId: string) {
+    setExcludedLayoutIds((curr) =>
+      curr.includes(layoutId) ? curr.filter((id) => id !== layoutId) : [...curr, layoutId],
+    );
+  }
 
   async function handleCopy() {
     if (!encoded) return;
@@ -57,10 +71,33 @@ export function CourseShareModal({ course, onClose }: Props) {
                 <Text style={shared.eyebrow}>OFFLINE COURSE TRANSFER</Text>
                 <Text style={shared.sectionTitle}>{course.name || 'Untitled course'}</Text>
                 <Text style={shared.caption}>
-                  {course.holes.length} {course.holes.length === 1 ? 'hole' : 'holes'} ·{' '}
-                  {encoded.length} chars · Works 100% offline (includes tees, baskets, combo pars,
+                  {course.holes.length} {course.holes.length === 1 ? 'hole' : 'holes'}
+                  {encoded.layoutCount > 0
+                    ? ` · ${encoded.layoutCount} ${encoded.layoutCount === 1 ? 'layout' : 'layouts'}`
+                    : ''}{' '}
+                  · {encoded.length} chars · Works 100% offline (includes tees, baskets, combo pars,
                   OB &amp; play procedures).
                 </Text>
+
+                {layouts.length > 0 && (
+                  <View style={styles.layoutPicker}>
+                    <Text style={shared.caption}>Include saved layouts:</Text>
+                    <View style={shared.wrapRow}>
+                      {layouts.map((layout) => {
+                        const included = !excludedLayoutIds.includes(layout.id);
+                        return (
+                          <Chip
+                            key={layout.id}
+                            label={`${layout.name || 'Untitled layout'}${included ? ' ✓' : ''}`}
+                            accessibilityLabel={`Include layout ${layout.name || 'Untitled layout'}`}
+                            selected={included}
+                            onPress={() => toggleLayout(layout.id)}
+                          />
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
 
                 {encoded.fitsQr ? (
                   <View style={styles.qrWrap}>
@@ -148,4 +185,5 @@ const styles = StyleSheet.create({
   },
   codeText: { fontSize: 11, fontFamily: 'monospace' },
   copiedText: { fontSize: 12, fontWeight: '700' },
+  layoutPicker: { gap: 6 },
 });

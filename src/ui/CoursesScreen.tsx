@@ -28,7 +28,7 @@ type Props = {
   onStartRoundForCourse: (course: Course) => void;
   onOpenCaddyBook: (course: Course) => void;
   onCreateCourse: () => void;
-  onImportCourse: (course: Course) => void;
+  onImportCourse: (course: Course, layouts: PredefinedLayout[]) => void;
   onEditCourse: (course: Course) => void;
   onRefreshSharedCourse: (courseId: string) => void;
   onDeleteCourse: (courseId: string) => void;
@@ -283,7 +283,12 @@ export function CoursesScreen({
         );
       })}
 
-      <CourseShareModal course={shareCourse} onClose={() => setShareCourse(null)} />
+      <CourseShareModal
+        key={shareCourse?.id ?? 'closed'}
+        course={shareCourse}
+        layouts={shareCourse ? layouts.filter((l) => l.courseId === shareCourse.id) : []}
+        onClose={() => setShareCourse(null)}
+      />
       <CourseImportModal
         visible={showImport}
         locked={locked}
