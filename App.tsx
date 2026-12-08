@@ -65,6 +65,11 @@ import {
   type AcePotState,
 } from './src/sideGames';
 import {
+  createEmptyPuttingLeagueState,
+  parsePuttingLeagueState,
+  type PuttingLeagueState,
+} from './src/puttingLeague';
+import {
   createEmptySeasonLeagueState,
   parseSeasonLeagueState,
   type SeasonLeagueState,
@@ -272,6 +277,9 @@ function ScorecardShell({
   const [seasonState, setSeasonState] = useState<SeasonLeagueState>(() =>
     createEmptySeasonLeagueState(),
   );
+  const [puttingState, setPuttingState] = useState<PuttingLeagueState>(() =>
+    createEmptyPuttingLeagueState(),
+  );
   const [liveLeagueState, setLiveLeagueState] = useState<LiveLeagueLocalState>(() =>
     createEmptyLiveLeagueLocalState(),
   );
@@ -317,6 +325,7 @@ function ScorecardShell({
           savedLeagueArchive,
           savedAcePot,
           savedSeasonState,
+          savedPuttingState,
           savedLiveLeague,
           savedProfile,
           savedCaddyBook,
@@ -337,6 +346,7 @@ function ScorecardShell({
           opened.getPreference('league_archive_v1').catch(() => null),
           opened.getPreference('league_ace_pot_v1').catch(() => null),
           opened.getPreference('league_seasons_v1').catch(() => null),
+          opened.getPreference('putting_league_v1').catch(() => null),
           opened.getPreference('live_league_state_v1').catch(() => null),
           opened.getPreference('player_profile_v1').catch(() => null),
           opened.getPreference('caddy_book_v1').catch(() => null),
@@ -359,6 +369,7 @@ function ScorecardShell({
         setLeagueArchive(parseLeagueEventArchive(savedLeagueArchive));
         setAcePot(parseAcePotState(savedAcePot));
         setSeasonState(parseSeasonLeagueState(savedSeasonState));
+        setPuttingState(parsePuttingLeagueState(savedPuttingState));
         const parsedLive = parseLiveLeagueLocalState(savedLiveLeague);
         liveLeagueStateRef.current = parsedLive;
         setLiveLeagueState(parsedLive);
@@ -954,6 +965,18 @@ function ScorecardShell({
     });
   }
 
+  function handleUpdatePuttingState(updater: (current: PuttingLeagueState) => PuttingLeagueState) {
+    setPuttingState((current) => {
+      const next = updater(current);
+      if (storeRef.current) {
+        void storeRef.current
+          .setPreference('putting_league_v1', JSON.stringify(next))
+          .catch(() => undefined);
+      }
+      return next;
+    });
+  }
+
   function handleUpdateLeagueEvent(updater: (current: LeagueEventState) => LeagueEventState) {
     setLeagueEvent((current) => {
       const next = updater(current);
@@ -1198,6 +1221,7 @@ function ScorecardShell({
       leagueArchive,
       acePot,
       seasonState,
+      puttingState,
     };
 
     const remote = await personalSyncClient.fetchBackup(activeSession);
@@ -1228,6 +1252,10 @@ function ScorecardShell({
         'league_seasons_v1',
         JSON.stringify(merged.seasonState ?? createEmptySeasonLeagueState()),
       ),
+      store.setPreference(
+        'putting_league_v1',
+        JSON.stringify(merged.puttingState ?? createEmptyPuttingLeagueState()),
+      ),
     ]);
 
     setCourses(merged.courses);
@@ -1241,6 +1269,7 @@ function ScorecardShell({
     setLeagueArchive(merged.leagueArchive ?? []);
     setAcePot(merged.acePot ?? createEmptyAcePotState());
     setSeasonState(merged.seasonState ?? createEmptySeasonLeagueState());
+    setPuttingState(merged.puttingState ?? createEmptyPuttingLeagueState());
 
     const saved = await personalSyncClient.saveBackup(activeSession, merged);
     const nextMeta: PersonalSyncMeta = {
@@ -1716,6 +1745,7 @@ function ScorecardShell({
               leagueArchive={leagueArchive}
               acePot={acePot}
               seasonState={seasonState}
+              puttingState={puttingState}
               liveLeagueState={liveLeagueState}
               liveConfigured={liveLeagueClient.configured}
               liveSyncing={liveLeagueSyncing}
@@ -1727,6 +1757,7 @@ function ScorecardShell({
               onUpdateBagTagState={handleUpdateBagTagState}
               onUpdateAcePot={handleUpdateAcePot}
               onUpdateSeasonState={handleUpdateSeasonState}
+              onUpdatePuttingState={handleUpdatePuttingState}
               onSaveLeagueTemplate={handleSaveLeagueTemplate}
               onDeleteLeagueTemplate={handleDeleteLeagueTemplate}
               onArchiveLeagueEvent={handleArchiveLeagueEvent}

@@ -30,6 +30,12 @@ import {
   type AcePotState,
 } from './sideGames';
 import {
+  createEmptyPuttingLeagueState,
+  mergePuttingLeagueStates,
+  parsePuttingLeagueState,
+  type PuttingLeagueState,
+} from './puttingLeague';
+import {
   createEmptySeasonLeagueState,
   mergeSeasonLeagueStates,
   parseSeasonLeagueState,
@@ -51,6 +57,7 @@ export type PersonalBackupPayload = {
   leagueArchive?: LeagueEventArchiveRecord[];
   acePot?: AcePotState;
   seasonState?: SeasonLeagueState;
+  puttingState?: PuttingLeagueState;
 };
 
 export type RemotePersonalBackup = {
@@ -190,6 +197,10 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
     obj.seasonState !== undefined
       ? parseSeasonLeagueState(JSON.stringify(obj.seasonState))
       : createEmptySeasonLeagueState();
+  const puttingState =
+    obj.puttingState !== undefined
+      ? parsePuttingLeagueState(JSON.stringify(obj.puttingState))
+      : createEmptyPuttingLeagueState();
 
   return {
     schemaVersion: 1,
@@ -205,6 +216,7 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
     leagueArchive,
     acePot,
     seasonState,
+    puttingState,
   };
 }
 
@@ -453,6 +465,12 @@ export function mergePersonalBackups(
     remote.seasonState ?? createEmptySeasonLeagueState(),
   );
 
+  // 11. Putting League Brackets & Archive
+  const mergedPuttingState = mergePuttingLeagueStates(
+    local.puttingState ?? createEmptyPuttingLeagueState(),
+    remote.puttingState ?? createEmptyPuttingLeagueState(),
+  );
+
   return {
     merged: {
       schemaVersion: 1,
@@ -468,6 +486,7 @@ export function mergePersonalBackups(
       leagueArchive: mergedArchive,
       acePot: mergedAcePot,
       seasonState: mergedSeasonState,
+      puttingState: mergedPuttingState,
     },
     stats: {
       addedCourses,
