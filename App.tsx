@@ -1862,6 +1862,10 @@ function ScorecardShell({
                 finishedRoundCount={finishedRounds.length}
                 discCount={playerProfile.bag.length}
                 caddyNoteCount={caddyNoteCount}
+                playerDisplayName={playerProfile.displayName}
+                onUpdateDisplayName={(displayName) =>
+                  handleUpdateProfile((current) => ({ ...current, displayName }))
+                }
                 onSelectThemeMode={handleSelectThemeMode}
                 onSelectColorTheme={handleSelectColorTheme}
                 onSessionChange={handleSessionChange}

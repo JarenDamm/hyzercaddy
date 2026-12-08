@@ -24,6 +24,8 @@ type Props = {
   finishedRoundCount: number;
   discCount: number;
   caddyNoteCount: number;
+  playerDisplayName: string;
+  onUpdateDisplayName: (nextName: string) => void;
   onSelectThemeMode: (mode: ThemePreference) => void;
   onSelectColorTheme: (id: ColorThemeId) => void;
   onSessionChange: (session: AuthSession | null) => Promise<void>;
@@ -42,6 +44,8 @@ export function SettingsScreen({
   finishedRoundCount,
   discCount,
   caddyNoteCount,
+  playerDisplayName,
+  onUpdateDisplayName,
   onSelectThemeMode,
   onSelectColorTheme,
   onSessionChange,
@@ -60,6 +64,17 @@ export function SettingsScreen({
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
   const [syncError, setSyncError] = useState('');
+  const [profileNameDraft, setProfileNameDraft] = useState(playerDisplayName);
+  const [profileSavedNotice, setProfileSavedNotice] = useState('');
+
+  function handleSaveProfileName() {
+    const cleaned = profileNameDraft.trim();
+    onUpdateDisplayName(cleaned);
+    setProfileNameDraft(cleaned);
+    setProfileSavedNotice(
+      cleaned ? `Saved player name "${cleaned}".` : 'Cleared player name.',
+    );
+  }
 
   async function handlePersonalSync() {
     setSyncBusy(true);
@@ -126,6 +141,42 @@ export function SettingsScreen({
       <View style={shared.rowBetween}>
         <Text style={shared.title}>Settings</Text>
         <Action label="Done" variant="secondary" compact disabled={locked} onPress={onBack} />
+      </View>
+
+      {/* Player Profile Name */}
+      <View style={shared.card}>
+        <Text style={shared.eyebrow}>PLAYER PROFILE</Text>
+        <Text style={shared.sectionTitle}>Player display name</Text>
+        <Text style={shared.caption}>
+          Auto-fills on new rounds and matches your Caddy Book stats &amp; personal handicaps.
+        </Text>
+        <View style={shared.row}>
+          <TextInput
+            accessibilityLabel="Settings player profile name"
+            placeholder="Your name"
+            placeholderTextColor={colors.muted}
+            value={profileNameDraft}
+            editable={!locked}
+            autoCapitalize="words"
+            returnKeyType="done"
+            style={shared.input}
+            onChangeText={(text) => {
+              setProfileNameDraft(text);
+              setProfileSavedNotice('');
+            }}
+            onSubmitEditing={handleSaveProfileName}
+          />
+          <Action
+            label="Save"
+            accessibilityLabel="Save settings player name"
+            compact
+            disabled={locked || profileNameDraft.trim() === playerDisplayName.trim()}
+            onPress={handleSaveProfileName}
+          />
+        </View>
+        {!!profileSavedNotice && (
+          <Text style={[shared.caption, { color: colors.primary }]}>{profileSavedNotice}</Text>
+        )}
       </View>
 
       {/* Appearance & Color Themes */}

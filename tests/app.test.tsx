@@ -844,8 +844,21 @@ test('Home profile and disc bag integrate with per-combo Caddy Book on courses a
 
   await render(<ScorecardApp openStore={async () => store} newId={() => String(++id)} rng={() => 0.99} />);
 
-  // Set player profile name and add two discs to My Bag on Home.
+  // Set player profile name on Home -> locks input after saving; verify it can be updated in Settings.
   await fireEvent.changeText(await screen.findByLabelText('Player profile name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Save player profile name'));
+  expect(screen.queryByLabelText('Player profile name')).toBeNull();
+  expect(await screen.findByText('Welcome back, Jaren')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Open settings'));
+  expect(await screen.findByLabelText('Settings player profile name')).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('Settings player profile name'), 'Jaren D');
+  await fireEvent.press(screen.getByLabelText('Save settings player name'));
+  expect(await screen.findByText('Saved player name "Jaren D".')).toBeVisible();
+  await fireEvent.changeText(screen.getByLabelText('Settings player profile name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Save settings player name'));
+  await fireEvent.press(screen.getByLabelText('Done'));
+
   await fireEvent.press(screen.getByLabelText('+ Add disc'));
   await fireEvent.changeText(screen.getByLabelText('Disc name'), 'Destroyer');
   await fireEvent.changeText(screen.getByLabelText('Disc brand or plastic'), 'Innova Star');
