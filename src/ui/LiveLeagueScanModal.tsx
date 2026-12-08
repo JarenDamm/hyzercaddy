@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { decodeLiveLeagueQr, type DecodedLiveLeagueQr } from '../liveLeague';
-import { Action, makeSharedStyles, SegmentedControl, useTheme } from './theme';
+import { Action, makeSharedStyles, SegmentedControl, useKeyboardHeight, useTheme } from './theme';
 
 type ScanTab = 'scan' | 'paste';
 
@@ -26,6 +26,7 @@ type Props = {
 export function LiveLeagueScanModal({ visible, locked, onDetected, onClose }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+  const keyboardHeight = useKeyboardHeight();
   const [permission, requestPermission] = useCameraPermissions();
 
   const [tab, setTab] = useState<ScanTab>(Platform.OS === 'web' ? 'paste' : 'scan');
@@ -58,7 +59,14 @@ export function LiveLeagueScanModal({ visible, locked, onDetected, onClose }: Pr
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <SafeAreaView style={styles.modalSafe}>
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalScroll}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+            contentContainerStyle={[
+              styles.modalScroll,
+              keyboardHeight > 0 && { paddingBottom: keyboardHeight + 48 },
+            ]}
+          >
             <View
               style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
               accessibilityViewIsModal

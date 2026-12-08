@@ -22,7 +22,7 @@ import {
   type DecodedCourseTransferBundle,
 } from '../courseTransfer';
 import type { PredefinedLayout } from '../layout';
-import { Action, makeSharedStyles, SegmentedControl, useTheme } from './theme';
+import { Action, makeSharedStyles, SegmentedControl, useKeyboardHeight, useTheme } from './theme';
 
 type ImportTab = 'scan' | 'paste';
 
@@ -43,6 +43,7 @@ export function CourseImportModal({
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
+  const keyboardHeight = useKeyboardHeight();
   const [permission, requestPermission] = useCameraPermissions();
 
   const [tab, setTab] = useState<ImportTab>(Platform.OS === 'web' ? 'paste' : 'scan');
@@ -84,7 +85,11 @@ export function CourseImportModal({
         <SafeAreaView style={styles.modalSafe}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.modalScroll}
+            automaticallyAdjustKeyboardInsets
+            contentContainerStyle={[
+              styles.modalScroll,
+              keyboardHeight > 0 && { paddingBottom: keyboardHeight + 48 },
+            ]}
           >
             <View
               style={[
