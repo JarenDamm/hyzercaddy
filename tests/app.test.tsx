@@ -1890,3 +1890,39 @@ test('director sets up a seeded single-elim 1v1 putting bracket, logs frames, cr
   expect(screen.getByText(/Champion: Alex/)).toBeVisible();
   expect(screen.queryByText(/\$10 pot/)).toBeNull();
 });
+
+test('edits hole distance and elevation in Course Editor and displays them on Scorecard and Caddy Book', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `de-ui-${++id}`} />);
+
+  // Create a 1-hole course in meters with 95 m Downhill.
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('+ New course'));
+  await fireEvent.changeText(await screen.findByLabelText('Course name'), 'Ridgeway Park');
+  await fireEvent.press(screen.getByLabelText('Meters (m)'));
+  await fireEvent.changeText(screen.getByLabelText('Custom hole count'), '1');
+  await fireEvent.press(screen.getByLabelText('Set count'));
+  await fireEvent.press(screen.getByLabelText('Next: Configure holes'));
+
+  await fireEvent.changeText(await screen.findByLabelText('Hole 1 default distance'), '95');
+  await fireEvent.press(screen.getByLabelText('Hole 1 elevation downhill'));
+  await fireEvent.press(screen.getByLabelText('Preset: Single'));
+  await fireEvent.press(screen.getByLabelText('Review & save'));
+  await fireEvent.press(await screen.findByLabelText('Save course'));
+
+  // Open Caddy Book -> confirms Par 3 · 95 m · ↘ Downhill.
+  await fireEvent.press(await screen.findByLabelText('Caddy book for Ridgeway Park'));
+  expect(await screen.findByText('Par 3 · 95 m · ↘ Downhill')).toBeVisible();
+
+  // Start a fixed round -> Scorecard target card displays 95 m · ↘ Downhill.
+  await fireEvent.press(screen.getByLabelText('Back to courses'));
+  const playButtons = await screen.findAllByLabelText('Play course');
+  await fireEvent.press(playButtons[playButtons.length - 1]!);
+  await fireEvent.press(await screen.findByLabelText('Fixed layout'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  expect(await screen.findByText('95 m · ↘ Downhill')).toBeVisible();
+});

@@ -7,11 +7,14 @@ import {
   countRemovedConfiguredHoles,
   courseReadiness,
   formatCombinationCount,
+  formatElevationLabel,
   isHoleReady,
   pruneInvalidParOverrides,
   resizeCourseHoles,
   type Course,
   type CourseHole,
+  type DistanceUnit,
+  type HoleElevation,
 } from '../course';
 import type { AuthSession } from '../secureSession';
 import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
@@ -184,13 +187,31 @@ export function CourseEditorScreen({
           remappedOverrides[comboKey(newTee, newBasket)] = par;
         }
       }
+      const remappedDist: Record<string, number> = {};
+      for (const [key, dist] of Object.entries(prev.distanceOverrides ?? {})) {
+        const [oldTee, oldBasket] = key.split(':');
+        const newTee = oldTee ? teeIdMap.get(oldTee) : undefined;
+        const newBasket = oldBasket ? basketIdMap.get(oldBasket) : undefined;
+        if (newTee && newBasket) remappedDist[comboKey(newTee, newBasket)] = dist;
+      }
+      const remappedElev: Record<string, HoleElevation> = {};
+      for (const [key, elev] of Object.entries(prev.elevationOverrides ?? {})) {
+        const [oldTee, oldBasket] = key.split(':');
+        const newTee = oldTee ? teeIdMap.get(oldTee) : undefined;
+        const newBasket = oldBasket ? basketIdMap.get(oldBasket) : undefined;
+        if (newTee && newBasket) remappedElev[comboKey(newTee, newBasket)] = elev;
+      }
       return {
         ...h,
         defaultPar: prev.defaultPar,
+        defaultDistance: prev.defaultDistance,
+        defaultElevation: prev.defaultElevation,
         movableBaskets: prev.movableBaskets,
         tees: nextTees,
         baskets: nextBaskets,
         parOverrides: remappedOverrides,
+        ...(Object.keys(remappedDist).length > 0 ? { distanceOverrides: remappedDist } : {}),
+        ...(Object.keys(remappedElev).length > 0 ? { elevationOverrides: remappedElev } : {}),
       };
     });
   }
@@ -315,6 +336,22 @@ export function CourseEditorScreen({
               style={shared.input}
               onChangeText={(locationNote) => updateCourse((c) => ({ ...c, locationNote }))}
             />
+            <View style={shared.rowBetween}>
+              <Text style={[styles.subLabel, { color: colors.text, marginTop: 0 }]}>
+                Distance units
+              </Text>
+              <View style={styles.unitToggle}>
+                <SegmentedControl<DistanceUnit>
+                  options={[
+                    { value: 'ft', label: 'Feet (ft)' },
+                    { value: 'm', label: 'Meters (m)' },
+                  ]}
+                  value={course.distanceUnit ?? 'ft'}
+                  disabled={locked}
+                  onChange={(distanceUnit) => updateCourse((c) => ({ ...c, distanceUnit }))}
+                />
+              </View>
+            </View>
           </View>
 
           <View style={shared.card}>
@@ -582,6 +619,48 @@ export function CourseEditorScreen({
               onChangeText={(label) => updateHole((h) => ({ ...h, label }))}
             />
 
+            <View style={shared.row}>
+              <TextInput
+                accessibilityLabel={`Hole ${hole.number} default distance`}
+                placeholder={`Distance (${course.distanceUnit ?? 'ft'}, optional)`}
+                placeholderTextColor={colors.muted}
+                keyboardType="number-pad"
+                returnKeyType="done"
+                value={hole.defaultDistance ? String(hole.defaultDistance) : ''}
+                editable={!locked}
+                style={[shared.input, styles.distInput]}
+                onChangeText={(text) => {
+                  const digits = text.replace(/[^\d]/g, '');
+                  const n = digits ? Number(digits) : null;
+                  updateHole((h) => ({
+                    ...h,
+                    defaultDistance: n && n > 0 && n <= 9999 ? n : null,
+                  }));
+                }}
+              />
+              <View style={[shared.wrapRow, shared.flex]}>
+                {(['flat', 'uphill', 'downhill'] as HoleElevation[]).map((elev) => {
+                  const selected = hole.defaultElevation === elev;
+                  return (
+                    <Chip
+                      key={elev}
+                      label={formatElevationLabel(elev)}
+                      accessibilityLabel={`Hole ${hole.number} elevation ${elev}`}
+                      selected={selected}
+                      disabled={locked}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        updateHole((h) => ({
+                          ...h,
+                          defaultElevation: selected ? null : elev,
+                        }));
+                      }}
+                    />
+                  );
+                })}
+              </View>
+            </View>
+
             <Text style={[styles.subLabel, { color: colors.text }]}>Tees ({hole.tees.length})</Text>
             {hole.tees.map((tee, tIdx) => (
               <View key={tee.id} style={shared.row}>
@@ -703,75 +782,135 @@ export function CourseEditorScreen({
               >
                 <View style={shared.rowBetween}>
                   <Text style={[styles.subLabel, { color: colors.text, marginTop: 0 }]}>
-                    Par per Tee → Basket
+                    Par, distance &amp; elevation per Tee → Basket
                   </Text>
                   <Text style={shared.caption}>
-                    {overrideCount > 0 ? `${overrideCount} custom` : `All default (${hole.defaultPar})`}
+                    {overrideCount > 0 ? `${overrideCount} custom par` : `Default par ${hole.defaultPar}`}
                   </Text>
                 </View>
                 <Text style={shared.caption}>
-                  Adjust par for any specific tee &amp; basket combo (e.g. Short → Short 3, Short → Long 4, Long → Long 5).
+                  Override par, distance ({course.distanceUnit ?? 'ft'}), or elevation for any
+                  specific tee &amp; basket combo.
                 </Text>
                 {hole.tees.map((tee) =>
                   hole.baskets.map((basket) => {
                     const key = comboKey(tee.id, basket.id);
                     const currentPar = hole.parOverrides[key] ?? hole.defaultPar;
                     const isOverridden = hole.parOverrides[key] !== undefined;
+                    const comboDist = hole.distanceOverrides?.[key];
+                    const comboElev = hole.elevationOverrides?.[key] ?? null;
                     const teeName = tee.label.trim() || 'Tee';
                     const basketName = basket.label.trim() || 'Basket';
                     return (
                       <View
                         key={key}
-                        style={[styles.comboParRow, { borderTopColor: colors.border }]}
+                        style={[styles.comboBlock, { borderTopColor: colors.border }]}
                       >
-                        <View style={shared.flex}>
-                          <Text style={[styles.comboLabel, { color: colors.text }]}>
-                            {teeName} → {basketName}
-                          </Text>
-                          {isOverridden && (
-                            <Text style={[styles.customTag, { color: colors.accentSoftText }]}>
-                              Custom par
+                        <View style={styles.comboTopRow}>
+                          <View style={shared.flex}>
+                            <Text style={[styles.comboLabel, { color: colors.text }]}>
+                              {teeName} → {basketName}
                             </Text>
-                          )}
+                            {isOverridden && (
+                              <Text style={[styles.customTag, { color: colors.accentSoftText }]}>
+                                Custom par
+                              </Text>
+                            )}
+                          </View>
+                          <View style={shared.row}>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Decrease par for ${teeName} to ${basketName}`}
+                              disabled={locked || currentPar <= 1}
+                              onPress={() => {
+                                Keyboard.dismiss();
+                                updateHole((h) => {
+                                  const next = Math.max(1, currentPar - 1);
+                                  const nextOverrides = { ...h.parOverrides };
+                                  if (next === h.defaultPar) delete nextOverrides[key];
+                                  else nextOverrides[key] = next;
+                                  return { ...h, parOverrides: nextOverrides };
+                                });
+                              }}
+                              style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
+                            >
+                              <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>−</Text>
+                            </Pressable>
+                            <Text style={[styles.miniPar, { color: colors.text }]}>{currentPar}</Text>
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Increase par for ${teeName} to ${basketName}`}
+                              disabled={locked || currentPar >= 12}
+                              onPress={() => {
+                                Keyboard.dismiss();
+                                updateHole((h) => {
+                                  const next = Math.min(12, currentPar + 1);
+                                  const nextOverrides = { ...h.parOverrides };
+                                  if (next === h.defaultPar) delete nextOverrides[key];
+                                  else nextOverrides[key] = next;
+                                  return { ...h, parOverrides: nextOverrides };
+                                });
+                              }}
+                              style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
+                            >
+                              <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>+</Text>
+                            </Pressable>
+                          </View>
                         </View>
                         <View style={shared.row}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Decrease par for ${teeName} to ${basketName}`}
-                            disabled={locked || currentPar <= 1}
-                            onPress={() => {
-                              Keyboard.dismiss();
+                          <TextInput
+                            accessibilityLabel={`Distance for ${teeName} to ${basketName}`}
+                            placeholder={
+                              hole.defaultDistance
+                                ? `${hole.defaultDistance} ${course.distanceUnit ?? 'ft'}`
+                                : `Dist (${course.distanceUnit ?? 'ft'})`
+                            }
+                            placeholderTextColor={colors.muted}
+                            keyboardType="number-pad"
+                            returnKeyType="done"
+                            value={comboDist ? String(comboDist) : ''}
+                            editable={!locked}
+                            style={[shared.input, styles.comboDistInput]}
+                            onChangeText={(text) => {
+                              const digits = text.replace(/[^\d]/g, '');
+                              const n = digits ? Number(digits) : null;
                               updateHole((h) => {
-                                const next = Math.max(1, currentPar - 1);
-                                const nextOverrides = { ...h.parOverrides };
-                                if (next === h.defaultPar) delete nextOverrides[key];
-                                else nextOverrides[key] = next;
-                                return { ...h, parOverrides: nextOverrides };
+                                const next = { ...(h.distanceOverrides ?? {}) };
+                                if (n && n > 0 && n <= 9999) next[key] = n;
+                                else delete next[key];
+                                return { ...h, distanceOverrides: next };
                               });
                             }}
-                            style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
-                          >
-                            <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>−</Text>
-                          </Pressable>
-                          <Text style={[styles.miniPar, { color: colors.text }]}>{currentPar}</Text>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Increase par for ${teeName} to ${basketName}`}
-                            disabled={locked || currentPar >= 12}
+                          />
+                          <Chip
+                            label={
+                              comboElev
+                                ? formatElevationLabel(comboElev)
+                                : hole.defaultElevation
+                                  ? `${formatElevationLabel(hole.defaultElevation)} (def)`
+                                  : 'Elevation'
+                            }
+                            accessibilityLabel={`Elevation for ${teeName} to ${basketName}`}
+                            selected={comboElev !== null}
+                            disabled={locked}
                             onPress={() => {
                               Keyboard.dismiss();
+                              const cycle: (HoleElevation | null)[] = [
+                                null,
+                                'flat',
+                                'uphill',
+                                'downhill',
+                              ];
+                              const nextElev =
+                                cycle[(cycle.indexOf(comboElev) + 1) % cycle.length] ?? null;
                               updateHole((h) => {
-                                const next = Math.min(12, currentPar + 1);
-                                const nextOverrides = { ...h.parOverrides };
-                                if (next === h.defaultPar) delete nextOverrides[key];
-                                else nextOverrides[key] = next;
-                                return { ...h, parOverrides: nextOverrides };
+                                const next = { ...(h.elevationOverrides ?? {}) };
+                                if (nextElev) next[key] = nextElev;
+                                else delete next[key];
+                                return { ...h, elevationOverrides: next };
                               });
                             }}
-                            style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
-                          >
-                            <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>+</Text>
-                          </Pressable>
+                          />
                         </View>
                       </View>
                     );
@@ -1065,14 +1204,20 @@ const styles = StyleSheet.create({
   removeBtn: { minWidth: 42, minHeight: 42, alignItems: 'center', justifyContent: 'center' },
   removeText: { fontSize: 25 },
   overrideBlock: { gap: 8, padding: 12, borderRadius: 12, borderWidth: 1 },
-  comboParRow: {
+  unitToggle: { minWidth: 190 },
+  distInput: { maxWidth: 145 },
+  comboBlock: {
+    gap: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+  },
+  comboTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    paddingTop: 8,
-    borderTopWidth: 1,
   },
+  comboDistInput: { maxWidth: 125 },
   comboLabel: { fontSize: 14, fontWeight: '700' },
   customTag: { fontSize: 11, fontWeight: '700' },
   notesInput: { minHeight: 72, textAlignVertical: 'top' },

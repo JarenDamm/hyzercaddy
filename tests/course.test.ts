@@ -6,8 +6,11 @@ import {
   createCourseDraft,
   decodeCourse,
   formatCombinationCount,
+  formatDistanceAndElevation,
   pruneInvalidParOverrides,
   resizeCourseHoles,
+  resolveCombinationDistance,
+  resolveCombinationElevation,
   resolveCombinationPar,
   sampleCourse,
 } from '../src/course';
@@ -120,4 +123,30 @@ test('counts and formats playable random layouts across small, 18-hole, and huge
 
   // Incomplete hole returns 0n.
   expect(countCourseRandomLayouts([{ tees: [], baskets: [1] }])).toBe(0n);
+});
+
+test('resolves and formats hole distance and elevation defaults, combo overrides, and pruning', () => {
+  const h1 = sampleCourse.holes[0]!;
+  const shortTee = h1.tees[0]!;
+  const longTee = h1.tees[1]!;
+  const shortBasket = h1.baskets[0]!;
+  const longBasket = h1.baskets[1]!;
+
+  // Default distance/elevation on Short -> Short; combo overrides on Long -> Long.
+  expect(resolveCombinationDistance(h1, shortTee.id, shortBasket.id)).toBe(275);
+  expect(resolveCombinationElevation(h1, shortTee.id, shortBasket.id)).toBe('flat');
+  expect(resolveCombinationDistance(h1, longTee.id, longBasket.id)).toBe(415);
+  expect(resolveCombinationElevation(h1, longTee.id, longBasket.id)).toBe('uphill');
+
+  expect(formatDistanceAndElevation(415, 'uphill', 'ft')).toBe('415 ft · ↗ Uphill');
+  expect(formatDistanceAndElevation(92, 'downhill', 'm')).toBe('92 m · ↘ Downhill');
+  expect(formatDistanceAndElevation(null, null, 'ft')).toBe('');
+
+  // Pruning removed tee also cleans distanceOverrides and elevationOverrides.
+  const pruned = pruneInvalidParOverrides({
+    ...h1,
+    tees: [shortTee],
+  });
+  expect(pruned.distanceOverrides).toBeUndefined();
+  expect(pruned.elevationOverrides).toBeUndefined();
 });

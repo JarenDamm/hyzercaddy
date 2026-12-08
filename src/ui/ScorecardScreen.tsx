@@ -25,6 +25,9 @@ import {
 import {
   countCourseRandomLayouts,
   formatCombinationCount,
+  formatDistanceAndElevation,
+  resolveCombinationDistance,
+  resolveCombinationElevation,
   resolveCombinationPar,
 } from '../course';
 import {
@@ -281,6 +284,21 @@ export function ScorecardScreen({
 
   const courseHoleId = hole.courseHoleId ?? hole.id;
   const currentCaddyTargetKey = caddyTargetKey(hole.tee?.id ?? null, hole.basket?.id ?? null);
+  const activeHoleDistance = resolveCombinationDistance(
+    hole,
+    hole.tee?.id ?? null,
+    hole.basket?.id ?? null,
+  );
+  const activeHoleElevation = resolveCombinationElevation(
+    hole,
+    hole.tee?.id ?? null,
+    hole.basket?.id ?? null,
+  );
+  const activeHoleMetaLine = formatDistanceAndElevation(
+    activeHoleDistance,
+    activeHoleElevation,
+    round.distanceUnit ?? 'ft',
+  );
   const resolvedCaddy = resolveCaddyEntry(
     caddyBook,
     round.course.id,
@@ -480,7 +498,16 @@ export function ScorecardScreen({
 
       {/* Target Card */}
       <View style={shared.hero}>
-        <Text style={shared.heroTitle}>{hole.label}</Text>
+        <View style={shared.rowBetween}>
+          <Text style={[shared.heroTitle, shared.flex]}>{hole.label}</Text>
+          {!!activeHoleMetaLine && (
+            <View style={[styles.holeMetaBadge, { borderColor: colors.heroBorder }]}>
+              <Text style={[styles.holeMetaText, { color: colors.heroText }]}>
+                {activeHoleMetaLine}
+              </Text>
+            </View>
+          )}
+        </View>
 
         {hole.groupSkipped ? (
           <>
@@ -2212,5 +2239,17 @@ const styles = StyleSheet.create({
   modalRemoveText: {
     fontSize: 22,
     fontWeight: '800',
+  },
+  holeMetaBadge: {
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  holeMetaText: {
+    fontSize: 12,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
 });
