@@ -9,7 +9,14 @@ import {
   type CaddyBook,
   type Disc,
 } from '../caddy';
-import { comboKey, resolveCombinationPar, type Course } from '../course';
+import {
+  comboKey,
+  formatDistanceAndElevation,
+  resolveCombinationDistance,
+  resolveCombinationElevation,
+  resolveCombinationPar,
+  type Course,
+} from '../course';
 import { formatRelativePar, formatThrowStatsLine, type Round } from '../round';
 import { Action, Chip, makeSharedStyles, relativeTone, scoreTone, useTheme } from './theme';
 
@@ -51,20 +58,30 @@ export function CaddyBookScreen({
 
   const combos = useMemo(() => {
     if (!hole) return [];
-    const list: { key: string; teeId: string; basketId: string; label: string; par: number }[] = [];
+    const list: {
+      key: string;
+      teeId: string;
+      basketId: string;
+      label: string;
+      par: number;
+      meta: string;
+    }[] = [];
     for (const tee of hole.tees) {
       for (const basket of hole.baskets) {
+        const dist = resolveCombinationDistance(hole, tee.id, basket.id);
+        const elev = resolveCombinationElevation(hole, tee.id, basket.id);
         list.push({
           key: comboKey(tee.id, basket.id),
           teeId: tee.id,
           basketId: basket.id,
           label: `${tee.label} → ${basket.label}`,
           par: resolveCombinationPar(hole, tee.id, basket.id),
+          meta: formatDistanceAndElevation(dist, elev, course.distanceUnit ?? 'ft'),
         });
       }
     }
     return list;
-  }, [hole]);
+  }, [hole, course.distanceUnit]);
 
   const [selectedTargetByHole, setSelectedTargetByHole] = useState<Record<string, string>>({});
 
@@ -266,6 +283,19 @@ export function CaddyBookScreen({
           </Text>
           <Text style={shared.caption}>
             Par {activeCombo ? activeCombo.par : hole.defaultPar}
+            {activeCombo?.meta
+              ? ` · ${activeCombo.meta}`
+              : formatDistanceAndElevation(
+                    resolveCombinationDistance(hole, null, null),
+                    resolveCombinationElevation(hole, null, null),
+                    course.distanceUnit ?? 'ft',
+                  )
+                ? ` · ${formatDistanceAndElevation(
+                    resolveCombinationDistance(hole, null, null),
+                    resolveCombinationElevation(hole, null, null),
+                    course.distanceUnit ?? 'ft',
+                  )}`
+                : ''}
           </Text>
         </View>
 

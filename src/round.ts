@@ -1,8 +1,11 @@
 import {
   courseReadiness,
+  isHoleElevation,
   resolveCombinationPar,
   sampleCourse,
   type Course,
+  type DistanceUnit,
+  type HoleElevation,
   type Position,
 } from './course.ts';
 import { inspectLayoutAgainstCourse, type PredefinedLayout } from './layout.ts';
@@ -62,6 +65,10 @@ export type RoundHole = {
   notes: string;
   defaultPar: number;
   parOverrides: Record<string, number>;
+  defaultDistance?: number | null;
+  defaultElevation?: HoleElevation | null;
+  distanceOverrides?: Record<string, number>;
+  elevationOverrides?: Record<string, HoleElevation>;
   tees: Position[];
   baskets: Position[];
   movableBaskets: boolean;
@@ -122,6 +129,7 @@ export type Round = {
   sideGame?: RoundSideGame | null;
   bonusAceHoleIndex?: number | null;
   trackStats?: boolean;
+  distanceUnit?: DistanceUnit;
 };
 
 export type CreateRoundOptions = {
@@ -383,6 +391,10 @@ export function createRoundFromCourse({
       notes: hole.notes,
       defaultPar: hole.defaultPar,
       parOverrides: { ...hole.parOverrides },
+      ...(hole.defaultDistance ? { defaultDistance: hole.defaultDistance } : {}),
+      ...(hole.defaultElevation ? { defaultElevation: hole.defaultElevation } : {}),
+      ...(hole.distanceOverrides ? { distanceOverrides: { ...hole.distanceOverrides } } : {}),
+      ...(hole.elevationOverrides ? { elevationOverrides: { ...hole.elevationOverrides } } : {}),
       tees,
       baskets,
       movableBaskets: hole.movableBaskets,
@@ -429,6 +441,7 @@ export function createRoundFromCourse({
       ? { bonusAceHoleIndex }
       : {}),
     ...(trackStats ? { trackStats: true } : {}),
+    ...(course.distanceUnit ? { distanceUnit: course.distanceUnit } : {}),
   };
 }
 
@@ -482,6 +495,14 @@ export function createRoundFromLayout({
       notes: courseHole.notes,
       defaultPar: courseHole.defaultPar,
       parOverrides: { ...courseHole.parOverrides },
+      ...(courseHole.defaultDistance ? { defaultDistance: courseHole.defaultDistance } : {}),
+      ...(courseHole.defaultElevation ? { defaultElevation: courseHole.defaultElevation } : {}),
+      ...(courseHole.distanceOverrides
+        ? { distanceOverrides: { ...courseHole.distanceOverrides } }
+        : {}),
+      ...(courseHole.elevationOverrides
+        ? { elevationOverrides: { ...courseHole.elevationOverrides } }
+        : {}),
       tees,
       baskets,
       movableBaskets: courseHole.movableBaskets,
@@ -528,6 +549,7 @@ export function createRoundFromLayout({
       ? { bonusAceHoleIndex }
       : {}),
     ...(trackStats ? { trackStats: true } : {}),
+    ...(course.distanceUnit ? { distanceUnit: course.distanceUnit } : {}),
   };
 }
 
@@ -1676,6 +1698,8 @@ export function decodeRound(json: string): Round {
       : undefined;
 
   const decodedTrackStats = typeof round.trackStats === 'boolean' ? round.trackStats : undefined;
+  const decodedDistanceUnit: DistanceUnit | undefined =
+    round.distanceUnit === 'm' || round.distanceUnit === 'ft' ? round.distanceUnit : undefined;
 
   return {
     ...(round as Round),
@@ -1690,6 +1714,7 @@ export function decodeRound(json: string): Round {
       ? { bonusAceHoleIndex: decodedBonusAceHoleIndex }
       : {}),
     ...(decodedTrackStats !== undefined ? { trackStats: decodedTrackStats } : {}),
+    ...(decodedDistanceUnit ? { distanceUnit: decodedDistanceUnit } : {}),
     holes: (round.holes as RoundHole[]).map((hole) => {
       const decodedStats: Record<string, HolePlayerStats> = {};
       if (isObject(hole.stats)) {
@@ -1717,6 +1742,20 @@ export function decodeRound(json: string): Round {
           if (cleaned) decodedStats[pid] = cleaned;
         }
       }
+      const cleanDistOverrides: Record<string, number> = {};
+      if (isObject(hole.distanceOverrides)) {
+        for (const [k, v] of Object.entries(hole.distanceOverrides)) {
+          if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= 9999) {
+            cleanDistOverrides[k] = v;
+          }
+        }
+      }
+      const cleanElevOverrides: Record<string, HoleElevation> = {};
+      if (isObject(hole.elevationOverrides)) {
+        for (const [k, v] of Object.entries(hole.elevationOverrides)) {
+          if (isHoleElevation(v)) cleanElevOverrides[k] = v;
+        }
+      }
       const baseHole: RoundHole = {
         ...hole,
         obNotes: hole.obNotes ?? '',
@@ -1725,6 +1764,31 @@ export function decodeRound(json: string): Round {
         substituted: hole.substituted ?? false,
         manualOverride: hole.manualOverride ?? false,
       };
+      if (
+        typeof hole.defaultDistance === 'number' &&
+        Number.isSafeInteger(hole.defaultDistance) &&
+        hole.defaultDistance >= 1 &&
+        hole.defaultDistance <= 9999
+      ) {
+        baseHole.defaultDistance = hole.defaultDistance;
+      } else {
+        delete baseHole.defaultDistance;
+      }
+      if (isHoleElevation(hole.defaultElevation)) {
+        baseHole.defaultElevation = hole.defaultElevation;
+      } else {
+        delete baseHole.defaultElevation;
+      }
+      if (Object.keys(cleanDistOverrides).length > 0) {
+        baseHole.distanceOverrides = cleanDistOverrides;
+      } else {
+        delete baseHole.distanceOverrides;
+      }
+      if (Object.keys(cleanElevOverrides).length > 0) {
+        baseHole.elevationOverrides = cleanElevOverrides;
+      } else {
+        delete baseHole.elevationOverrides;
+      }
       if (Object.keys(decodedStats).length > 0) {
         baseHole.stats = decodedStats;
       } else {

@@ -3,15 +3,22 @@ export type Position = {
   label: string;
 };
 
+export type DistanceUnit = 'ft' | 'm';
+export type HoleElevation = 'flat' | 'uphill' | 'downhill';
+
 export type CourseHole = {
   id: string;
   number: number;
   label: string;
   defaultPar: number;
+  defaultDistance?: number | null;
+  defaultElevation?: HoleElevation | null;
   tees: Position[];
   baskets: Position[];
   movableBaskets: boolean;
   parOverrides: Record<string, number>;
+  distanceOverrides?: Record<string, number>;
+  elevationOverrides?: Record<string, HoleElevation>;
   obNotes: string;
   playProcedure: string;
   notes: string;
@@ -25,6 +32,7 @@ export type Course = {
   region: string;
   country: string;
   locationNote: string;
+  distanceUnit?: DistanceUnit;
   revision: number;
   sample?: true;
   origin?: 'local' | 'shared';
@@ -55,6 +63,59 @@ export function resolveCombinationPar(hole: Pick<CourseHole, 'defaultPar' | 'par
     : hole.defaultPar;
 }
 
+export function isHoleElevation(value: unknown): value is HoleElevation {
+  return value === 'flat' || value === 'uphill' || value === 'downhill';
+}
+
+export function resolveCombinationDistance(
+  hole: Pick<CourseHole, 'defaultDistance' | 'distanceOverrides'>,
+  teeId: string | null,
+  basketId: string | null,
+): number | null {
+  if (teeId && basketId && hole.distanceOverrides) {
+    const override = hole.distanceOverrides[comboKey(teeId, basketId)];
+    if (typeof override === 'number' && Number.isSafeInteger(override) && override >= 1) {
+      return override;
+    }
+  }
+  return typeof hole.defaultDistance === 'number' &&
+    Number.isSafeInteger(hole.defaultDistance) &&
+    hole.defaultDistance >= 1
+    ? hole.defaultDistance
+    : null;
+}
+
+export function resolveCombinationElevation(
+  hole: Pick<CourseHole, 'defaultElevation' | 'elevationOverrides'>,
+  teeId: string | null,
+  basketId: string | null,
+): HoleElevation | null {
+  if (teeId && basketId && hole.elevationOverrides) {
+    const override = hole.elevationOverrides[comboKey(teeId, basketId)];
+    if (isHoleElevation(override)) return override;
+  }
+  return isHoleElevation(hole.defaultElevation) ? hole.defaultElevation : null;
+}
+
+export function formatElevationLabel(elevation: HoleElevation): string {
+  return elevation === 'uphill' ? '↗ Uphill' : elevation === 'downhill' ? '↘ Downhill' : '→ Flat';
+}
+
+export function formatDistanceAndElevation(
+  distance: number | null,
+  elevation: HoleElevation | null,
+  unit: DistanceUnit = 'ft',
+): string {
+  const parts: string[] = [];
+  if (distance !== null && Number.isSafeInteger(distance) && distance > 0) {
+    parts.push(`${distance} ${unit}`);
+  }
+  if (elevation) {
+    parts.push(formatElevationLabel(elevation));
+  }
+  return parts.join(' · ');
+}
+
 export function isHoleReady(hole: CourseHole): boolean {
   return (
     Number.isSafeInteger(hole.defaultPar) &&
@@ -75,6 +136,10 @@ export function hasHoleContent(hole: CourseHole): boolean {
     hole.tees.some((tee) => tee.label.trim().length > 0) ||
     hole.baskets.some((basket) => basket.label.trim().length > 0) ||
     Object.keys(hole.parOverrides).length > 0 ||
+    (hole.defaultDistance !== undefined && hole.defaultDistance !== null) ||
+    (hole.defaultElevation !== undefined && hole.defaultElevation !== null) ||
+    Object.keys(hole.distanceOverrides ?? {}).length > 0 ||
+    Object.keys(hole.elevationOverrides ?? {}).length > 0 ||
     hole.defaultPar !== 3 ||
     hole.movableBaskets
   );
@@ -257,7 +322,34 @@ export function pruneInvalidParOverrides(hole: CourseHole): CourseHole {
       cleaned[key] = par;
     }
   }
-  return { ...hole, parOverrides: cleaned };
+  const cleanedDistances: Record<string, number> = {};
+  for (const [key, dist] of Object.entries(hole.distanceOverrides ?? {})) {
+    const [teeId, basketId] = key.split(':');
+    if (
+      teeId &&
+      basketId &&
+      teeIds.has(teeId) &&
+      basketIds.has(basketId) &&
+      Number.isSafeInteger(dist) &&
+      dist >= 1 &&
+      dist <= 9999
+    ) {
+      cleanedDistances[key] = dist;
+    }
+  }
+  const cleanedElevations: Record<string, HoleElevation> = {};
+  for (const [key, elev] of Object.entries(hole.elevationOverrides ?? {})) {
+    const [teeId, basketId] = key.split(':');
+    if (teeId && basketId && teeIds.has(teeId) && basketIds.has(basketId) && isHoleElevation(elev)) {
+      cleanedElevations[key] = elev;
+    }
+  }
+  const next: CourseHole = { ...hole, parOverrides: cleaned };
+  if (Object.keys(cleanedDistances).length > 0) next.distanceOverrides = cleanedDistances;
+  else delete next.distanceOverrides;
+  if (Object.keys(cleanedElevations).length > 0) next.elevationOverrides = cleanedElevations;
+  else delete next.elevationOverrides;
+  return next;
 }
 
 export function cloneCourse(course: Course): Course {
@@ -268,6 +360,8 @@ export function cloneCourse(course: Course): Course {
       tees: hole.tees.map((t) => ({ ...t })),
       baskets: hole.baskets.map((b) => ({ ...b })),
       parOverrides: { ...hole.parOverrides },
+      ...(hole.distanceOverrides ? { distanceOverrides: { ...hole.distanceOverrides } } : {}),
+      ...(hole.elevationOverrides ? { elevationOverrides: { ...hole.elevationOverrides } } : {}),
     })),
   };
 }
@@ -293,6 +387,8 @@ export const sampleCourse: Course = {
       number: 1,
       label: 'Pine tunnel',
       defaultPar: 3,
+      defaultDistance: 275,
+      defaultElevation: 'flat',
       tees: [
         { id: 'fb418395-da76-48ac-aadc-3f0940058421', label: 'Short' },
         { id: 'fb418395-da76-48ac-aadc-3f0940058431', label: 'Long' },
@@ -304,6 +400,12 @@ export const sampleCourse: Course = {
       movableBaskets: false,
       parOverrides: {
         'fb418395-da76-48ac-aadc-3f0940058431:dc3cd704-bd6e-4721-a58d-780c32162711': 4,
+      },
+      distanceOverrides: {
+        'fb418395-da76-48ac-aadc-3f0940058431:dc3cd704-bd6e-4721-a58d-780c32162711': 415,
+      },
+      elevationOverrides: {
+        'fb418395-da76-48ac-aadc-3f0940058431:dc3cd704-bd6e-4721-a58d-780c32162711': 'uphill',
       },
       obNotes: '',
       playProcedure: 'Mando left of the marked pine off the tee. Missed mando proceeds to drop zone with penalty.',
@@ -431,10 +533,55 @@ export function decodeCourse(json: string): Course {
 
   return {
     ...(raw as Course),
-    holes: (raw.holes as CourseHole[]).map((hole) => ({
-      ...hole,
-      obNotes: hole.obNotes ?? '',
-      playProcedure: hole.playProcedure ?? '',
-    })),
+    ...(raw.distanceUnit === 'm' || raw.distanceUnit === 'ft'
+      ? { distanceUnit: raw.distanceUnit }
+      : {}),
+    holes: (raw.holes as CourseHole[]).map((hole) => {
+      const cleanDistOverrides: Record<string, number> = {};
+      if (isObject(hole.distanceOverrides)) {
+        for (const [k, v] of Object.entries(hole.distanceOverrides)) {
+          if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= 9999) {
+            cleanDistOverrides[k] = v;
+          }
+        }
+      }
+      const cleanElevOverrides: Record<string, HoleElevation> = {};
+      if (isObject(hole.elevationOverrides)) {
+        for (const [k, v] of Object.entries(hole.elevationOverrides)) {
+          if (isHoleElevation(v)) cleanElevOverrides[k] = v;
+        }
+      }
+      const normalized: CourseHole = {
+        ...hole,
+        obNotes: hole.obNotes ?? '',
+        playProcedure: hole.playProcedure ?? '',
+      };
+      if (
+        typeof hole.defaultDistance === 'number' &&
+        Number.isSafeInteger(hole.defaultDistance) &&
+        hole.defaultDistance >= 1 &&
+        hole.defaultDistance <= 9999
+      ) {
+        normalized.defaultDistance = hole.defaultDistance;
+      } else {
+        delete normalized.defaultDistance;
+      }
+      if (isHoleElevation(hole.defaultElevation)) {
+        normalized.defaultElevation = hole.defaultElevation;
+      } else {
+        delete normalized.defaultElevation;
+      }
+      if (Object.keys(cleanDistOverrides).length > 0) {
+        normalized.distanceOverrides = cleanDistOverrides;
+      } else {
+        delete normalized.distanceOverrides;
+      }
+      if (Object.keys(cleanElevOverrides).length > 0) {
+        normalized.elevationOverrides = cleanElevOverrides;
+      } else {
+        delete normalized.elevationOverrides;
+      }
+      return normalized;
+    }),
   };
 }

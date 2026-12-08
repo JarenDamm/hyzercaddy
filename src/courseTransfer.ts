@@ -1,5 +1,13 @@
 import { deflateRaw, inflateRaw } from 'pako';
-import { comboKey, decodeCourse, type Course, type CourseHole, type Position } from './course.ts';
+import {
+  comboKey,
+  decodeCourse,
+  isHoleElevation,
+  type Course,
+  type CourseHole,
+  type HoleElevation,
+  type Position,
+} from './course.ts';
 import { decodeLayout, type PredefinedLayout } from './layout.ts';
 
 export const COURSE_TRANSFER_PREFIX = 'HC1:';
@@ -36,6 +44,13 @@ type CompactHole = [
 type CompactLayoutHole = [number, number, number];
 // [layoutName, holeTuples]
 type CompactLayout = [string, CompactLayoutHole[]];
+// [defaultDistance|null, defaultElevation('f'|'u'|'d')|null, distanceOverrides?, elevationOverrides?]
+type CompactHoleDistanceMeta = [
+  number | null,
+  'f' | 'u' | 'd' | null,
+  [number, number, number][]?,
+  [number, number, 'f' | 'u' | 'd'][]?,
+];
 
 type CompactCourse = {
   v: 1;
@@ -45,9 +60,19 @@ type CompactCourse = {
   r?: string;
   k?: string;
   l?: string;
+  u?: 'm';
   h: CompactHole[];
+  dm?: (CompactHoleDistanceMeta | null)[];
   ly?: CompactLayout[];
 };
+
+function encodeElevationCode(el: HoleElevation | null | undefined): 'f' | 'u' | 'd' | null {
+  return el === 'uphill' ? 'u' : el === 'downhill' ? 'd' : el === 'flat' ? 'f' : null;
+}
+
+function decodeElevationCode(code: unknown): HoleElevation | null {
+  return code === 'u' ? 'uphill' : code === 'd' ? 'downhill' : code === 'f' ? 'flat' : null;
+}
 
 const B64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const B64_LOOKUP = new Uint8Array(128).fill(255);
@@ -202,6 +227,48 @@ export function encodeCourseTransfer(
     }
   }
 
+  const compactDistanceMeta: (CompactHoleDistanceMeta | null)[] = [];
+  let hasAnyDistanceMeta = false;
+  for (const hole of course.holes) {
+    const teeIndex = teeIndexByHole.get(hole.id) ?? new Map<string, number>();
+    const basketIndex = basketIndexByHole.get(hole.id) ?? new Map<string, number>();
+    const defDist =
+      typeof hole.defaultDistance === 'number' &&
+      Number.isSafeInteger(hole.defaultDistance) &&
+      hole.defaultDistance >= 1
+        ? hole.defaultDistance
+        : null;
+    const defElev = encodeElevationCode(hole.defaultElevation);
+    const distOv: [number, number, number][] = [];
+    for (const [key, dist] of Object.entries(hole.distanceOverrides ?? {})) {
+      const [teeId, basketId] = key.split(':');
+      const tIdx = teeId ? teeIndex.get(teeId) : undefined;
+      const bIdx = basketId ? basketIndex.get(basketId) : undefined;
+      if (tIdx !== undefined && bIdx !== undefined && Number.isSafeInteger(dist) && dist >= 1) {
+        distOv.push([tIdx, bIdx, dist]);
+      }
+    }
+    const elevOv: [number, number, 'f' | 'u' | 'd'][] = [];
+    for (const [key, elev] of Object.entries(hole.elevationOverrides ?? {})) {
+      const [teeId, basketId] = key.split(':');
+      const tIdx = teeId ? teeIndex.get(teeId) : undefined;
+      const bIdx = basketId ? basketIndex.get(basketId) : undefined;
+      const code = encodeElevationCode(elev);
+      if (tIdx !== undefined && bIdx !== undefined && code) {
+        elevOv.push([tIdx, bIdx, code]);
+      }
+    }
+    if (defDist !== null || defElev !== null || distOv.length > 0 || elevOv.length > 0) {
+      hasAnyDistanceMeta = true;
+      const entry: CompactHoleDistanceMeta = [defDist, defElev];
+      if (distOv.length > 0 || elevOv.length > 0) entry.push(distOv);
+      if (elevOv.length > 0) entry.push(elevOv);
+      compactDistanceMeta.push(entry);
+    } else {
+      compactDistanceMeta.push(null);
+    }
+  }
+
   const payload: CompactCourse = {
     v: 1,
     n: course.name,
@@ -210,7 +277,9 @@ export function encodeCourseTransfer(
     ...(course.region ? { r: course.region } : {}),
     ...(course.country ? { k: course.country } : {}),
     ...(course.locationNote ? { l: course.locationNote } : {}),
+    ...(course.distanceUnit === 'm' ? { u: 'm' as const } : {}),
     h: compactHoles,
+    ...(hasAnyDistanceMeta ? { dm: compactDistanceMeta } : {}),
     ...(compactLayouts.length > 0 ? { ly: compactLayouts } : {}),
   };
 
@@ -249,6 +318,24 @@ function assignFreshCourseIds(course: Course, newId: () => string, now: Date): C
         parOverrides[comboKey(nextTee, nextBasket)] = par;
       }
     }
+    const distanceOverrides: Record<string, number> = {};
+    for (const [key, dist] of Object.entries(hole.distanceOverrides ?? {})) {
+      const [oldTee, oldBasket] = key.split(':');
+      const nextTee = oldTee ? teeMap.get(oldTee) : undefined;
+      const nextBasket = oldBasket ? basketMap.get(oldBasket) : undefined;
+      if (nextTee && nextBasket) {
+        distanceOverrides[comboKey(nextTee, nextBasket)] = dist;
+      }
+    }
+    const elevationOverrides: Record<string, HoleElevation> = {};
+    for (const [key, elev] of Object.entries(hole.elevationOverrides ?? {})) {
+      const [oldTee, oldBasket] = key.split(':');
+      const nextTee = oldTee ? teeMap.get(oldTee) : undefined;
+      const nextBasket = oldBasket ? basketMap.get(oldBasket) : undefined;
+      if (nextTee && nextBasket && isHoleElevation(elev)) {
+        elevationOverrides[comboKey(nextTee, nextBasket)] = elev;
+      }
+    }
     return {
       ...hole,
       id: newId(),
@@ -256,6 +343,8 @@ function assignFreshCourseIds(course: Course, newId: () => string, now: Date): C
       tees,
       baskets,
       parOverrides,
+      ...(Object.keys(distanceOverrides).length > 0 ? { distanceOverrides } : {}),
+      ...(Object.keys(elevationOverrides).length > 0 ? { elevationOverrides } : {}),
     };
   });
 
@@ -267,6 +356,7 @@ function assignFreshCourseIds(course: Course, newId: () => string, now: Date): C
     region: course.region,
     country: course.country,
     locationNote: course.locationNote,
+    ...(course.distanceUnit ? { distanceUnit: course.distanceUnit } : {}),
     revision: 1,
     origin: 'local',
     intendedHoleCount: course.intendedHoleCount,
@@ -366,15 +456,56 @@ export function decodeCourseTransferBundle(
       }
     }
 
+    const dm = Array.isArray(data.dm) ? data.dm[idx] : null;
+    let defaultDistance: number | undefined;
+    let defaultElevation: HoleElevation | undefined;
+    const distanceOverrides: Record<string, number> = {};
+    const elevationOverrides: Record<string, HoleElevation> = {};
+    if (Array.isArray(dm)) {
+      const [rawDist, rawElev, rawDistOv, rawElevOv] = dm;
+      if (typeof rawDist === 'number' && Number.isSafeInteger(rawDist) && rawDist >= 1) {
+        defaultDistance = rawDist;
+      }
+      const decodedElev = decodeElevationCode(rawElev);
+      if (decodedElev) defaultElevation = decodedElev;
+      if (Array.isArray(rawDistOv)) {
+        for (const item of rawDistOv) {
+          if (!Array.isArray(item) || item.length !== 3) continue;
+          const [tIdx, bIdx, dist] = item;
+          const tee = typeof tIdx === 'number' ? tees[tIdx] : undefined;
+          const basket = typeof bIdx === 'number' ? baskets[bIdx] : undefined;
+          if (tee && basket && typeof dist === 'number' && Number.isSafeInteger(dist) && dist >= 1) {
+            distanceOverrides[comboKey(tee.id, basket.id)] = dist;
+          }
+        }
+      }
+      if (Array.isArray(rawElevOv)) {
+        for (const item of rawElevOv) {
+          if (!Array.isArray(item) || item.length !== 3) continue;
+          const [tIdx, bIdx, code] = item;
+          const tee = typeof tIdx === 'number' ? tees[tIdx] : undefined;
+          const basket = typeof bIdx === 'number' ? baskets[bIdx] : undefined;
+          const elev = decodeElevationCode(code);
+          if (tee && basket && elev) {
+            elevationOverrides[comboKey(tee.id, basket.id)] = elev;
+          }
+        }
+      }
+    }
+
     return {
       id: newId(),
       number: idx + 1,
       label,
       defaultPar,
+      ...(defaultDistance !== undefined ? { defaultDistance } : {}),
+      ...(defaultElevation !== undefined ? { defaultElevation } : {}),
       tees,
       baskets,
       movableBaskets: movable === 1,
       parOverrides,
+      ...(Object.keys(distanceOverrides).length > 0 ? { distanceOverrides } : {}),
+      ...(Object.keys(elevationOverrides).length > 0 ? { elevationOverrides } : {}),
       obNotes: typeof obNotes === 'string' ? obNotes : '',
       playProcedure: typeof playProcedure === 'string' ? playProcedure : '',
       notes: typeof notes === 'string' ? notes : '',
@@ -389,6 +520,7 @@ export function decodeCourseTransferBundle(
     region: typeof data.r === 'string' ? data.r : '',
     country: typeof data.k === 'string' ? data.k : '',
     locationNote: typeof data.l === 'string' ? data.l : '',
+    ...(data.u === 'm' ? { distanceUnit: 'm' as const } : {}),
     revision: 1,
     origin: 'local',
     intendedHoleCount: data.i,

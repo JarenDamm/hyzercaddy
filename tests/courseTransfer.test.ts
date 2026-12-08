@@ -1,6 +1,8 @@
 import {
   comboKey,
   createCourseDraft,
+  resolveCombinationDistance,
+  resolveCombinationElevation,
   resolveCombinationPar,
   sampleCourse,
 } from '../src/course';
@@ -28,10 +30,13 @@ test('encodes and decodes a course preserving tees, baskets, remapped combo pars
   expect(imported.name).toBe(sampleCourse.name);
   expect(imported.holes).toHaveLength(3);
 
-  // Hole 1 Long -> Long par override (4) is remapped to the newly generated tee/basket IDs.
+  // Hole 1 Long -> Long par override (4), distance (415), and elevation (uphill) are remapped cleanly.
   const h1 = imported.holes[0]!;
   expect(resolveCombinationPar(h1, h1.tees[0]!.id, h1.baskets[0]!.id)).toBe(3);
   expect(resolveCombinationPar(h1, h1.tees[1]!.id, h1.baskets[1]!.id)).toBe(4);
+  expect(resolveCombinationDistance(h1, h1.tees[0]!.id, h1.baskets[0]!.id)).toBe(275);
+  expect(resolveCombinationDistance(h1, h1.tees[1]!.id, h1.baskets[1]!.id)).toBe(415);
+  expect(resolveCombinationElevation(h1, h1.tees[1]!.id, h1.baskets[1]!.id)).toBe('uphill');
   expect(h1.playProcedure).toContain('Mando left');
 
   // Hole 2 OB definition and movableBaskets preserved.
