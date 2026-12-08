@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { Course } from '../course';
 import {
   computePlayerHandicaps,
@@ -611,7 +611,7 @@ export function SeasonStandingsPanel({
                         accessibilityLabel={`Week score for ${row.playerName}`}
                         placeholder={activeUseHandicaps ? 'Gross' : 'Score'}
                         placeholderTextColor={colors.muted}
-                        keyboardType="numbers-and-punctuation"
+                        keyboardType={Platform.OS === 'android' ? 'numeric' : 'numbers-and-punctuation'}
                         returnKeyType="done"
                         value={row.scoreText}
                         editable={!locked}
@@ -629,7 +629,7 @@ export function SeasonStandingsPanel({
                           accessibilityLabel={`Week handicap for ${row.playerName}`}
                           placeholder="HCP"
                           placeholderTextColor={colors.muted}
-                          keyboardType="numbers-and-punctuation"
+                          keyboardType={Platform.OS === 'android' ? 'numeric' : 'numbers-and-punctuation'}
                           returnKeyType="done"
                           value={row.handicapText}
                           editable={!locked}
@@ -923,7 +923,7 @@ export function SeasonStandingsPanel({
                 accessibilityLabel="Manual handicap strokes"
                 placeholder="HCP"
                 placeholderTextColor={colors.muted}
-                keyboardType="numbers-and-punctuation"
+                keyboardType={Platform.OS === 'android' ? 'numeric' : 'numbers-and-punctuation'}
                 value={overrideValue}
                 editable={!locked}
                 style={[shared.input, styles.hcpInput]}
