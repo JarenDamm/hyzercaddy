@@ -80,6 +80,7 @@ export function HomeScreen({
 
   const [discEditor, setDiscEditor] = useState<DiscDraft | null>(null);
   const [discError, setDiscError] = useState('');
+  const [pendingProfileName, setPendingProfileName] = useState('');
 
   const flightSectionRef = useRef<View | null>(null);
   const speedRef = useRef<TextInput | null>(null);
@@ -208,18 +209,43 @@ export function HomeScreen({
         <Text style={shared.sectionTitle}>
           {profile.displayName.trim() ? `Welcome back, ${profile.displayName.trim()}` : 'Set up your golfer profile'}
         </Text>
-        <TextInput
-          accessibilityLabel="Player profile name"
-          placeholder="Your name (auto-fills on new rounds)"
-          placeholderTextColor={colors.muted}
-          value={profile.displayName}
-          editable={!locked}
-          autoCapitalize="words"
-          style={shared.input}
-          onChangeText={(displayName) =>
-            onUpdateProfile((current) => ({ ...current, displayName }))
-          }
-        />
+        {profile.displayName.trim() ? (
+          <Text style={shared.caption}>
+            Locked on Home to prevent accidental edits · Change in ⚙ Settings.
+          </Text>
+        ) : (
+          <View style={shared.row}>
+            <TextInput
+              accessibilityLabel="Player profile name"
+              placeholder="Your name (auto-fills on new rounds)"
+              placeholderTextColor={colors.muted}
+              value={pendingProfileName}
+              editable={!locked}
+              autoCapitalize="words"
+              returnKeyType="done"
+              style={shared.input}
+              onChangeText={setPendingProfileName}
+              onSubmitEditing={() => {
+                const cleaned = pendingProfileName.trim();
+                if (!cleaned) return;
+                onUpdateProfile((current) => ({ ...current, displayName: cleaned }));
+                setPendingProfileName('');
+              }}
+            />
+            <Action
+              label="Save"
+              accessibilityLabel="Save player profile name"
+              compact
+              disabled={locked || !pendingProfileName.trim()}
+              onPress={() => {
+                const cleaned = pendingProfileName.trim();
+                if (!cleaned) return;
+                onUpdateProfile((current) => ({ ...current, displayName: cleaned }));
+                setPendingProfileName('');
+              }}
+            />
+          </View>
+        )}
 
         <View style={styles.statGrid}>
           <View style={[styles.statTile, { backgroundColor: colors.surfaceAlt, borderColor: colors.border }]}>
