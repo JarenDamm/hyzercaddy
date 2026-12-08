@@ -850,15 +850,20 @@ test('Home profile and disc bag integrate with per-combo Caddy Book on courses a
   await fireEvent.changeText(screen.getByLabelText('Disc name'), 'Destroyer');
   await fireEvent.changeText(screen.getByLabelText('Disc brand or plastic'), 'Innova Star');
   await fireEvent.press(screen.getByLabelText('Distance'));
+  expect(screen.queryByLabelText('Disc speed')).toBeNull();
+  await fireEvent.press(screen.getByLabelText('Include flight numbers'));
+  expect(screen.getByLabelText('Disc speed').props.keyboardType).toBe('decimal-pad');
   await fireEvent.changeText(screen.getByLabelText('Disc speed'), '12');
   await fireEvent.changeText(screen.getByLabelText('Disc glide'), '5');
-  await fireEvent.changeText(screen.getByLabelText('Disc turn'), '-1');
+  await fireEvent.changeText(screen.getByLabelText('Disc turn'), '1');
+  await fireEvent.press(screen.getByLabelText('Flip turn sign negative or positive'));
   await fireEvent.changeText(screen.getByLabelText('Disc fade'), '3');
   await fireEvent.press(screen.getByLabelText('Add to bag'));
 
   await fireEvent.press(screen.getByLabelText('+ Add disc'));
   await fireEvent.changeText(screen.getByLabelText('Disc name'), 'Zone');
   await fireEvent.press(screen.getByLabelText('Putter'));
+  await fireEvent.press(screen.getByLabelText('Include flight numbers'));
   await fireEvent.changeText(screen.getByLabelText('Disc speed'), '4');
   await fireEvent.changeText(screen.getByLabelText('Disc glide'), '3');
   await fireEvent.changeText(screen.getByLabelText('Disc turn'), '0');

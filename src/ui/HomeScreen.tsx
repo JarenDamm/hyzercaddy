@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   computePlayerLifetimeStats,
   DISC_CATEGORIES,
@@ -28,6 +28,7 @@ type Props = {
   onOpenCaddyBook: (course: Course) => void;
   onGoToCourses: () => void;
   onGoToLeague: () => void;
+  onFocusField?: (node: { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void } | null) => void;
 };
 
 type DiscDraft = {
@@ -35,6 +36,7 @@ type DiscDraft = {
   name: string;
   brand: string;
   category: DiscCategory;
+  showFlightNumbers: boolean;
   speed: string;
   glide: string;
   turn: string;
@@ -48,6 +50,7 @@ function emptyDiscDraft(): DiscDraft {
     name: '',
     brand: '',
     category: 'fairway',
+    showFlightNumbers: false,
     speed: '',
     glide: '',
     turn: '',
@@ -70,12 +73,22 @@ export function HomeScreen({
   onOpenCaddyBook,
   onGoToCourses,
   onGoToLeague,
+  onFocusField,
 }: Props) {
   const { colors } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
 
   const [discEditor, setDiscEditor] = useState<DiscDraft | null>(null);
   const [discError, setDiscError] = useState('');
+
+  const flightSectionRef = useRef<View | null>(null);
+  const speedRef = useRef<TextInput | null>(null);
+  const glideRef = useRef<TextInput | null>(null);
+  const turnRef = useRef<TextInput | null>(null);
+  const fadeRef = useRef<TextInput | null>(null);
+
+  const signedNumericKeyboard =
+    Platform.OS === 'android' ? ('numeric' as const) : ('numbers-and-punctuation' as const);
 
   const lifetime = useMemo(
     () => computePlayerLifetimeStats(finishedRounds, profile.displayName),
@@ -96,16 +109,42 @@ export function HomeScreen({
 
   function openEditDisc(disc: Disc) {
     setDiscError('');
+    const hasFlights =
+      disc.speed !== null || disc.glide !== null || disc.turn !== null || disc.fade !== null;
     setDiscEditor({
       id: disc.id,
       name: disc.name,
       brand: disc.brand,
       category: disc.category,
+      showFlightNumbers: hasFlights,
       speed: disc.speed === null ? '' : String(disc.speed),
       glide: disc.glide === null ? '' : String(disc.glide),
       turn: disc.turn === null ? '' : String(disc.turn),
       fade: disc.fade === null ? '' : String(disc.fade),
       color: disc.color,
+    });
+  }
+
+  function toggleFlightNumbers() {
+    if (!discEditor || locked) return;
+    const nextShow = !discEditor.showFlightNumbers;
+    setDiscEditor((curr) => (curr ? { ...curr, showFlightNumbers: nextShow } : null));
+    if (nextShow) {
+      setTimeout(() => {
+        speedRef.current?.focus();
+        onFocusField?.(flightSectionRef.current);
+      }, 60);
+    }
+  }
+
+  function flipTurnSign() {
+    setDiscEditor((curr) => {
+      if (!curr) return null;
+      const trimmed = curr.turn.trim();
+      if (!trimmed) return { ...curr, turn: '-' };
+      if (trimmed.startsWith('-')) return { ...curr, turn: trimmed.slice(1) };
+      if (trimmed.startsWith('+')) return { ...curr, turn: `-${trimmed.slice(1)}` };
+      return { ...curr, turn: `-${trimmed}` };
     });
   }
 
@@ -121,10 +160,10 @@ export function HomeScreen({
       name,
       brand: discEditor.brand.trim(),
       category: discEditor.category,
-      speed: parseFlightNumber(discEditor.speed),
-      glide: parseFlightNumber(discEditor.glide),
-      turn: parseFlightNumber(discEditor.turn),
-      fade: parseFlightNumber(discEditor.fade),
+      speed: discEditor.showFlightNumbers ? parseFlightNumber(discEditor.speed) : null,
+      glide: discEditor.showFlightNumbers ? parseFlightNumber(discEditor.glide) : null,
+      turn: discEditor.showFlightNumbers ? parseFlightNumber(discEditor.turn) : null,
+      fade: discEditor.showFlightNumbers ? parseFlightNumber(discEditor.fade) : null,
       color: discEditor.color,
     };
     onUpdateProfile((current) => ({
@@ -276,49 +315,117 @@ export function HomeScreen({
               ))}
             </View>
 
-            <Text style={shared.caption}>Flight numbers (optional)</Text>
-            <View style={shared.row}>
-              <TextInput
-                accessibilityLabel="Disc speed"
-                placeholder="Spd"
-                placeholderTextColor={colors.muted}
-                keyboardType="numbers-and-punctuation"
-                value={discEditor.speed}
-                editable={!locked}
-                style={[shared.input, styles.flightInput]}
-                onChangeText={(speed) => setDiscEditor((curr) => curr && { ...curr, speed })}
-              />
-              <TextInput
-                accessibilityLabel="Disc glide"
-                placeholder="Gld"
-                placeholderTextColor={colors.muted}
-                keyboardType="numbers-and-punctuation"
-                value={discEditor.glide}
-                editable={!locked}
-                style={[shared.input, styles.flightInput]}
-                onChangeText={(glide) => setDiscEditor((curr) => curr && { ...curr, glide })}
-              />
-              <TextInput
-                accessibilityLabel="Disc turn"
-                placeholder="Trn"
-                placeholderTextColor={colors.muted}
-                keyboardType="numbers-and-punctuation"
-                value={discEditor.turn}
-                editable={!locked}
-                style={[shared.input, styles.flightInput]}
-                onChangeText={(turn) => setDiscEditor((curr) => curr && { ...curr, turn })}
-              />
-              <TextInput
-                accessibilityLabel="Disc fade"
-                placeholder="Fad"
-                placeholderTextColor={colors.muted}
-                keyboardType="numbers-and-punctuation"
-                value={discEditor.fade}
-                editable={!locked}
-                style={[shared.input, styles.flightInput]}
-                onChangeText={(fade) => setDiscEditor((curr) => curr && { ...curr, fade })}
-              />
-            </View>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityLabel="Include flight numbers"
+              accessibilityState={{ checked: discEditor.showFlightNumbers, disabled: locked }}
+              disabled={locked}
+              onPress={toggleFlightNumbers}
+              style={({ pressed }) => [styles.checkboxRow, (locked || pressed) && shared.dim]}
+            >
+              <View
+                style={[
+                  styles.checkboxBox,
+                  {
+                    backgroundColor: discEditor.showFlightNumbers ? colors.primary : colors.surface,
+                    borderColor: discEditor.showFlightNumbers ? colors.primary : colors.border,
+                  },
+                ]}
+              >
+                {discEditor.showFlightNumbers && (
+                  <Text style={[styles.checkboxMark, { color: colors.primaryText }]}>✓</Text>
+                )}
+              </View>
+              <Text style={[styles.checkboxLabel, { color: colors.text }]}>
+                Add flight numbers (optional)
+              </Text>
+            </Pressable>
+
+            {discEditor.showFlightNumbers && (
+              <View ref={flightSectionRef} collapsable={false} style={styles.flightBlock}>
+                <View style={shared.row}>
+                  <View style={styles.flightCol}>
+                    <Text style={[styles.flightHeader, { color: colors.muted }]}>Spd</Text>
+                    <TextInput
+                      ref={speedRef}
+                      accessibilityLabel="Disc speed"
+                      placeholder="9"
+                      placeholderTextColor={colors.muted}
+                      keyboardType="decimal-pad"
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      value={discEditor.speed}
+                      editable={!locked}
+                      style={[shared.input, styles.flightInput]}
+                      onFocus={() => onFocusField?.(flightSectionRef.current)}
+                      onSubmitEditing={() => glideRef.current?.focus()}
+                      onChangeText={(speed) => setDiscEditor((curr) => curr && { ...curr, speed })}
+                    />
+                  </View>
+                  <View style={styles.flightCol}>
+                    <Text style={[styles.flightHeader, { color: colors.muted }]}>Gld</Text>
+                    <TextInput
+                      ref={glideRef}
+                      accessibilityLabel="Disc glide"
+                      placeholder="5"
+                      placeholderTextColor={colors.muted}
+                      keyboardType="decimal-pad"
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      value={discEditor.glide}
+                      editable={!locked}
+                      style={[shared.input, styles.flightInput]}
+                      onFocus={() => onFocusField?.(flightSectionRef.current)}
+                      onSubmitEditing={() => turnRef.current?.focus()}
+                      onChangeText={(glide) => setDiscEditor((curr) => curr && { ...curr, glide })}
+                    />
+                  </View>
+                  <View style={styles.flightCol}>
+                    <Text style={[styles.flightHeader, { color: colors.muted }]}>Trn</Text>
+                    <TextInput
+                      ref={turnRef}
+                      accessibilityLabel="Disc turn"
+                      placeholder="-1"
+                      placeholderTextColor={colors.muted}
+                      keyboardType={signedNumericKeyboard}
+                      returnKeyType="next"
+                      blurOnSubmit={false}
+                      value={discEditor.turn}
+                      editable={!locked}
+                      style={[shared.input, styles.flightInput]}
+                      onFocus={() => onFocusField?.(flightSectionRef.current)}
+                      onSubmitEditing={() => fadeRef.current?.focus()}
+                      onChangeText={(turn) => setDiscEditor((curr) => curr && { ...curr, turn })}
+                    />
+                  </View>
+                  <View style={styles.flightCol}>
+                    <Text style={[styles.flightHeader, { color: colors.muted }]}>Fad</Text>
+                    <TextInput
+                      ref={fadeRef}
+                      accessibilityLabel="Disc fade"
+                      placeholder="2"
+                      placeholderTextColor={colors.muted}
+                      keyboardType="decimal-pad"
+                      returnKeyType="done"
+                      value={discEditor.fade}
+                      editable={!locked}
+                      style={[shared.input, styles.flightInput]}
+                      onFocus={() => onFocusField?.(flightSectionRef.current)}
+                      onChangeText={(fade) => setDiscEditor((curr) => curr && { ...curr, fade })}
+                    />
+                  </View>
+                </View>
+                <View style={shared.rowBetween}>
+                  <Text style={shared.caption}>Tap Next to step across boxes on the number pad.</Text>
+                  <Chip
+                    label="± Turn sign"
+                    accessibilityLabel="Flip turn sign negative or positive"
+                    disabled={locked}
+                    onPress={flipTurnSign}
+                  />
+                </View>
+              </View>
+            )}
 
             <Text style={shared.caption}>Disc color</Text>
             <View style={shared.wrapRow}>
@@ -497,6 +604,20 @@ const styles = StyleSheet.create({
   statVal: { fontSize: 19, fontWeight: '800', fontVariant: ['tabular-nums'] },
   editorBox: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 },
   subLabel: { fontSize: 14, fontWeight: '700' },
+  checkboxRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  checkboxBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxMark: { fontSize: 13, fontWeight: '900' },
+  checkboxLabel: { fontSize: 14, fontWeight: '700' },
+  flightBlock: { gap: 8 },
+  flightCol: { flex: 1, gap: 4 },
+  flightHeader: { fontSize: 11, fontWeight: '800', opacity: 0.72, textAlign: 'center' },
   flightInput: { textAlign: 'center', paddingHorizontal: 6 },
   colorSwatch: { width: 32, height: 32, borderRadius: 999 },
   bagGroup: { gap: 6 },

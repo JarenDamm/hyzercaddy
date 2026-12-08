@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   formatLiveEventShareText,
   type HostedLiveLeague,
@@ -308,7 +308,9 @@ export function DirectorLiveControlsBox({
                       accessibilityLabel={`Director override relative par for ${p.name}`}
                       placeholder="+/-"
                       placeholderTextColor={colors.muted}
-                      keyboardType="numbers-and-punctuation"
+                      keyboardType={
+                        Platform.OS === 'android' ? 'numeric' : 'numbers-and-punctuation'
+                      }
                       returnKeyType="done"
                       value={draftRelPar[p.name] ?? ''}
                       editable={!locked && !syncing}
