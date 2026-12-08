@@ -2,9 +2,18 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { CloudClient } from '../cloud';
 import type { PersonalSyncMeta, PersonalSyncResult } from '../personalSync';
+import {
+  applyScorecardPreset,
+  detectScorecardPreset,
+  formatScorecardLayoutSummary,
+  SCORECARD_LAYOUT_PRESETS,
+  type ScorecardLayoutPrefs,
+} from '../scorecardLayout';
 import type { AuthSession } from '../secureSession';
+import { ScorecardLayoutModal } from './ScorecardLayoutModal';
 import {
   Action,
+  Chip,
   COLOR_THEMES,
   makeSharedStyles,
   SegmentedControl,
@@ -25,7 +34,9 @@ type Props = {
   discCount: number;
   caddyNoteCount: number;
   playerDisplayName: string;
+  scorecardLayout: ScorecardLayoutPrefs;
   onUpdateDisplayName: (nextName: string) => void;
+  onUpdateScorecardLayout: (next: ScorecardLayoutPrefs) => void;
   onOpenBag: () => void;
   onSelectThemeMode: (mode: ThemePreference) => void;
   onSelectColorTheme: (id: ColorThemeId) => void;
@@ -46,7 +57,9 @@ export function SettingsScreen({
   discCount,
   caddyNoteCount,
   playerDisplayName,
+  scorecardLayout,
   onUpdateDisplayName,
+  onUpdateScorecardLayout,
   onOpenBag,
   onSelectThemeMode,
   onSelectColorTheme,
@@ -68,6 +81,9 @@ export function SettingsScreen({
   const [syncError, setSyncError] = useState('');
   const [profileNameDraft, setProfileNameDraft] = useState(playerDisplayName);
   const [profileSavedNotice, setProfileSavedNotice] = useState('');
+  const [showLayoutModal, setShowLayoutModal] = useState(false);
+
+  const activeLayoutPreset = detectScorecardPreset(scorecardLayout);
 
   function handleSaveProfileName() {
     const cleaned = profileNameDraft.trim();
@@ -195,6 +211,37 @@ export function SettingsScreen({
             disabled={locked}
             onPress={onOpenBag}
           />
+        </View>
+      </View>
+
+      {/* Scorecard Layout Customization */}
+      <View style={shared.card}>
+        <View style={shared.rowBetween}>
+          <View style={shared.flex}>
+            <Text style={shared.eyebrow}>SCORECARD</Text>
+            <Text style={shared.sectionTitle}>Scoring screen layout</Text>
+          </View>
+          <Action
+            label="Customize"
+            accessibilityLabel="Customize scorecard layout from settings"
+            variant="secondary"
+            compact
+            disabled={locked}
+            onPress={() => setShowLayoutModal(true)}
+          />
+        </View>
+        <Text style={shared.caption}>{formatScorecardLayoutSummary(scorecardLayout)}</Text>
+        <View style={shared.wrapRow}>
+          {SCORECARD_LAYOUT_PRESETS.map((preset) => (
+            <Chip
+              key={preset.id}
+              label={preset.label}
+              accessibilityLabel={`Settings layout preset ${preset.label}`}
+              selected={activeLayoutPreset === preset.id}
+              disabled={locked}
+              onPress={() => onUpdateScorecardLayout(applyScorecardPreset(preset.id))}
+            />
+          ))}
         </View>
       </View>
 
@@ -417,6 +464,14 @@ export function SettingsScreen({
           {caddyNoteCount} saved caddy {caddyNoteCount === 1 ? 'note' : 'notes'} · HyzerCaddy v0.1.0
         </Text>
       </View>
+
+      <ScorecardLayoutModal
+        visible={showLayoutModal}
+        prefs={scorecardLayout}
+        locked={locked}
+        onChange={onUpdateScorecardLayout}
+        onClose={() => setShowLayoutModal(false)}
+      />
     </>
   );
 }

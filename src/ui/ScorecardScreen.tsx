@@ -71,8 +71,13 @@ import {
   type LiveLeagueEventSnapshot,
 } from '../liveLeague';
 import { computeMatchPlayStandings, computeSkinsStandings } from '../sideGames';
+import {
+  createDefaultScorecardLayoutPrefs,
+  type ScorecardLayoutPrefs,
+} from '../scorecardLayout';
 import { LiveLeagueStandingsPanel } from './LiveLeagueStandingsPanel';
 import { ScorecardGridModal } from './ScorecardGridModal';
+import { ScorecardLayoutModal } from './ScorecardLayoutModal';
 import {
   Action,
   Chip,
@@ -98,6 +103,8 @@ type Props = {
   livePendingCount?: number;
   liveLastError?: string | null;
   liveSyncing?: boolean;
+  layoutPrefs?: ScorecardLayoutPrefs;
+  onChangeLayoutPrefs?: (next: ScorecardLayoutPrefs) => void;
   busy: boolean;
   locked: boolean;
   hasPending: boolean;
@@ -130,6 +137,8 @@ export function ScorecardScreen({
   livePendingCount = 0,
   liveLastError = null,
   liveSyncing = false,
+  layoutPrefs: layoutPrefsProp,
+  onChangeLayoutPrefs,
   busy,
   locked,
   hasPending,
@@ -155,7 +164,32 @@ export function ScorecardScreen({
   const [manualState, setManualState] = useState<{ teeId: string; basketId: string; par: number } | null>(null);
   const [editingCaddy, setEditingCaddy] = useState(false);
   const [showGrid, setShowGrid] = useState(false);
+  const [showLayoutModal, setShowLayoutModal] = useState(false);
+  const [localLayoutPrefs, setLocalLayoutPrefs] = useState<ScorecardLayoutPrefs>(() =>
+    createDefaultScorecardLayoutPrefs(),
+  );
+  const [expandedTarget, setExpandedTarget] = useState(false);
+  const [expandedCaddy, setExpandedCaddy] = useState(false);
+  const [expandedRules, setExpandedRules] = useState(false);
   const [showFinishConfirm, setShowFinishConfirm] = useState(false);
+
+  const layoutPrefs = layoutPrefsProp ?? localLayoutPrefs;
+  function handleChangeLayoutPrefs(next: ScorecardLayoutPrefs) {
+    if (onChangeLayoutPrefs) {
+      onChangeLayoutPrefs(next);
+    } else {
+      setLocalLayoutPrefs(next);
+    }
+  }
+
+  function resetHoleExpanders() {
+    setManualState(null);
+    setSubState(null);
+    setEditingCaddy(false);
+    setExpandedTarget(false);
+    setExpandedCaddy(false);
+    setExpandedRules(false);
+  }
   const [showPlayersModal, setShowPlayersModal] = useState(false);
   const [newLatePlayerName, setNewLatePlayerName] = useState('');
   const [skipPriorForLate, setSkipPriorForLate] = useState(true);
@@ -498,18 +532,128 @@ export function ScorecardScreen({
         </View>
       )}
 
-      {/* Target Card */}
-      <View style={shared.hero}>
-        <View style={shared.rowBetween}>
-          <Text style={[shared.heroTitle, shared.flex]}>{hole.label}</Text>
-          {!!activeHoleMetaLine && (
-            <View style={[styles.holeMetaBadge, { borderColor: colors.heroBorder }]}>
-              <Text style={[styles.holeMetaText, { color: colors.heroText }]}>
-                {activeHoleMetaLine}
-              </Text>
-            </View>
+      {isBonusAceHole && (
+        <View
+          style={[
+            styles.bonusAceBanner,
+            { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+          ]}
+        >
+          <Text style={[styles.bonusAceTitle, { color: colors.accentSoftText }]}>
+            ★ BONUS ACE POT HOLE
+          </Text>
+          <Text style={[styles.bonusAceText, { color: colors.text }]}>
+            Hole {hole.number} is tonight’s designated Bonus Ace Hole for a bigger Ace payout!
+          </Text>
+        </View>
+      )}
+
+      {isCtpHole && (
+        <View
+          style={[
+            shared.noteBox,
+            styles.ctpCard,
+            { borderColor: colors.accent, borderWidth: 1.5 },
+          ]}
+        >
+          <View style={shared.rowBetween}>
+            <Text style={shared.noteTitle}>⚑ CTP PRIZE HOLE</Text>
+            <Text style={[styles.ctpStatus, { color: colors.accentSoftText }]}>
+              {latestCtpReport ? `Flag: ${latestCtpReport.playerName}` : 'No flag yet'}
+            </Text>
+          </View>
+          <Text style={shared.noteText}>
+            Tap the individual player on this card who set or moved the CTP flag:
+          </Text>
+          <View style={shared.wrapRow}>
+            {individualPlayers.map((playerName) => (
+              <Chip
+                key={playerName}
+                label={playerName}
+                accessibilityLabel={`Report CTP flag for ${playerName}`}
+                selected={latestCtpReport?.playerName === playerName}
+                disabled={locked}
+                onPress={() =>
+                  safeUpdate(() => recordCtpClaim(round, round.currentHole, playerName, newId))
+                }
+              />
+            ))}
+          </View>
+          {holeCtpReports.length > 0 && (
+            <Text style={[shared.caption, { color: colors.accentSoftText }]}>
+              Flag log: {holeCtpReports.map((r) => r.playerName).join(' → ')} · Director confirms
+              final winner
+            </Text>
           )}
         </View>
+      )}
+
+      {!!actionError && (
+        <Text accessibilityRole="alert" style={shared.error}>
+          {actionError}
+        </Text>
+      )}
+
+      {(() => {
+        const showCompactTarget =
+          layoutPrefs.compactTarget &&
+          !expandedTarget &&
+          hasSelection &&
+          !hole.groupSkipped &&
+          !manualState &&
+          !subState;
+
+        const targetSection = (
+          <>
+            {showCompactTarget ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Expand hole target ${hole.tee!.label} to ${hole.basket!.label}`}
+                disabled={locked}
+                onPress={() => setExpandedTarget(true)}
+                style={({ pressed }) => [
+                  styles.compactHeroBar,
+                  { backgroundColor: colors.heroBg, borderColor: colors.heroBorder },
+                  (locked || pressed) && shared.dim,
+                ]}
+              >
+                <View style={shared.flex}>
+                  <Text style={[styles.compactHeroMain, { color: colors.heroText }]}>
+                    {hole.tee!.label} → {hole.basket!.label}
+                    {activeHoleMetaLine ? ` · ${activeHoleMetaLine}` : ''}
+                  </Text>
+                  <Text style={[styles.compactHeroSub, { color: colors.heroMuted }]}>
+                    {hole.label} · Par {hole.par}
+                    {hole.manualOverride ? ' · Manual' : ''}
+                    {hole.substituted ? ' · Substituted' : ''}
+                  </Text>
+                </View>
+                <Text style={[styles.compactToggleText, { color: colors.accent }]}>▾ Details</Text>
+              </Pressable>
+            ) : (
+              <View style={shared.hero}>
+                <View style={shared.rowBetween}>
+                  <Text style={[shared.heroTitle, shared.flex]}>{hole.label}</Text>
+                  <View style={styles.heroRightGroup}>
+                    {!!activeHoleMetaLine && (
+                      <View style={[styles.holeMetaBadge, { borderColor: colors.heroBorder }]}>
+                        <Text style={[styles.holeMetaText, { color: colors.heroText }]}>
+                          {activeHoleMetaLine}
+                        </Text>
+                      </View>
+                    )}
+                    {layoutPrefs.compactTarget && hasSelection && !hole.groupSkipped && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Collapse hole target"
+                        onPress={() => setExpandedTarget(false)}
+                        style={[styles.heroCollapseBtn, { borderColor: colors.heroBorder }]}
+                      >
+                        <Text style={[styles.compactToggleText, { color: colors.accent }]}>▴</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                </View>
 
         {hole.groupSkipped ? (
           <>
@@ -672,7 +816,8 @@ export function ScorecardScreen({
             )}
           </>
         )}
-      </View>
+              </View>
+            )}
 
       {manualState && canPickManually && (
         <View style={shared.card}>
@@ -793,100 +938,238 @@ export function ScorecardScreen({
         </View>
       )}
 
-      {isBonusAceHole && (
-        <View
-          style={[
-            styles.bonusAceBanner,
-            { backgroundColor: colors.accentSoft, borderColor: colors.accent },
-          ]}
-        >
-          <Text style={[styles.bonusAceTitle, { color: colors.accentSoftText }]}>
-            ★ BONUS ACE POT HOLE
-          </Text>
-          <Text style={[styles.bonusAceText, { color: colors.text }]}>
-            Hole {hole.number} is tonight’s designated Bonus Ace Hole for a bigger Ace payout!
-          </Text>
-        </View>
-      )}
-
-      {isCtpHole && (
-        <View
-          style={[
-            shared.noteBox,
-            styles.ctpCard,
-            { borderColor: colors.accent, borderWidth: 1.5 },
-          ]}
-        >
-          <View style={shared.rowBetween}>
-            <Text style={shared.noteTitle}>⚑ CTP PRIZE HOLE</Text>
-            <Text style={[styles.ctpStatus, { color: colors.accentSoftText }]}>
-              {latestCtpReport ? `Flag: ${latestCtpReport.playerName}` : 'No flag yet'}
-            </Text>
-          </View>
-          <Text style={shared.noteText}>
-            Tap the individual player on this card who set or moved the CTP flag:
+      {subState && canSubstitute && hole.tee && (
+        <View style={shared.card}>
+          <Text style={shared.sectionTitle}>Substitute occupied basket</Text>
+          <Text style={shared.caption}>
+            Applies to this round only; your saved layout stays unchanged.
           </Text>
           <View style={shared.wrapRow}>
-            {individualPlayers.map((playerName) => (
+            {hole.baskets.map((basket) => (
               <Chip
-                key={playerName}
-                label={playerName}
-                accessibilityLabel={`Report CTP flag for ${playerName}`}
-                selected={latestCtpReport?.playerName === playerName}
+                key={basket.id}
+                label={`Substitute basket ${basket.label}`}
+                selected={subState.basketId === basket.id}
                 disabled={locked}
-                onPress={() =>
-                  safeUpdate(() => recordCtpClaim(round, round.currentHole, playerName, newId))
-                }
+                onPress={() => setSubState((current) => current && { ...current, basketId: basket.id })}
               />
             ))}
           </View>
-          {holeCtpReports.length > 0 && (
-            <Text style={[shared.caption, { color: colors.accentSoftText }]}>
-              Flag log: {holeCtpReports.map((r) => r.playerName).join(' → ')} · Director confirms
-              final winner
-            </Text>
-          )}
+          <View style={shared.rowBetween}>
+            <View style={shared.flex}>
+              <Text style={[styles.availTitle, { color: colors.text }]}>Optional par</Text>
+              <Text style={shared.caption}>
+                Keeps Par {hole.par} unless adjusted (combo default: Par{' '}
+                {resolveCombinationPar(hole, hole.tee.id, subState.basketId)}).
+              </Text>
+            </View>
+            <View style={shared.row}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Decrease substitution par"
+                disabled={locked || subState.par <= 1}
+                onPress={() => setSubState((c) => c && { ...c, par: Math.max(1, c.par - 1) })}
+                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }]}
+              >
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>−</Text>
+              </Pressable>
+              <Text style={[styles.parEditValue, styles.tabular, { color: colors.text }]}>
+                {subState.par}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Increase substitution par"
+                disabled={locked || subState.par >= 20}
+                onPress={() => setSubState((c) => c && { ...c, par: Math.min(20, c.par + 1) })}
+                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }]}
+              >
+                <Text style={[styles.stepText, { color: colors.secondaryText }]}>+</Text>
+              </Pressable>
+            </View>
+          </View>
+          <Action
+            label="Apply substitution"
+            disabled={locked}
+            onPress={() =>
+              safeUpdate(
+                () => substituteHoleBasket(round, round.currentHole, subState.basketId, subState.par),
+                () => setSubState(null),
+              )
+            }
+          />
+          <Action
+            label="Skip hole for group"
+            variant="ghost"
+            compact
+            disabled={locked}
+            onPress={() =>
+              safeUpdate(
+                () => skipHoleForGroup(round, round.currentHole),
+                () => setSubState(null),
+              )
+            }
+          />
         </View>
       )}
 
-      {(!!hole.obNotes.trim() || !!hole.playProcedure.trim() || !!hole.notes.trim()) && (
-        <View style={[shared.noteBox, styles.holeRulesBox]}>
-          {!!hole.obNotes.trim() && (
-            <View style={styles.ruleSection}>
-              <Text style={[shared.noteTitle, { color: colors.danger }]}>OB DEFINITION</Text>
-              <Text style={shared.noteText}>{hole.obNotes}</Text>
+      {round.mode === 'random' && !scored && hole.baskets.length > 0 && (
+        <View style={shared.card}>
+          <View style={shared.rowBetween}>
+            <View style={shared.flex}>
+              <Text style={[styles.availTitle, { color: colors.text }]}>
+                {hole.movableBaskets ? 'Installed baskets (movable)' : 'Basket availability'}
+              </Text>
+              <Text style={shared.caption}>Toggle occupied sleeves before drawing.</Text>
             </View>
-          )}
-          {!!hole.playProcedure.trim() && (
-            <View
-              style={[
-                styles.ruleSection,
-                !!hole.obNotes.trim() && [styles.ruleSectionDivider, { borderTopColor: colors.border }],
-              ]}
-            >
-              <Text style={shared.noteTitle}>PLAY PROCEDURE</Text>
-              <Text style={shared.noteText}>{hole.playProcedure}</Text>
-            </View>
-          )}
-          {!!hole.notes.trim() && (
-            <View
-              style={[
-                styles.ruleSection,
-                (!!hole.obNotes.trim() || !!hole.playProcedure.trim()) && [
-                  styles.ruleSectionDivider,
-                  { borderTopColor: colors.border },
-                ],
-              ]}
-            >
-              <Text style={shared.noteTitle}>HOLE NOTES</Text>
-              <Text style={shared.noteText}>{hole.notes}</Text>
-            </View>
+            {!hole.movableBaskets && availableCount === hole.baskets.length && (
+              <Chip
+                label={showAvailability ? 'Hide' : 'Adjust'}
+                disabled={locked}
+                onPress={() => setShowAvailability((v) => !v)}
+              />
+            )}
+          </View>
+          {availabilityVisible && (
+            <>
+              <View style={shared.wrapRow}>
+                {hole.baskets.map((basket) => {
+                  const occupied = hole.availableBasketIds.includes(basket.id);
+                  return (
+                    <Chip
+                      key={basket.id}
+                      label={`${basket.label}${occupied ? ' ✓' : ' (empty)'}`}
+                      selected={occupied}
+                      disabled={locked}
+                      onPress={() => toggleBasketAvailability(basket.id)}
+                    />
+                  );
+                })}
+              </View>
+              {availableCount === 0 && !hole.groupSkipped && (
+                <Action
+                  label="Skip hole for group"
+                  variant="secondary"
+                  compact
+                  disabled={locked}
+                  onPress={() => safeUpdate(() => skipHoleForGroup(round, round.currentHole))}
+                />
+              )}
+            </>
           )}
         </View>
       )}
+          </>
+        );
 
-      {/* Personal Caddy Book (Private Disc Picks + Shot Notes + Hole History) */}
-      {(resolvedCaddy || editingCaddy || holeHistoryStats) ? (
+        const hasHoleRules =
+          !!hole.obNotes.trim() || !!hole.playProcedure.trim() || !!hole.notes.trim();
+        const holeRulesTags = [
+          hole.obNotes.trim() ? 'OB' : null,
+          hole.playProcedure.trim() ? 'Procedure' : null,
+          hole.notes.trim() ? 'Notes' : null,
+        ]
+          .filter((item): item is string => item !== null)
+          .join(' · ');
+
+        const holeRulesSection =
+          !hasHoleRules || layoutPrefs.holeRules === 'hide' ? null : layoutPrefs.holeRules ===
+              'collapsed' && !expandedRules ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Expand hole rules and OB"
+              onPress={() => setExpandedRules(true)}
+              style={({ pressed }) => [
+                styles.collapsedBar,
+                { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                pressed && shared.dim,
+              ]}
+            >
+              <Text style={[styles.collapsedBarEyebrow, { color: colors.accentSoftText }]}>
+                HOLE RULES &amp; OB · {holeRulesTags}
+              </Text>
+              <Text style={[styles.collapsedBarToggle, { color: colors.primary }]}>▾ Show</Text>
+            </Pressable>
+          ) : (
+            <View style={[shared.noteBox, styles.holeRulesBox]}>
+              {layoutPrefs.holeRules === 'collapsed' && (
+                <View style={shared.rowBetween}>
+                  <Text style={shared.noteTitle}>HOLE RULES &amp; OB</Text>
+                  <Chip
+                    label="▴ Collapse"
+                    accessibilityLabel="Collapse hole rules and OB"
+                    onPress={() => setExpandedRules(false)}
+                  />
+                </View>
+              )}
+              {!!hole.obNotes.trim() && (
+                <View style={styles.ruleSection}>
+                  <Text style={[shared.noteTitle, { color: colors.danger }]}>OB DEFINITION</Text>
+                  <Text style={shared.noteText}>{hole.obNotes}</Text>
+                </View>
+              )}
+              {!!hole.playProcedure.trim() && (
+                <View
+                  style={[
+                    styles.ruleSection,
+                    !!hole.obNotes.trim() && [
+                      styles.ruleSectionDivider,
+                      { borderTopColor: colors.border },
+                    ],
+                  ]}
+                >
+                  <Text style={shared.noteTitle}>PLAY PROCEDURE</Text>
+                  <Text style={shared.noteText}>{hole.playProcedure}</Text>
+                </View>
+              )}
+              {!!hole.notes.trim() && (
+                <View
+                  style={[
+                    styles.ruleSection,
+                    (!!hole.obNotes.trim() || !!hole.playProcedure.trim()) && [
+                      styles.ruleSectionDivider,
+                      { borderTopColor: colors.border },
+                    ],
+                  ]}
+                >
+                  <Text style={shared.noteTitle}>HOLE NOTES</Text>
+                  <Text style={shared.noteText}>{hole.notes}</Text>
+                </View>
+              )}
+            </View>
+          );
+
+        const caddySummaryPreview =
+          resolvedDiscs.length > 0
+            ? resolvedDiscs.map((d) => d.name).join(', ')
+            : resolvedCaddy?.entry.note.trim()
+              ? resolvedCaddy.entry.note.trim()
+              : holeHistoryStats
+                ? `Avg ${holeHistoryStats.averageStrokes.toFixed(1)}`
+                : 'Add note or disc';
+
+        const caddyBookSection =
+          layoutPrefs.caddyBook === 'hide' ? null : layoutPrefs.caddyBook === 'collapsed' &&
+            !expandedCaddy &&
+            !editingCaddy ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Expand My Caddy Book"
+              onPress={() => setExpandedCaddy(true)}
+              style={({ pressed }) => [
+                styles.collapsedBar,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+                pressed && shared.dim,
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[styles.collapsedBarEyebrow, shared.flex, { color: colors.text }]}
+              >
+                MY CADDY BOOK · {caddySummaryPreview}
+              </Text>
+              <Text style={[styles.collapsedBarToggle, { color: colors.primary }]}>▾ Show</Text>
+            </Pressable>
+          ) : resolvedCaddy || editingCaddy || holeHistoryStats ? (
         <View style={shared.card}>
           <View style={shared.rowBetween}>
             <View style={shared.flex}>
@@ -899,19 +1182,28 @@ export function ScorecardScreen({
                   : ' · HOLE DEFAULT'}
               </Text>
             </View>
-            <Chip
-              label={editingCaddy ? 'Done' : resolvedCaddy ? 'Edit' : '+ Note'}
-              accessibilityLabel={
-                editingCaddy
-                  ? 'Finish editing caddy note'
-                  : resolvedCaddy
-                    ? 'Edit caddy note'
-                    : 'Add caddy note'
-              }
-              selected={editingCaddy}
-              disabled={locked}
-              onPress={() => setEditingCaddy((v) => !v)}
-            />
+            <View style={shared.row}>
+              {layoutPrefs.caddyBook === 'collapsed' && !editingCaddy && (
+                <Chip
+                  label="▴ Hide"
+                  accessibilityLabel="Collapse My Caddy Book"
+                  onPress={() => setExpandedCaddy(false)}
+                />
+              )}
+              <Chip
+                label={editingCaddy ? 'Done' : resolvedCaddy ? 'Edit' : '+ Note'}
+                accessibilityLabel={
+                  editingCaddy
+                    ? 'Finish editing caddy note'
+                    : resolvedCaddy
+                      ? 'Edit caddy note'
+                      : 'Add caddy note'
+                }
+                selected={editingCaddy}
+                disabled={locked}
+                onPress={() => setEditingCaddy((v) => !v)}
+              />
+            </View>
           </View>
 
           {holeHistoryStats && (
@@ -1058,228 +1350,122 @@ export function ScorecardScreen({
             disabled={locked}
             onPress={() => setEditingCaddy(true)}
           />
+          {layoutPrefs.caddyBook === 'collapsed' && (
+            <Chip
+              label="▴ Collapse"
+              accessibilityLabel="Collapse My Caddy Book"
+              onPress={() => setExpandedCaddy(false)}
+            />
+          )}
         </View>
-      )}
+      );
 
-      {subState && canSubstitute && hole.tee && (
-        <View style={shared.card}>
-          <Text style={shared.sectionTitle}>Substitute occupied basket</Text>
-          <Text style={shared.caption}>
-            Applies to this round only; your saved layout stays unchanged.
-          </Text>
-          <View style={shared.wrapRow}>
-            {hole.baskets.map((basket) => (
-              <Chip
-                key={basket.id}
-                label={`Substitute basket ${basket.label}`}
-                selected={subState.basketId === basket.id}
-                disabled={locked}
-                onPress={() => setSubState((current) => current && { ...current, basketId: basket.id })}
-              />
-            ))}
-          </View>
-          <View style={shared.rowBetween}>
-            <View style={shared.flex}>
-              <Text style={[styles.availTitle, { color: colors.text }]}>Optional par</Text>
-              <Text style={shared.caption}>
-                Keeps Par {hole.par} unless adjusted (combo default: Par{' '}
-                {resolveCombinationPar(hole, hole.tee.id, subState.basketId)}).
-              </Text>
-            </View>
-            <View style={shared.row}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Decrease substitution par"
-                disabled={locked || subState.par <= 1}
-                onPress={() => setSubState((c) => c && { ...c, par: Math.max(1, c.par - 1) })}
-                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }]}
-              >
-                <Text style={[styles.stepText, { color: colors.secondaryText }]}>−</Text>
-              </Pressable>
-              <Text style={[styles.parEditValue, styles.tabular, { color: colors.text }]}>
-                {subState.par}
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Increase substitution par"
-                disabled={locked || subState.par >= 20}
-                onPress={() => setSubState((c) => c && { ...c, par: Math.min(20, c.par + 1) })}
-                style={[styles.stepBtn, { backgroundColor: colors.secondaryBg }]}
-              >
-                <Text style={[styles.stepText, { color: colors.secondaryText }]}>+</Text>
-              </Pressable>
-            </View>
-          </View>
-          <Action
-            label="Apply substitution"
-            disabled={locked}
-            onPress={() =>
-              safeUpdate(
-                () => substituteHoleBasket(round, round.currentHole, subState.basketId, subState.par),
-                () => setSubState(null),
-              )
-            }
-          />
-          <Action
-            label="Skip hole for group"
-            variant="ghost"
-            compact
-            disabled={locked}
-            onPress={() =>
-              safeUpdate(
-                () => skipHoleForGroup(round, round.currentHole),
-                () => setSubState(null),
-              )
-            }
-          />
-        </View>
-      )}
-
-      {round.mode === 'random' && !scored && hole.baskets.length > 0 && (
-        <View style={shared.card}>
-          <View style={shared.rowBetween}>
-            <View style={shared.flex}>
-              <Text style={[styles.availTitle, { color: colors.text }]}>
-                {hole.movableBaskets ? 'Installed baskets (movable)' : 'Basket availability'}
-              </Text>
-              <Text style={shared.caption}>Toggle occupied sleeves before drawing.</Text>
-            </View>
-            {!hole.movableBaskets && availableCount === hole.baskets.length && (
-              <Chip
-                label={showAvailability ? 'Hide' : 'Adjust'}
-                disabled={locked}
-                onPress={() => setShowAvailability((v) => !v)}
-              />
-            )}
-          </View>
-          {availabilityVisible && (
+        const sideGamesSection =
+          layoutPrefs.sideGames === 'hide' || (!skinsStanding && !matchPlayStanding) ? null : (
             <>
-              <View style={shared.wrapRow}>
-                {hole.baskets.map((basket) => {
-                  const occupied = hole.availableBasketIds.includes(basket.id);
-                  return (
-                    <Chip
-                      key={basket.id}
-                      label={`${basket.label}${occupied ? ' ✓' : ' (empty)'}`}
-                      selected={occupied}
-                      disabled={locked}
-                      onPress={() => toggleBasketAvailability(basket.id)}
-                    />
-                  );
-                })}
+              {skinsStanding && (
+                <View
+                  style={[
+                    styles.sideGameBox,
+                    { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                  ]}
+                >
+                  <View style={shared.rowBetween}>
+                    <Text style={[styles.sideGameEyebrow, { color: colors.accentSoftText }]}>
+                      SKINS GAME
+                      {skinsStanding.skinValue > 0 ? ` · $${skinsStanding.skinValue}/SKIN` : ''}
+                    </Text>
+                    <Text style={[styles.sideGamePot, { color: colors.accentSoftText }]}>
+                      {skinsStanding.skinsOnTheLine}{' '}
+                      {skinsStanding.skinsOnTheLine === 1 ? 'skin' : 'skins'} on the line
+                      {skinsStanding.currentCarryOver > 0
+                        ? ` (${skinsStanding.currentCarryOver} pushed)`
+                        : ''}
+                    </Text>
+                  </View>
+                  <Text style={[styles.sideGameLine, { color: colors.text }]}>
+                    {skinsStanding.perPlayer
+                      .map(
+                        (p) =>
+                          `${p.playerName}: ${p.skins}${skinsStanding.skinValue > 0 ? ` ($${p.value.toFixed(0)})` : ''}`,
+                      )
+                      .join('  ·  ')}
+                  </Text>
+                </View>
+              )}
+
+              {matchPlayStanding && (
+                <View
+                  style={[
+                    styles.sideGameBox,
+                    { backgroundColor: colors.secondaryBg, borderColor: colors.primary },
+                  ]}
+                >
+                  <Text style={[styles.sideGameEyebrow, { color: colors.primary }]}>MATCH PLAY</Text>
+                  <Text style={[styles.sideGameLine, { color: colors.text }]}>
+                    {matchPlayStanding.statusText}
+                  </Text>
+                </View>
+              )}
+            </>
+          );
+
+        const scoresSection = (
+          <>
+            {/* Scorecard Section Header */}
+            <View style={shared.rowBetween}>
+              <View>
+                <Text style={shared.sectionTitle}>Scorecard</Text>
+                <Text accessibilityLiveRegion="polite" style={shared.caption}>
+                  {busy ? 'Saving…' : hasPending ? 'Not saved' : 'Saved on this device'}
+                </Text>
               </View>
-              {availableCount === 0 && !hole.groupSkipped && (
+              <View style={shared.wrapRow}>
+                {hasSelection && !hole.groupSkipped && unscoredCount > 0 && (
+                  <Chip
+                    label={unscoredCount === round.players.length ? 'All Par' : 'Rest Par'}
+                    accessibilityLabel="Set all unscored players to par"
+                    disabled={locked}
+                    onPress={() => safeUpdate(() => setAllUnscoredToPar(round, round.currentHole))}
+                  />
+                )}
+                {!liveLink && (
+                  <Chip
+                    label="Players"
+                    accessibilityLabel="Manage card players"
+                    disabled={locked}
+                    onPress={() => {
+                      setPlayerModalError('');
+                      setRenamingPlayer(null);
+                      setSkipPriorForLate(playPos > 0);
+                      setShowPlayersModal(true);
+                    }}
+                  />
+                )}
+                <Chip
+                  label={round.trackStats ? 'Stats ✓' : 'Stats'}
+                  accessibilityLabel="Toggle throw and putting stats"
+                  selected={Boolean(round.trackStats)}
+                  disabled={locked}
+                  onPress={() => safeUpdate(() => setRoundTrackStats(round, !round.trackStats))}
+                />
+                <Chip
+                  label="Layout"
+                  accessibilityLabel="Customize scorecard layout"
+                  disabled={locked}
+                  onPress={() => setShowLayoutModal(true)}
+                />
                 <Action
-                  label="Skip hole for group"
+                  label="Full grid"
                   variant="secondary"
                   compact
                   disabled={locked}
-                  onPress={() => safeUpdate(() => skipHoleForGroup(round, round.currentHole))}
+                  onPress={() => setShowGrid(true)}
                 />
-              )}
-            </>
-          )}
-        </View>
-      )}
+              </View>
+            </View>
 
-      {!!actionError && (
-        <Text accessibilityRole="alert" style={shared.error}>
-          {actionError}
-        </Text>
-      )}
-
-      {/* Live Skins / Match Play Side Game Banner */}
-      {skinsStanding && (
-        <View
-          style={[
-            styles.sideGameBox,
-            { backgroundColor: colors.accentSoft, borderColor: colors.accent },
-          ]}
-        >
-          <View style={shared.rowBetween}>
-            <Text style={[styles.sideGameEyebrow, { color: colors.accentSoftText }]}>
-              SKINS GAME
-              {skinsStanding.skinValue > 0 ? ` · $${skinsStanding.skinValue}/SKIN` : ''}
-            </Text>
-            <Text style={[styles.sideGamePot, { color: colors.accentSoftText }]}>
-              {skinsStanding.skinsOnTheLine}{' '}
-              {skinsStanding.skinsOnTheLine === 1 ? 'skin' : 'skins'} on the line
-              {skinsStanding.currentCarryOver > 0 ? ` (${skinsStanding.currentCarryOver} pushed)` : ''}
-            </Text>
-          </View>
-          <Text style={[styles.sideGameLine, { color: colors.text }]}>
-            {skinsStanding.perPlayer
-              .map(
-                (p) =>
-                  `${p.playerName}: ${p.skins}${skinsStanding.skinValue > 0 ? ` ($${p.value.toFixed(0)})` : ''}`,
-              )
-              .join('  ·  ')}
-          </Text>
-        </View>
-      )}
-
-      {matchPlayStanding && (
-        <View
-          style={[
-            styles.sideGameBox,
-            { backgroundColor: colors.secondaryBg, borderColor: colors.primary },
-          ]}
-        >
-          <Text style={[styles.sideGameEyebrow, { color: colors.primary }]}>MATCH PLAY</Text>
-          <Text style={[styles.sideGameLine, { color: colors.text }]}>
-            {matchPlayStanding.statusText}
-          </Text>
-        </View>
-      )}
-
-      {/* Scorecard Section Header */}
-      <View style={shared.rowBetween}>
-        <View>
-          <Text style={shared.sectionTitle}>Scorecard</Text>
-          <Text accessibilityLiveRegion="polite" style={shared.caption}>
-            {busy ? 'Saving…' : hasPending ? 'Not saved' : 'Saved on this device'}
-          </Text>
-        </View>
-        <View style={shared.wrapRow}>
-          {hasSelection && !hole.groupSkipped && unscoredCount > 0 && (
-            <Chip
-              label={unscoredCount === round.players.length ? 'All Par' : 'Rest Par'}
-              accessibilityLabel="Set all unscored players to par"
-              disabled={locked}
-              onPress={() => safeUpdate(() => setAllUnscoredToPar(round, round.currentHole))}
-            />
-          )}
-          {!liveLink && (
-            <Chip
-              label="Players"
-              accessibilityLabel="Manage card players"
-              disabled={locked}
-              onPress={() => {
-                setPlayerModalError('');
-                setRenamingPlayer(null);
-                setSkipPriorForLate(playPos > 0);
-                setShowPlayersModal(true);
-              }}
-            />
-          )}
-          <Chip
-            label={round.trackStats ? 'Stats ✓' : 'Stats'}
-            accessibilityLabel="Toggle throw and putting stats"
-            selected={Boolean(round.trackStats)}
-            disabled={locked}
-            onPress={() => safeUpdate(() => setRoundTrackStats(round, !round.trackStats))}
-          />
-          <Action
-            label="Full grid"
-            variant="secondary"
-            compact
-            disabled={locked}
-            onPress={() => setShowGrid(true)}
-          />
-        </View>
-      </View>
-
-      {round.players.length >= 2 && (
+            {layoutPrefs.showTeeOrder && round.players.length >= 2 && (
         <View
           style={[
             styles.teeOrderBar,
@@ -1601,6 +1787,22 @@ export function ScorecardScreen({
           </View>
         );
       })}
+          </>
+        );
+
+        const sectionNodes = {
+          target: targetSection,
+          scores: scoresSection,
+          sideGames: sideGamesSection,
+          caddyBook: caddyBookSection,
+          holeRules: holeRulesSection,
+        };
+
+        return layoutPrefs.order.map((sectionId) => {
+          const node = sectionNodes[sectionId];
+          return node ? <React.Fragment key={sectionId}>{node}</React.Fragment> : null;
+        });
+      })()}
 
       {/* Hole Navigation */}
       <View style={styles.nav}>
@@ -1613,11 +1815,7 @@ export function ScorecardScreen({
               if (prevHoleIdx === null) return;
               safeUpdate(
                 () => moveToHole(round, prevHoleIdx),
-                () => {
-                  setManualState(null);
-                  setSubState(null);
-                  setEditingCaddy(false);
-                },
+                () => resetHoleExpanders(),
               );
             }}
           />
@@ -1630,11 +1828,7 @@ export function ScorecardScreen({
               if (nextHoleIdx === null) return;
               safeUpdate(
                 () => moveToHole(round, nextHoleIdx),
-                () => {
-                  setManualState(null);
-                  setSubState(null);
-                  setEditingCaddy(false);
-                },
+                () => resetHoleExpanders(),
               );
             }}
           />
@@ -1751,7 +1945,10 @@ export function ScorecardScreen({
         onSelectHole={(holeIndex) => {
           setShowGrid(false);
           if (holeIndex !== round.currentHole) {
-            safeUpdate(() => moveToHole(round, holeIndex));
+            safeUpdate(
+              () => moveToHole(round, holeIndex),
+              () => resetHoleExpanders(),
+            );
           }
         }}
         onShare={() => {
@@ -2033,6 +2230,15 @@ export function ScorecardScreen({
         </KeyboardAvoidingView>
       </Modal>
 
+      {/* Customize Scorecard Layout Modal */}
+      <ScorecardLayoutModal
+        visible={showLayoutModal}
+        prefs={layoutPrefs}
+        locked={locked}
+        onChange={handleChangeLayoutPrefs}
+        onClose={() => setShowLayoutModal(false)}
+      />
+
       {/* Finish Round Confirmation Modal */}
       <Modal
         visible={showFinishConfirm}
@@ -2280,4 +2486,36 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
+  heroRightGroup: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  heroCollapseBtn: {
+    borderWidth: 1,
+    borderRadius: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  compactHeroBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+  },
+  compactHeroMain: { fontSize: 15, fontWeight: '800' },
+  compactHeroSub: { fontSize: 12, fontWeight: '600', marginTop: 1 },
+  compactToggleText: { fontSize: 12, fontWeight: '800' },
+  collapsedBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  collapsedBarEyebrow: { fontSize: 12, fontWeight: '800', letterSpacing: 0.3 },
+  collapsedBarToggle: { fontSize: 12, fontWeight: '800' },
 });

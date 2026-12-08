@@ -97,6 +97,11 @@ import {
   type CaddyBook,
   type PlayerProfile,
 } from './src/caddy';
+import {
+  createDefaultScorecardLayoutPrefs,
+  parseScorecardLayoutPrefs,
+  type ScorecardLayoutPrefs,
+} from './src/scorecardLayout';
 import { BagScreen } from './src/ui/BagScreen';
 import { BottomTabBar, type TabName } from './src/ui/BottomTabBar';
 import { CaddyBookScreen } from './src/ui/CaddyBookScreen';
@@ -294,6 +299,9 @@ function ScorecardShell({
   const liveFlushRunning = useRef(false);
   const [playerProfile, setPlayerProfile] = useState<PlayerProfile>(() => createEmptyProfile());
   const [caddyBook, setCaddyBook] = useState<CaddyBook>({});
+  const [scorecardLayout, setScorecardLayout] = useState<ScorecardLayoutPrefs>(() =>
+    createDefaultScorecardLayoutPrefs(),
+  );
   const [personalSyncMeta, setPersonalSyncMeta] = useState<PersonalSyncMeta | null>(null);
   const [session, setSession] = useState<AuthSession | null>(null);
   const [refreshNotice, setRefreshNotice] = useState('');
@@ -403,6 +411,7 @@ function ScorecardShell({
           savedLiveLeague,
           savedProfile,
           savedCaddyBook,
+          savedScorecardLayout,
           savedPersonalSyncMeta,
         ] = await Promise.all([
           opened.loadActiveRound(),
@@ -424,6 +433,7 @@ function ScorecardShell({
           opened.getPreference('live_league_state_v1').catch(() => null),
           opened.getPreference('player_profile_v1').catch(() => null),
           opened.getPreference('caddy_book_v1').catch(() => null),
+          opened.getPreference('scorecard_layout_v1').catch(() => null),
           opened.getPreference('personal_sync_meta_v1').catch(() => null),
         ]);
         if (!live) return;
@@ -449,6 +459,7 @@ function ScorecardShell({
         setLiveLeagueState(parsedLive);
         setPlayerProfile(parsePlayerProfile(savedProfile));
         setCaddyBook(parseCaddyBook(savedCaddyBook));
+        setScorecardLayout(parseScorecardLayoutPrefs(savedScorecardLayout));
         setPersonalSyncMeta(parsePersonalSyncMeta(savedPersonalSyncMeta));
         setRoute(savedRound ? { name: 'round' } : { name: 'home' });
         setLoaded(true);
@@ -490,6 +501,15 @@ function ScorecardShell({
     setColorTheme(next);
     if (storeRef.current) {
       void storeRef.current.setPreference('color_theme', next).catch(() => undefined);
+    }
+  }
+
+  function handleUpdateScorecardLayout(next: ScorecardLayoutPrefs) {
+    setScorecardLayout(next);
+    if (storeRef.current) {
+      void storeRef.current
+        .setPreference('scorecard_layout_v1', JSON.stringify(next))
+        .catch(() => undefined);
     }
   }
 
@@ -1772,6 +1792,8 @@ function ScorecardShell({
                 livePendingCount={activeLivePendingCount}
                 liveLastError={liveLeagueState.lastSyncError}
                 liveSyncing={liveLeagueSyncing}
+                layoutPrefs={scorecardLayout}
+                onChangeLayoutPrefs={handleUpdateScorecardLayout}
                 busy={busy}
                 locked={locked}
                 hasPending={pending !== null}
@@ -1917,9 +1939,11 @@ function ScorecardShell({
                 discCount={playerProfile.bag.length}
                 caddyNoteCount={caddyNoteCount}
                 playerDisplayName={playerProfile.displayName}
+                scorecardLayout={scorecardLayout}
                 onUpdateDisplayName={(displayName) =>
                   handleUpdateProfile((current) => ({ ...current, displayName }))
                 }
+                onUpdateScorecardLayout={handleUpdateScorecardLayout}
                 onOpenBag={openBagScreen}
                 onSelectThemeMode={handleSelectThemeMode}
                 onSelectColorTheme={handleSelectColorTheme}
