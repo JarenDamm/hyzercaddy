@@ -1995,3 +1995,57 @@ test('Scorecard shows ghost Par preview on unplayed holes and supports 1-tap Res
   expect(await screen.findByText('-1')).toBeVisible();
   expect(screen.getByText('E')).toBeVisible();
 });
+
+test('customizes scorecard layout presets, card visibility, collapsible bars, and card order with persistence', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `sl-${++id}`} />);
+
+  await fireEvent.press(await screen.findByLabelText('Play Practice Pines'));
+  await fireEvent.press(await screen.findByLabelText('Fixed layout'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Add player'));
+  await fireEvent.changeText(screen.getByLabelText('Player 2 name'), 'Taylor');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  // Default Score First shows Hole Rules, Caddy note chip, and Tee Order.
+  expect(await screen.findByText('PLAY PROCEDURE')).toBeVisible();
+  expect(screen.getByText('TEE ORDER')).toBeVisible();
+
+  // Open Layout modal and choose "Scores at Top" preset.
+  await fireEvent.press(screen.getByLabelText('Customize scorecard layout'));
+  await fireEvent.press(await screen.findByLabelText('Layout preset Scores at Top'));
+  await fireEvent.press(screen.getByLabelText('Done'));
+
+  // Compact target bar & collapsed rules/caddy bars now appear instead of full cards.
+  expect(await screen.findByLabelText('Expand hole target Short to Short')).toBeVisible();
+  expect(screen.getByLabelText('Expand hole rules and OB')).toBeVisible();
+  expect(screen.getByLabelText('Expand My Caddy Book')).toBeVisible();
+  expect(screen.queryByText('PLAY PROCEDURE')).toBeNull();
+
+  // Tap collapsed Hole Rules bar to peek inline without changing saved preference.
+  await fireEvent.press(screen.getByLabelText('Expand hole rules and OB'));
+  expect(await screen.findByText('PLAY PROCEDURE')).toBeVisible();
+
+  // Open Layout modal again -> hide Caddy Book & Tee Order, then persist check.
+  await fireEvent.press(screen.getByLabelText('Customize scorecard layout'));
+  await fireEvent.press(await screen.findByLabelText('My Caddy Book: Hide'));
+  await fireEvent.press(screen.getByLabelText('Toggle tee order honors bar'));
+  await fireEvent.press(screen.getByLabelText('Done'));
+
+  expect(screen.queryByLabelText('Expand My Caddy Book')).toBeNull();
+  expect(screen.queryByText('TEE ORDER')).toBeNull();
+
+  // Confirm layout preference persisted and shows in Settings.
+  await waitFor(async () => {
+    const raw = await store.getPreference('scorecard_layout_v1');
+    expect(raw).toContain('"caddyBook":"hide"');
+    expect(raw).toContain('"showTeeOrder":false');
+    expect(raw).toContain('"order":["scores"');
+  });
+
+  await fireEvent.press(screen.getByLabelText('Open settings'));
+  expect(await screen.findByText('Scoring screen layout')).toBeVisible();
+  expect(screen.getByText(/Custom · Scorecard first · 2 hidden/)).toBeVisible();
+});
