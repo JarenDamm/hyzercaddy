@@ -36,16 +36,18 @@ import {
   type PublishLiveLeaguePayload,
 } from '../liveLeague';
 import { activeBonusAceHoleForCourse, type AcePotState } from '../sideGames';
+import type { PuttingLeagueState } from '../puttingLeague';
 import type { SeasonLeagueState } from '../season';
 import { AcePotCard } from './AcePotCard';
 import { BagTagPanel } from './BagTagPanel';
 import { DirectorLiveControlsBox } from './DirectorLiveControlsBox';
 import { LiveLeagueScanModal } from './LiveLeagueScanModal';
 import { LiveLeagueStandingsPanel } from './LiveLeagueStandingsPanel';
+import { PuttingLeaguePanel } from './PuttingLeaguePanel';
 import { SeasonStandingsPanel } from './SeasonStandingsPanel';
 import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './theme';
 
-type LeagueMode = 'doubles' | 'bag-tags' | 'season';
+type LeagueMode = 'doubles' | 'bag-tags' | 'putting' | 'season';
 
 type Props = {
   courses: Course[];
@@ -58,6 +60,7 @@ type Props = {
   leagueArchive: LeagueEventArchiveRecord[];
   acePot: AcePotState;
   seasonState: SeasonLeagueState;
+  puttingState: PuttingLeagueState;
   liveLeagueState: LiveLeagueLocalState;
   liveConfigured: boolean;
   liveSyncing: boolean;
@@ -69,6 +72,7 @@ type Props = {
   onUpdateBagTagState: (updater: (current: BagTagLeagueState) => BagTagLeagueState) => void;
   onUpdateAcePot: (updater: (current: AcePotState) => AcePotState) => void;
   onUpdateSeasonState: (updater: (current: SeasonLeagueState) => SeasonLeagueState) => void;
+  onUpdatePuttingState: (updater: (current: PuttingLeagueState) => PuttingLeagueState) => void;
   onSaveLeagueTemplate: (template: LeagueTemplate) => void;
   onDeleteLeagueTemplate: (templateId: string) => void;
   onArchiveLeagueEvent: (record: LeagueEventArchiveRecord) => void;
@@ -112,6 +116,7 @@ export function LeagueScreen({
   leagueArchive,
   acePot,
   seasonState,
+  puttingState,
   liveLeagueState,
   liveConfigured,
   liveSyncing,
@@ -123,6 +128,7 @@ export function LeagueScreen({
   onUpdateBagTagState,
   onUpdateAcePot,
   onUpdateSeasonState,
+  onUpdatePuttingState,
   onSaveLeagueTemplate,
   onDeleteLeagueTemplate,
   onArchiveLeagueEvent,
@@ -499,8 +505,9 @@ export function LeagueScreen({
 
       <SegmentedControl<LeagueMode>
         options={[
-          { value: 'doubles', label: 'Doubles & CTP' },
+          { value: 'doubles', label: 'Doubles' },
           { value: 'bag-tags', label: 'Bag Tags' },
+          { value: 'putting', label: 'Putting' },
           { value: 'season', label: 'Season' },
         ]}
         value={leagueMode}
@@ -508,7 +515,7 @@ export function LeagueScreen({
         onChange={setLeagueMode}
       />
 
-      {leagueMode !== 'season' && (
+      {leagueMode !== 'season' && leagueMode !== 'putting' && (
         <AcePotCard
           role={role}
           course={selectedCourse}
@@ -522,7 +529,7 @@ export function LeagueScreen({
         />
       )}
 
-      {role === 'director' && leagueMode !== 'season' && (
+      {role === 'director' && leagueMode !== 'season' && leagueMode !== 'putting' && (
         <View style={shared.card}>
           <Text style={shared.eyebrow}>REUSABLE LEAGUE DEFAULTS</Text>
           <Text style={shared.sectionTitle}>League templates</Text>
@@ -608,7 +615,7 @@ export function LeagueScreen({
         </View>
       )}
 
-      {role === 'player' && liveConfigured && leagueMode !== 'season' && (
+      {role === 'player' && liveConfigured && leagueMode !== 'season' && leagueMode !== 'putting' && (
         <View style={shared.card}>
           <View style={shared.rowBetween}>
             <View style={shared.flex}>
@@ -694,7 +701,7 @@ export function LeagueScreen({
         </View>
       )}
 
-      {role === 'player' && activeStandingsSnapshot && leagueMode !== 'season' && (
+      {role === 'player' && activeStandingsSnapshot && leagueMode !== 'season' && leagueMode !== 'putting' && (
         <>
           <LiveLeagueStandingsPanel
             snapshot={activeStandingsSnapshot}
@@ -717,7 +724,17 @@ export function LeagueScreen({
         </>
       )}
 
-      {leagueMode === 'season' ? (
+      {leagueMode === 'putting' ? (
+        <PuttingLeaguePanel
+          role={role}
+          recentPlayers={recentPlayers}
+          puttingState={puttingState}
+          locked={locked}
+          newId={newId}
+          rng={rng}
+          onUpdatePuttingState={onUpdatePuttingState}
+        />
+      ) : leagueMode === 'season' ? (
         <SeasonStandingsPanel
           role={role}
           course={selectedCourse}

@@ -1843,3 +1843,50 @@ test('adds a latecomer with skipped prior holes, renames, and drops a player mid
   expect(screen.getByText(/1 skipped/)).toBeVisible();
   expect(screen.queryByLabelText(/Edit Alex score/)).toBeNull();
 });
+
+test('director sets up a seeded single-elim 1v1 putting bracket, logs frames, crowns champion, and hides buy-in from players', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `pl-ui-${++id}`} />);
+
+  await fireEvent.press(await screen.findByLabelText('League'));
+  await fireEvent.press(await screen.findByLabelText('Director'));
+  await fireEvent.press(screen.getByLabelText('Putting'));
+
+  // Configure Single Elim, Seeded, First to 11, $5 buy-in, check in 2 players.
+  await fireEvent.press(await screen.findByLabelText('Single Elim'));
+  await fireEvent.press(screen.getByLabelText('Seeded order'));
+  await fireEvent.press(screen.getByLabelText('Set putting target 11 points'));
+  await fireEvent.changeText(screen.getByLabelText('Putting league buy-in'), '5');
+
+  for (const name of ['Alex', 'Taylor']) {
+    await fireEvent.changeText(screen.getByLabelText('Putting player name'), name);
+    await fireEvent.press(screen.getByLabelText('Add player to putting league'));
+  }
+  await fireEvent.press(screen.getByLabelText('Toggle paid for Alex'));
+  await fireEvent.press(screen.getByLabelText('Toggle paid for Taylor'));
+  expect(await screen.findByText('2/2 paid ($10 pot)')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Generate putting bracket'));
+  expect(await screen.findByText('CHAMPIONSHIP FINAL')).toBeVisible();
+
+  // Score a frame (Alex makes 2 -> +3 pts, Taylor makes 1 -> +1 pt), then advance Alex as Champion.
+  await fireEvent.press(screen.getByLabelText('Score Championship Final'));
+  await fireEvent.press(await screen.findByLabelText('Alex made 2'));
+  await fireEvent.press(screen.getByLabelText('Taylor made 1'));
+  await fireEvent.press(screen.getByLabelText('Log putting frame for Championship Final'));
+  expect(await screen.findByText('FRAME 1')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Advance Alex in Championship Final'));
+  expect(await screen.findByText('★ PUTTING LEAGUE CHAMPION')).toBeVisible();
+
+  // Archive night -> Director sees pot on the archived night, Player archive hides private pot.
+  await fireEvent.press(screen.getByLabelText('Archive completed putting bracket'));
+  expect(await screen.findByText(/Champion: Alex .* 2\/2 paid \(\$10 pot\)/)).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Player'));
+  expect(await screen.findByText('Past putting nights (1)')).toBeVisible();
+  expect(screen.getByText(/Champion: Alex/)).toBeVisible();
+  expect(screen.queryByText(/\$10 pot/)).toBeNull();
+});
