@@ -1,23 +1,35 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native';
 
-export function useKeyboardHeight(): number {
-  const [height, setHeight] = useState(0);
+export type KeyboardMetrics = {
+  height: number;
+  screenY: number;
+};
+
+export function useKeyboardMetrics(): KeyboardMetrics {
+  const [metrics, setMetrics] = useState<KeyboardMetrics>({ height: 0, screenY: 0 });
   useEffect(() => {
     const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const showSub = Keyboard.addListener(showEvent, (event) => {
-      setHeight(event.endCoordinates?.height ?? 0);
+      setMetrics({
+        height: event.endCoordinates?.height ?? 0,
+        screenY: event.endCoordinates?.screenY ?? 0,
+      });
     });
     const hideSub = Keyboard.addListener(hideEvent, () => {
-      setHeight(0);
+      setMetrics({ height: 0, screenY: 0 });
     });
     return () => {
       showSub.remove();
       hideSub.remove();
     };
   }, []);
-  return height;
+  return metrics;
+}
+
+export function useKeyboardHeight(): number {
+  return useKeyboardMetrics().height;
 }
 
 export type ThemePreference = 'system' | 'light' | 'dark';

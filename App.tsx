@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -124,7 +125,7 @@ import {
   makeSharedStyles,
   parseColorTheme,
   ThemeProvider,
-  useKeyboardHeight,
+  useKeyboardMetrics,
   useTheme,
   type ColorThemeId,
   type ThemePreference,
@@ -253,7 +254,8 @@ function ScorecardShell({
 }) {
   const { colors, setPreference, setColorTheme } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
-  const keyboardHeight = useKeyboardHeight();
+  const keyboard = useKeyboardMetrics();
+  const keyboardHeight = keyboard.height;
   const prevRouteRef = useRef<Route>({ name: 'home' });
 
   const [loaded, setLoaded] = useState(false);
@@ -300,50 +302,72 @@ function ScorecardShell({
   const storeRef = useRef<AppStore | null>(null);
   const scrollRef = useRef<ScrollView | null>(null);
   const scrollYRef = useRef(0);
-  const keyboardHeightRef = useRef(0);
+  const keyboardMetricsRef = useRef(keyboard);
   const focusedFieldRef = useRef<{
     measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void;
   } | null>(null);
   const writing = useRef(false);
 
-  function scrollFieldAboveKeyboard(
-    node: { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void } | null,
-    kbHeightOverride?: number,
-  ) {
-    if (!node || typeof node.measureInWindow !== 'function') return;
-    node.measureInWindow((_x, y, _w, h) => {
-      const winH = Dimensions.get('window').height;
-      const kb = kbHeightOverride ?? (keyboardHeightRef.current || 320);
-      const visibleBottom = winH - kb - 36;
-      if (y + h > visibleBottom) {
-        const delta = y + h - visibleBottom;
-        scrollRef.current?.scrollTo({
-          y: Math.max(0, scrollYRef.current + delta),
-          animated: true,
-        });
-      }
-    });
-  }
+  type MeasurableNode = {
+    measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void;
+  };
 
-  function handleFocusField(
-    node: { measureInWindow?: (cb: (x: number, y: number, w: number, h: number) => void) => void } | null,
-  ) {
+  const getActiveFocusedNode = useCallback((): MeasurableNode | null => {
+    const stateObj = (
+      TextInput as unknown as { State?: { currentlyFocusedInput?: () => MeasurableNode | null } }
+    ).State;
+    const active = stateObj?.currentlyFocusedInput?.() ?? null;
+    if (active && typeof active.measureInWindow === 'function') {
+      return active;
+    }
+    return focusedFieldRef.current;
+  }, []);
+
+  const scrollFieldAboveKeyboard = useCallback(
+    (node: MeasurableNode | null, kbOverride?: { height: number; screenY: number }) => {
+      if (!node || typeof node.measureInWindow !== 'function') return;
+      node.measureInWindow((_x, y, _w, h) => {
+        const winH = Dimensions.get('window').height;
+        const metrics = kbOverride ?? keyboardMetricsRef.current;
+        const kbTopY =
+          metrics.screenY > 0 && metrics.screenY < winH
+            ? metrics.screenY
+            : winH - (metrics.height || 320);
+        const visibleBottom = kbTopY - 36;
+        if (y + h > visibleBottom) {
+          const delta = y + h - visibleBottom;
+          scrollRef.current?.scrollTo({
+            y: Math.max(0, scrollYRef.current + delta),
+            animated: true,
+          });
+        }
+      });
+    },
+    [],
+  );
+
+  function handleFocusField(node: MeasurableNode | null) {
     focusedFieldRef.current = node;
     scrollFieldAboveKeyboard(node);
     setTimeout(() => scrollFieldAboveKeyboard(node), 220);
   }
 
   useEffect(() => {
-    keyboardHeightRef.current = keyboardHeight;
-    if (keyboardHeight > 0 && focusedFieldRef.current) {
-      const target = focusedFieldRef.current;
-      const timer = setTimeout(() => scrollFieldAboveKeyboard(target, keyboardHeight), 40);
-      return () => clearTimeout(timer);
+    keyboardMetricsRef.current = keyboard;
+    if (keyboard.height > 0) {
+      const t1 = setTimeout(() => {
+        scrollFieldAboveKeyboard(getActiveFocusedNode(), keyboard);
+      }, 60);
+      const t2 = setTimeout(() => {
+        scrollFieldAboveKeyboard(getActiveFocusedNode(), keyboard);
+      }, 220);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
     }
-    if (keyboardHeight === 0) {
-      focusedFieldRef.current = null;
-    }
-  }, [keyboardHeight]);
+    focusedFieldRef.current = null;
+  }, [keyboard, getActiveFocusedNode, scrollFieldAboveKeyboard]);
 
   function scrollToTop() {
     Keyboard.dismiss();
@@ -1539,10 +1563,15 @@ function ScorecardShell({
           onScroll={(event) => {
             scrollYRef.current = event.nativeEvent.contentOffset.y;
           }}
+          onTouchEnd={() => {
+            if (keyboardMetricsRef.current.height > 0) {
+              setTimeout(() => scrollFieldAboveKeyboard(getActiveFocusedNode()), 90);
+            }
+          }}
           scrollEventThrottle={16}
           contentContainerStyle={[
             shared.page,
-            keyboardHeight > 0 && { paddingBottom: keyboardHeight + 96 },
+            keyboardHeight > 0 && { paddingBottom: keyboardHeight + 140 },
           ]}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
