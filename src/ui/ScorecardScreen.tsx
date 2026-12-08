@@ -48,6 +48,7 @@ import {
   recordCtpClaim,
   removePlayerFromRound,
   renamePlayerInRound,
+  setAllUnscoredToPar,
   setHoleAvailableBaskets,
   setHoleManualSelection,
   setHolePar,
@@ -268,6 +269,7 @@ export function ScorecardScreen({
   }
 
   const complete = isRoundComplete(round);
+  const unscoredCount = round.players.filter((p) => hole.scores[p.id] === null).length;
   const prevHoleIdx = adjacentHoleIndex(round, -1);
   const nextHoleIdx = adjacentHoleIndex(round, 1);
   const playPos = playOrderPosition(round);
@@ -1238,7 +1240,15 @@ export function ScorecardScreen({
             {busy ? 'Saving…' : hasPending ? 'Not saved' : 'Saved on this device'}
           </Text>
         </View>
-        <View style={shared.row}>
+        <View style={shared.wrapRow}>
+          {hasSelection && !hole.groupSkipped && unscoredCount > 0 && (
+            <Chip
+              label={unscoredCount === round.players.length ? 'All Par' : 'Rest Par'}
+              accessibilityLabel="Set all unscored players to par"
+              disabled={locked}
+              onPress={() => safeUpdate(() => setAllUnscoredToPar(round, round.currentHole))}
+            />
+          )}
           {!liveLink && (
             <Chip
               label="Players"
@@ -1392,13 +1402,29 @@ export function ScorecardScreen({
                     {
                       backgroundColor: scoreColors.bg,
                       borderColor: scoreColors.border,
+                      borderStyle: score === null && hasSelection ? 'dashed' : 'solid',
                     },
                     (locked || !hasSelection || pressed) && shared.dim,
                   ]}
                 >
-                  <Text style={[styles.score, styles.tabular, { color: scoreColors.text }]}>
-                    {typeof score === 'number' ? score : score === 'skipped' ? 'Skip' : '—'}
-                  </Text>
+                  {typeof score === 'number' ? (
+                    <Text style={[styles.score, styles.tabular, { color: scoreColors.text }]}>
+                      {score}
+                    </Text>
+                  ) : score === 'skipped' ? (
+                    <Text style={[styles.score, { color: scoreColors.text }]}>Skip</Text>
+                  ) : hasSelection ? (
+                    <>
+                      <Text style={[styles.ghostScore, styles.tabular, { color: colors.muted }]}>
+                        {hole.par}
+                      </Text>
+                      <Text style={[styles.ghostParHint, { color: colors.muted }]}>PAR</Text>
+                    </>
+                  ) : (
+                    <Text style={[styles.score, styles.tabular, { color: scoreColors.text }]}>
+                      —
+                    </Text>
+                  )}
                 </Pressable>
 
                 <Pressable
@@ -2166,6 +2192,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   score: { fontSize: 19, fontWeight: '800' },
+  ghostScore: { fontSize: 16, fontWeight: '800', lineHeight: 18 },
+  ghostParHint: { fontSize: 8, fontWeight: '800', letterSpacing: 0.6, lineHeight: 10 },
   nav: { flexDirection: 'row', gap: 10 },
   scrim: { flex: 1 },
   modalSafe: { flex: 1 },
