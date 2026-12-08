@@ -857,9 +857,16 @@ test('Home profile and disc bag integrate with per-combo Caddy Book on courses a
   expect(await screen.findByText('Saved player name "Jaren D".')).toBeVisible();
   await fireEvent.changeText(screen.getByLabelText('Settings player profile name'), 'Jaren');
   await fireEvent.press(screen.getByLabelText('Save settings player name'));
+  // Open dedicated My Disc Bag screen from Settings -> returns cleanly to Settings -> Done returns to Home.
+  await fireEvent.press(screen.getByLabelText('Manage disc bag from settings'));
+  expect(await screen.findByText('My Disc Bag (0)')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Done'));
+  expect(await screen.findByText('Settings')).toBeVisible();
   await fireEvent.press(screen.getByLabelText('Done'));
 
-  await fireEvent.press(screen.getByLabelText('+ Add disc'));
+  // Open My Disc Bag from Home summary card -> add Destroyer & Zone with flight numbers.
+  await fireEvent.press(await screen.findByLabelText('Manage disc bag'));
+  await fireEvent.press(await screen.findByLabelText('+ Add disc'));
   await fireEvent.changeText(screen.getByLabelText('Disc name'), 'Destroyer');
   await fireEvent.changeText(screen.getByLabelText('Disc brand or plastic'), 'Innova Star');
   await fireEvent.press(screen.getByLabelText('Distance'));
@@ -885,6 +892,20 @@ test('Home profile and disc bag integrate with per-combo Caddy Book on courses a
 
   expect(await screen.findByText('My Disc Bag (2)')).toBeVisible();
   expect(screen.getByText('12 | 5 | -1 | 3')).toBeVisible();
+
+  // Verify 2-step delete confirmation protects against accidental disc removal.
+  await fireEvent.press(screen.getByLabelText('Edit disc Destroyer'));
+  await fireEvent.press(screen.getByLabelText('Remove disc from bag'));
+  expect(await screen.findByLabelText('Confirm remove')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Keep disc'));
+  await fireEvent.press(screen.getByLabelText('Cancel'));
+  expect(await screen.findByText('My Disc Bag (2)')).toBeVisible();
+
+  // Return to Home -> compact summary shows disc count & category breakdown without inline editor.
+  await fireEvent.press(screen.getByLabelText('Done'));
+  expect(await screen.findByText('My Disc Bag (2)')).toBeVisible();
+  expect(screen.getByText('1 Putter · 1 Distance')).toBeVisible();
+  expect(screen.queryByLabelText('+ Add disc')).toBeNull();
 
   // Open Practice Pines Caddy Book from Home shortcut and save separate plans for Long->Long vs Short->Short.
   await fireEvent.press(screen.getByLabelText('Open Caddy book for Practice Pines'));
@@ -1943,4 +1964,34 @@ test('edits hole distance and elevation in Course Editor and displays them on Sc
   await fireEvent.press(screen.getByLabelText('Start fixed round'));
 
   expect(await screen.findByText('95 m · ↘ Downhill')).toBeVisible();
+});
+
+test('Scorecard shows ghost Par preview on unplayed holes and supports 1-tap Rest Par', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `gp-${++id}`} />);
+
+  await fireEvent.press(await screen.findByLabelText('Play Practice Pines'));
+  await fireEvent.press(await screen.findByLabelText('Fixed layout'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Alex');
+  await fireEvent.press(screen.getByLabelText('Add player'));
+  await fireEvent.changeText(screen.getByLabelText('Player 2 name'), 'Taylor');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  // Both players start unplayed with ghost Par preview and "All Par" chip visible.
+  expect(await screen.findAllByText('PAR')).toHaveLength(2);
+  expect(screen.getByText('All Par')).toBeVisible();
+
+  // Score Alex with minus -> Birdie (2). Header chip updates to "Rest Par".
+  await fireEvent.press(screen.getByLabelText('Decrease Alex strokes'));
+  expect(await screen.findByText('Rest Par')).toBeVisible();
+  expect(screen.getAllByText('PAR')).toHaveLength(1);
+
+  // Tap Rest Par -> Taylor receives Par (3), Alex keeps 2, and chip hides.
+  await fireEvent.press(screen.getByLabelText('Set all unscored players to par'));
+  expect(screen.queryByLabelText('Set all unscored players to par')).toBeNull();
+  expect(screen.queryByText('PAR')).toBeNull();
+  expect(await screen.findByText('-1')).toBeVisible();
+  expect(screen.getByText('E')).toBeVisible();
 });

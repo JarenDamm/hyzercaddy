@@ -26,6 +26,7 @@ type Props = {
   caddyNoteCount: number;
   playerDisplayName: string;
   onUpdateDisplayName: (nextName: string) => void;
+  onOpenBag: () => void;
   onSelectThemeMode: (mode: ThemePreference) => void;
   onSelectColorTheme: (id: ColorThemeId) => void;
   onSessionChange: (session: AuthSession | null) => Promise<void>;
@@ -46,6 +47,7 @@ export function SettingsScreen({
   caddyNoteCount,
   playerDisplayName,
   onUpdateDisplayName,
+  onOpenBag,
   onSelectThemeMode,
   onSelectColorTheme,
   onSessionChange,
@@ -177,6 +179,23 @@ export function SettingsScreen({
         {!!profileSavedNotice && (
           <Text style={[shared.caption, { color: colors.primary }]}>{profileSavedNotice}</Text>
         )}
+        <View style={[styles.profileDivider, { borderTopColor: colors.border }]} />
+        <View style={shared.rowBetween}>
+          <View style={shared.flex}>
+            <Text style={shared.sectionTitle}>My Disc Bag ({discCount})</Text>
+            <Text style={shared.caption}>
+              Add, edit, or remove discs safely in your dedicated bag screen.
+            </Text>
+          </View>
+          <Action
+            label="Manage bag"
+            accessibilityLabel="Manage disc bag from settings"
+            variant="secondary"
+            compact
+            disabled={locked}
+            onPress={onOpenBag}
+          />
+        </View>
       </View>
 
       {/* Appearance & Color Themes */}
@@ -443,4 +462,5 @@ const styles = StyleSheet.create({
   },
   syncMetaText: { fontSize: 12, fontWeight: '700' },
   syncSuccess: { fontSize: 13, fontWeight: '700' },
+  profileDivider: { borderTopWidth: 1, marginTop: 4, paddingTop: 2 },
 });

@@ -846,6 +846,32 @@ export function setScore(round: Round, holeIndex: number, playerId: string, scor
   };
 }
 
+export function setAllUnscoredToPar(round: Round, holeIndex: number): Round {
+  const hole = round.holes[holeIndex];
+  if (!hole) throw new Error('Unknown hole.');
+  if (round.status !== 'active') {
+    throw new Error('Finished rounds cannot be modified.');
+  }
+  if (!hole.tee || !hole.basket) {
+    throw new Error('Randomize or select a tee and basket before entering strokes.');
+  }
+  const nextScores: Record<string, Score> = { ...hole.scores };
+  let changed = false;
+  for (const player of round.players) {
+    if (nextScores[player.id] === null) {
+      nextScores[player.id] = hole.par;
+      changed = true;
+    }
+  }
+  if (!changed) return round;
+  return {
+    ...round,
+    holes: round.holes.map((item, index) =>
+      index === holeIndex ? { ...item, groupSkipped: false, scores: nextScores } : item,
+    ),
+  };
+}
+
 export function moveToHole(round: Round, index: number): Round {
   if (!Number.isInteger(index) || !round.holes[index]) throw new Error('Unknown hole.');
   return { ...round, currentHole: index };

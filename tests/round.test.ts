@@ -20,6 +20,7 @@ import {
   roundPlayOrder,
   roundScoreStats,
   sampleCourse,
+  setAllUnscoredToPar,
   setHoleAvailableBaskets,
   setHoleManualSelection,
   setHolePar,
@@ -375,4 +376,37 @@ test('adds latecomers respecting shotgun play order, renames, and removes player
   // Cannot remove the last remaining player.
   const solo = removePlayerFromRound(round, sam.id);
   expect(() => removePlayerFromRound(solo, alexId)).toThrow(/at least 1 player/i);
+});
+
+test('setAllUnscoredToPar fills only unscored players to hole par and preserves existing or skipped scores', () => {
+  let seq = 0;
+  const nextId = () => `ap-${++seq}`;
+
+  const randomRound = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Alex', 'Taylor', 'Sam'],
+    mode: 'random',
+    newId: nextId,
+  });
+  expect(() => setAllUnscoredToPar(randomRound, 0)).toThrow(
+    /Randomize or select a tee and basket/i,
+  );
+
+  let fixed = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Alex', 'Taylor', 'Sam'],
+    mode: 'fixed',
+    newId: nextId,
+  });
+  const [alex, taylor, sam] = fixed.players;
+  fixed = setScore(fixed, 0, alex!.id, 2); // Birdie on Par 3
+  fixed = setScore(fixed, 0, sam!.id, 'skipped');
+
+  const parred = setAllUnscoredToPar(fixed, 0);
+  expect(parred.holes[0]!.scores[alex!.id]).toBe(2);
+  expect(parred.holes[0]!.scores[taylor!.id]).toBe(3);
+  expect(parred.holes[0]!.scores[sam!.id]).toBe('skipped');
+
+  // Calling again when no null scores remain is a no-op.
+  expect(setAllUnscoredToPar(parred, 0)).toBe(parred);
 });

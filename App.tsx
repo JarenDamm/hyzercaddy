@@ -97,6 +97,7 @@ import {
   type CaddyBook,
   type PlayerProfile,
 } from './src/caddy';
+import { BagScreen } from './src/ui/BagScreen';
 import { BottomTabBar, type TabName } from './src/ui/BottomTabBar';
 import { CaddyBookScreen } from './src/ui/CaddyBookScreen';
 import { CloudScreen } from './src/ui/CloudScreen';
@@ -142,6 +143,7 @@ type Route =
   | { name: 'layoutEditor'; course: Course; layout: PredefinedLayout; isNew: boolean }
   | { name: 'cloud' }
   | { name: 'history' }
+  | { name: 'bag' }
   | { name: 'settings' };
 
 type PendingWrite = {
@@ -257,6 +259,7 @@ function ScorecardShell({
   const keyboard = useKeyboardMetrics();
   const keyboardHeight = keyboard.height;
   const prevRouteRef = useRef<Route>({ name: 'home' });
+  const bagReturnRouteRef = useRef<Route>({ name: 'home' });
 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -497,6 +500,20 @@ function ScorecardShell({
       prevRouteRef.current = route;
       setRoute({ name: 'settings' });
     }
+    scrollToTop();
+  }
+
+  function openBagScreen() {
+    if (route.name !== 'bag') {
+      bagReturnRouteRef.current = route;
+    }
+    setRoute({ name: 'bag' });
+    scrollToTop();
+  }
+
+  function closeBagScreen() {
+    const target = bagReturnRouteRef.current;
+    setRoute(target.name === 'bag' ? { name: 'home' } : target);
     scrollToTop();
   }
 
@@ -1461,6 +1478,7 @@ function ScorecardShell({
     route.name === 'league' ||
     route.name === 'history' ||
     route.name === 'cloud' ||
+    route.name === 'bag' ||
     route.name === 'settings';
 
   const saveProblem = pending ? (
@@ -1584,10 +1602,8 @@ function ScorecardShell({
               finishedRounds={finishedRounds}
               profile={playerProfile}
               locked={locked}
-              newId={newId}
               onUpdateProfile={handleUpdateProfile}
-              onRemoveDisc={handleRemoveDisc}
-              onFocusField={handleFocusField}
+              onOpenBag={openBagScreen}
               onResumeRound={() => {
                 setRoute({ name: 'round' });
                 scrollToTop();
@@ -1608,6 +1624,18 @@ function ScorecardShell({
                 setRoute({ name: 'league' });
                 scrollToTop();
               }}
+            />
+          )}
+
+          {route.name === 'bag' && (
+            <BagScreen
+              profile={playerProfile}
+              locked={locked}
+              newId={newId}
+              onUpdateProfile={handleUpdateProfile}
+              onRemoveDisc={handleRemoveDisc}
+              onFocusField={handleFocusField}
+              onBack={closeBagScreen}
             />
           )}
 
@@ -1682,10 +1710,7 @@ function ScorecardShell({
               playerDisplayName={playerProfile.displayName}
               locked={locked}
               onSaveEntry={handleSaveCaddyEntry}
-              onGoToBag={() => {
-                setRoute({ name: 'home' });
-                scrollToTop();
-              }}
+              onGoToBag={openBagScreen}
               onBack={() => {
                 setRoute({ name: 'courses' });
                 scrollToTop();
@@ -1895,6 +1920,7 @@ function ScorecardShell({
                 onUpdateDisplayName={(displayName) =>
                   handleUpdateProfile((current) => ({ ...current, displayName }))
                 }
+                onOpenBag={openBagScreen}
                 onSelectThemeMode={handleSelectThemeMode}
                 onSelectColorTheme={handleSelectColorTheme}
                 onSessionChange={handleSessionChange}
@@ -1944,7 +1970,11 @@ function ScorecardShell({
 
       {showBottomTabs && keyboardHeight === 0 && (
         <BottomTabBar
-          activeTab={route.name === 'settings' ? 'round' : (route.name as TabName | 'round')}
+          activeTab={
+            route.name === 'settings' || route.name === 'bag'
+              ? 'round'
+              : (route.name as TabName | 'round')
+          }
           finishedCount={finishedRounds.length}
           signedIn={session !== null}
           disabled={locked}
