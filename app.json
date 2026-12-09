@@ -33,7 +33,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow HyzerCaddy to scan course QR codes."
+          "cameraPermission": "Allow HyzerCaddy to scan course and league QR codes.",
+          "recordAudioAndroid": false,
+          "microphonePermission": false
         }
       ]
     ],

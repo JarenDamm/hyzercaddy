@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HyzerCaddy — Account &amp; Data Deletion</title>
+  <style>
+    :root {
+      --bg: #f3f6f4;
+      --surface: #ffffff;
+      --border: #d7e2db;
+      --text: #15231b;
+      --muted: #52675a;
+      --primary: #163f2d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 24px 16px 48px;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px 24px;
+    }
+    .brand {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--primary);
+      margin-bottom: 6px;
+    }
+    h1 { margin: 0 0 6px; font-size: 26px; color: var(--primary); }
+    .updated { margin: 0 0 20px; font-size: 13px; color: var(--muted); }
+    h2 { margin: 22px 0 8px; font-size: 18px; color: var(--primary); }
+    p, li { font-size: 15px; }
+    ul, ol { padding-left: 20px; }
+    a { color: var(--primary); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">HyzerCaddy · Disc Golf Scorecard &amp; Caddy Book</div>
+    <h1>Account &amp; Data Deletion</h1>
+    <p class="updated">Last updated: December 9, 2026</p>
+
+    <h2>Delete Local Device Data</h2>
+    <p>
+      If you use HyzerCaddy offline without a cloud account, all scorecards, courses, disc bag
+      entries, and caddy notes live exclusively on your phone. To erase all local data:
+    </p>
+    <ol>
+      <li>Open Android <strong>Settings → Apps → HyzerCaddy → Storage &amp; cache</strong> and tap <strong>Clear storage</strong>, or</li>
+      <li>Uninstall the HyzerCaddy app from your device.</li>
+    </ol>
+
+    <h2>Delete Your Optional HyzerCaddy Cloud Account &amp; Backups</h2>
+    <p>
+      If you signed in with an email one-time code to use Personal Cloud Backup, Shared Courses,
+      or Live League hosting, you can request full deletion of your cloud account and associated
+      personal backup data:
+    </p>
+    <ol>
+      <li>First sign out in the app under <strong>⚙ Settings → Account → Sign out</strong>.</li>
+      <li>Submit a deletion request via <a href="https://github.com/JarenDamm/hyzercaddy/issues/new?title=Account%20Deletion%20Request">GitHub Issues</a> (or contact the developer directly with the email address you used to sign in).</li>
+    </ol>
+
+    <h2>What Gets Deleted</h2>
+    <ul>
+      <li><strong>Deleted permanently within 30 days:</strong> Your authentication account (email address &amp; user ID), your encrypted Personal Cloud Backup snapshot (disc bag, caddy book, synced rounds, layouts, and league backups), and any private user records tied to your account.</li>
+      <li><strong>Retained anonymously (if applicable):</strong> Community-shared public courses you explicitly published to the Shared Courses directory may remain available to other disc golfers with your creator link removed, unless you request removal of a specific course you created.</li>
+    </ul>
+
+    <p><a href="./privacy.html">← Back to Privacy Policy</a></p>
+  </main>
+</body>
+</html>

@@ -10,6 +10,10 @@ ios/
 *.p8
 *.p12
 *.mobileprovision
+*.apk
+*.aab
+google-play-service-account.json
+play-service-account*.json
 .env
 .env.*
 !.env.example

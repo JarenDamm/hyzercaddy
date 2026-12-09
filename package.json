@@ -14,7 +14,10 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "jest",
-    "test:sqlite": "node --experimental-strip-types --test tests/sqlite.integration.ts"
+    "test:sqlite": "node --experimental-strip-types --test tests/sqlite.integration.ts",
+    "build:android:preview": "eas build --platform android --profile preview",
+    "build:android:play-internal": "eas build --platform android --profile play-internal",
+    "submit:android:play-internal": "eas submit --platform android --profile play-internal"
   },
   "dependencies": {
     "expo": "~57.0.23",

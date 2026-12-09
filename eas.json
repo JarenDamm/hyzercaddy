@@ -1,8 +1,60 @@
 {
-  "cli": { "version": ">= 16.0.0" },
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
   "build": {
-    "development": { "developmentClient": true, "distribution": "internal", "node": "24.21.0" },
-    "preview": { "distribution": "internal", "node": "24.21.0", "android": { "buildType": "apk" } },
-    "simulator": { "extends": "preview", "ios": { "simulator": true } }
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "node": "24.21.0"
+    },
+    "preview": {
+      "distribution": "internal",
+      "node": "24.21.0",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "play-internal": {
+      "distribution": "store",
+      "environment": "preview",
+      "node": "24.21.0",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      }
+    },
+    "production": {
+      "distribution": "store",
+      "environment": "production",
+      "node": "24.21.0",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "app-bundle"
+      }
+    },
+    "simulator": {
+      "extends": "preview",
+      "ios": {
+        "simulator": true
+      }
+    }
+  },
+  "submit": {
+    "play-internal": {
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
+    },
+    "production": {
+      "android": {
+        "serviceAccountKeyPath": "./google-play-service-account.json",
+        "track": "internal",
+        "releaseStatus": "draft"
+      }
+    }
   }
 }
