@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { CloudClient } from '../cloud';
 import type { PersonalSyncMeta, PersonalSyncResult } from '../personalSync';
 import {
@@ -463,6 +463,28 @@ export function SettingsScreen({
         <Text style={shared.caption}>
           {caddyNoteCount} saved caddy {caddyNoteCount === 1 ? 'note' : 'notes'} · HyzerCaddy v0.1.0
         </Text>
+        <View style={shared.wrapRow}>
+          <Chip
+            label="Privacy Policy"
+            accessibilityLabel="Open HyzerCaddy Privacy Policy"
+            disabled={locked}
+            onPress={() =>
+              void Linking.openURL('https://jarendamm.github.io/hyzercaddy/privacy.html').catch(
+                () => undefined,
+              )
+            }
+          />
+          <Chip
+            label="Data & Account Deletion"
+            accessibilityLabel="Open Account Deletion instructions"
+            disabled={locked}
+            onPress={() =>
+              void Linking.openURL(
+                'https://jarendamm.github.io/hyzercaddy/account-deletion.html',
+              ).catch(() => undefined)
+            }
+          />
+        </View>
       </View>
 
       <ScorecardLayoutModal

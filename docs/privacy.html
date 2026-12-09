@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HyzerCaddy — Privacy Policy</title>
+  <style>
+    :root {
+      --bg: #f3f6f4;
+      --surface: #ffffff;
+      --border: #d7e2db;
+      --text: #15231b;
+      --muted: #52675a;
+      --primary: #163f2d;
+      --accent: #e09f3e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 24px 16px 48px;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px 24px;
+    }
+    .brand {
+      display: inline-block;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--primary);
+      margin-bottom: 6px;
+    }
+    h1 {
+      margin: 0 0 6px;
+      font-size: 28px;
+      line-height: 1.2;
+      color: var(--primary);
+    }
+    .updated {
+      margin: 0 0 22px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    h2 {
+      margin: 24px 0 8px;
+      font-size: 18px;
+      color: var(--primary);
+    }
+    p, li {
+      font-size: 15px;
+      color: var(--text);
+    }
+    ul {
+      padding-left: 20px;
+    }
+    .callout {
+      background: #edf4ef;
+      border-left: 4px solid var(--primary);
+      padding: 12px 14px;
+      border-radius: 8px;
+      margin: 16px 0;
+      font-size: 14px;
+    }
+    a { color: var(--primary); font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="brand">HyzerCaddy · Disc Golf Scorecard &amp; Caddy Book</div>
+    <h1>Privacy Policy</h1>
+    <p class="updated">Effective date: December 9, 2026</p>
+
+    <div class="callout">
+      <strong>Short version:</strong> HyzerCaddy is built offline-first. Your rounds, courses,
+      disc bag, and caddy notes stay on your phone by default. We show <strong>no ads</strong>,
+      use <strong>no third-party analytics or ad trackers</strong>, and never sell your data.
+    </div>
+
+    <h2>1. Data Stored Locally on Your Device</h2>
+    <p>
+      When you use HyzerCaddy without signing in, all app data is stored strictly on your device
+      in a local SQLite database:
+    </p>
+    <ul>
+      <li>Player display name and scorecards (rounds, holes, scores, throw/putting stats)</li>
+      <li>Custom courses, layouts, and league night events (doubles, bag tags, putting, seasons)</li>
+      <li>Personal Disc Bag and private Caddy Book notes</li>
+      <li>App preferences (theme, color palette, scorecard layout)</li>
+    </ul>
+
+    <h2>2. Optional Cloud Account &amp; Sync</h2>
+    <p>
+      Cloud features are completely optional. If you choose to sign in with an email one-time code
+      in <strong>Settings</strong>, HyzerCaddy uses <strong>Supabase</strong> (over encrypted HTTPS/TLS)
+      to store only what is needed for the cloud features you actively use:
+    </p>
+    <ul>
+      <li><strong>Email address &amp; authentication session:</strong> Used solely to send one-time sign-in codes and identify your account. Your auth token is stored securely in your device's encrypted credential store.</li>
+      <li><strong>Personal Cloud Backup (when you tap "Sync &amp; back up now"):</strong> Stores your courses, layouts, disc bag, caddy book, finished rounds, and league records so you can merge them across your own devices.</li>
+      <li><strong>Shared Courses &amp; Live League Events (when you choose to publish or join):</strong> Course metadata, layouts, or live league event scores you explicitly publish or submit are shared with other players who download that course or join that event code.</li>
+    </ul>
+
+    <h2>3. Camera Permission (QR Code Scanning)</h2>
+    <p>
+      HyzerCaddy requests access to your device's camera solely when you choose to scan a course
+      transfer QR code or live league join QR code. Camera frames are processed locally on your
+      device to decode the QR code and are <strong>never recorded, saved, or uploaded</strong>.
+      HyzerCaddy does not request or use your microphone.
+    </p>
+
+    <h2>4. Data Sharing &amp; Advertising</h2>
+    <ul>
+      <li>We do <strong>not</strong> sell, rent, or trade your personal information.</li>
+      <li>We do <strong>not</strong> serve third-party advertisements or include ad/tracking SDKs.</li>
+      <li>We only transmit data to Supabase when you explicitly sign in or use an online feature (Shared Courses, Live League, or Personal Cloud Backup).</li>
+    </ul>
+
+    <h2>5. Data Retention &amp; Deletion</h2>
+    <p>
+      You can delete local data at any time by clearing HyzerCaddy's app storage or uninstalling
+      the app. If you created an optional cloud account and would like your account and all
+      associated cloud backups deleted, follow the instructions on our
+      <a href="./account-deletion.html">Account &amp; Data Deletion page</a>.
+    </p>
+
+    <h2>6. Children's Privacy</h2>
+    <p>
+      HyzerCaddy is a general-audience sports utility app and does not knowingly collect personal
+      information from children under 13.
+    </p>
+
+    <h2>7. Changes &amp; Contact</h2>
+    <p>
+      If we update this Privacy Policy, we will post the revised version at this URL with a new
+      effective date. For privacy or data deletion questions, open an issue or contact the
+      developer via
+      <a href="https://github.com/JarenDamm/hyzercaddy">github.com/JarenDamm/hyzercaddy</a>.
+    </p>
+  </main>
+</body>
+</html>
