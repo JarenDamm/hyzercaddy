@@ -180,3 +180,31 @@ test('publishes and lists official shared course layouts via Supabase RPCs', asy
   expect(listed).toHaveLength(1);
   expect(listed[0]?.name).toBe('Club Shorts');
 });
+
+test('deleteAccount calls delete_my_account RPC with caller access token', async () => {
+  const calls: { url: string; method?: string; auth?: string }[] = [];
+  const fetchMock = async (input: string, init?: RequestInit) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>;
+    calls.push({ url: input, method: init?.method, auth: headers.Authorization });
+    return mockResponse(204, undefined);
+  };
+  const client = createSupabaseCloudClient(
+    { url: 'https://example.supabase.co', anonKey: 'anon-key' },
+    fetchMock,
+  );
+  const session: AuthSession = {
+    accessToken: 'user-jwt-123',
+    refreshToken: 'ref-123',
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'u1', email: 'player@example.com' },
+  };
+
+  await client.deleteAccount!(session);
+  expect(calls).toEqual([
+    {
+      url: 'https://example.supabase.co/rest/v1/rpc/delete_my_account',
+      method: 'POST',
+      auth: 'Bearer user-jwt-123',
+    },
+  ]);
+});

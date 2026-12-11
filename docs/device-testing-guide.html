@@ -357,7 +357,7 @@
       </div>
       <div class="progress-wrap">
         <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
-        <div class="progress-label" id="progressLabel">0 / 32 tested</div>
+        <div class="progress-label" id="progressLabel">0 / 34 tested</div>
       </div>
       <div class="top-actions">
         <button class="btn" type="button" id="themeBtn">Dark mode</button>
@@ -368,20 +368,21 @@
 
   <main>
     <section class="hero">
-      <div class="hero-eyebrow">ANDROID PREVIEW APK · PRs #51–#66</div>
+      <div class="hero-eyebrow">GOOGLE PLAY INTERNAL TESTING · v0.1.0 (PRs #51–#73)</div>
       <h1>HyzerCaddy On-Device Testing Guide</h1>
       <p>
-        Interactive checklist with real mobile screenshots from the current build. Tap checkboxes as
-        you test on your phone — your progress and bug notes save automatically in this browser.
-        Sections 0–8 work 100% offline; Section 9 tests Airplane Mode, Cloud Sync, and Live Multi-Card League.
+        Interactive checklist with real mobile screenshots for our Google Play Internal Testing
+        build. Tap checkboxes as you test on your phone — your progress and bug notes save
+        automatically in this browser. Sections 0–8 work 100% offline; Section 9 tests Airplane
+        Mode, Cloud Sync, and Live Multi-Card League.
       </p>
       <div class="meta-row">
-        <a class="btn btn-accent" href="https://expo.dev/accounts/jaren-damm/projects/hyzercaddy/builds/2c2d2185-a26b-4649-8941-e7011aa9fbc1" target="_blank" rel="noopener">
-          Download EAS Preview APK ↗
+        <span class="meta-badge">Google Play · Internal Testing</span>
+        <span class="meta-badge">v0.1.0 (versionCode 2)</span>
+        <span class="meta-badge">Offline-First · Zero Ads</span>
+        <a class="btn" href="./privacy.html" target="_blank" rel="noopener">
+          Privacy Policy ↗
         </a>
-        <span class="meta-badge">Commit: main @ 7bbf8e6</span>
-        <span class="meta-badge">Build ID: 2c2d2185</span>
-        <span class="meta-badge">107 Jest + 5 SQLite tests passing</span>
       </div>
     </section>
 
@@ -410,22 +411,22 @@
             <label class="check-item" data-check-id="c0-1">
               <input type="checkbox" id="c0-1" />
               <div class="check-body">
-                <div class="check-title">Install APK &amp; set Player Profile</div>
-                <div class="check-detail">Install the EAS preview APK on your phone, open HyzerCaddy, and set your Display Name on the Home tab (powers personal stats, Caddy Book analytics, and auto-handicaps).</div>
+                <div class="check-title">Install from Play Store &amp; lock Player Profile name</div>
+                <div class="check-detail">Install HyzerCaddy from your Google Play Internal Testing invite link. Enter your Display Name on Home and tap Save — confirm it locks on Home to prevent accidental edits, and verify you can still change it in ⚙ Settings → Player display name.</div>
               </div>
             </label>
             <label class="check-item" data-check-id="c0-2">
               <input type="checkbox" id="c0-2" />
               <div class="check-body">
-                <div class="check-title">Add 2–3 discs to My Bag</div>
-                <div class="check-detail">Add discs with category, color dot, and optional flight numbers (e.g. 9 | 5 | -1 | 2). Confirm they show cleanly in My Bag.</div>
+                <div class="check-title">Dedicated My Disc Bag screen &amp; flight number keypad</div>
+                <div class="check-detail">Tap Manage bag (or Set up bag) on Home. Add 2–3 discs, check &quot;Add flight numbers (optional)&quot; to verify the numeric keypad, Next box-stepping, ± Turn sign, and auto-scroll above the keyboard. Verify rows are read-only when scrolling with an explicit Edit chip and 2-step delete confirmation.</div>
               </div>
             </label>
             <label class="check-item" data-check-id="c0-3">
               <input type="checkbox" id="c0-3" />
               <div class="check-body">
-                <div class="check-title">Test Light/Dark/System &amp; Color Themes</div>
-                <div class="check-detail">Tap ⚙ Settings (top right), switch Light/Dark and try a Color Theme palette. Force-close and reopen the app to verify everything persisted.</div>
+                <div class="check-title">Test Light/Dark/System, Color Themes &amp; persistence</div>
+                <div class="check-detail">Tap ⚙ Settings (top right), switch Light/Dark, try a Color Theme palette, and check Scoring screen layout presets. Force-close and reopen the app to verify everything persisted.</div>
               </div>
             </label>
           </div>
@@ -520,8 +521,8 @@
             <label class="check-item" data-check-id="c3-1">
               <input type="checkbox" id="c3-1" />
               <div class="check-body">
-                <div class="check-title">Configure Skins side game + Throw &amp; Putting stats</div>
-                <div class="check-detail">Tap Play course on Practice Pines → Fixed layout. Pick a Shotgun starting hole (e.g. Hole 2) to verify wrap-around text. Choose Skins ($5/skin), toggle Throw &amp; putting stats On, add 2 players, and start.</div>
+                <div class="check-title">Configure Skins side game (keyboard avoidance) + Throw stats</div>
+                <div class="check-detail">Tap Play course on Practice Pines → Fixed layout. Pick a Shotgun starting hole (e.g. Hole 2) to verify wrap-around text. Choose Skins, tap $/skin (verify the keyboard scrolls it into view and stays numeric!), enter 5, toggle Throw &amp; putting stats On, add 2 players, and start.</div>
               </div>
             </label>
             <label class="check-item" data-check-id="c3-2">
@@ -552,8 +553,8 @@
     <section class="card" id="scorecard">
       <div class="card-grid">
         <div class="steps-col">
-          <div class="eyebrow">OFFLINE · PR #61, #64, #66</div>
-          <h2>4. Live Scorecard: Distance Badge, Throw Stats &amp; Mid-Round Players</h2>
+          <div class="eyebrow">OFFLINE · PR #61, #64, #66, #71, #72</div>
+          <h2>4. Live Scorecard: Ghost-Par, Custom Layout, Throw Stats &amp; Mid-Round Players</h2>
           <div class="checklist">
 
             <label class="check-item" data-check-id="c4-1">
@@ -561,6 +562,20 @@
               <div class="check-body">
                 <div class="check-title">Verify dynamic Distance &amp; Elevation target badge</div>
                 <div class="check-detail">On Practice Pines Hole 1, confirm &quot;275 ft · → Flat&quot; appears on the green target card. Tap Pick manually → select Long → Long → confirm it updates to &quot;415 ft · ↗ Uphill&quot; and Par 4.</div>
+              </div>
+            </label>
+            <label class="check-item" data-check-id="c4-ghost">
+              <input type="checkbox" id="c4-ghost" />
+              <div class="check-body">
+                <div class="check-title">Ghost-Par scoring &amp; 1-tap All Par / Rest Par</div>
+                <div class="check-detail">Confirm unplayed score boxes show a muted dashed Par preview (e.g. 3 / PAR). Tap − for Birdie, tap the center box for Par, or tap + for Bogey. On the next hole, score one player Birdie and tap &quot;Rest Par&quot; (or &quot;All Par&quot;) in the header to fill remaining unscored players to Par in one tap.</div>
+              </div>
+            </label>
+            <label class="check-item" data-check-id="c4-layout">
+              <input type="checkbox" id="c4-layout" />
+              <div class="check-body">
+                <div class="check-title">Customize Scorecard Layout (Presets, Hide/Collapse, Reorder)</div>
+                <div class="check-detail">Tap Layout in the Scorecard header. Try Scores at Top and Minimal presets, toggle Compact 1-row target bar, switch My Caddy Book or Hole Rules between Show / Collapsed / Hide, toggle Tee Order, and move cards with ↑ / ↓. Confirm collapsed bars expand inline on tap.</div>
               </div>
             </label>
             <label class="check-item" data-check-id="c4-2">
@@ -823,8 +838,8 @@
 
   <script>
     (function () {
-      const STORAGE_KEY = 'hyzercaddy_testing_guide_7bbf8e6';
-      const NOTES_KEY = 'hyzercaddy_testing_notes_7bbf8e6';
+      const STORAGE_KEY = 'hyzercaddy_testing_guide_v010_play';
+      const NOTES_KEY = 'hyzercaddy_testing_notes_v010_play';
       const THEME_KEY = 'hyzercaddy_testing_theme';
 
       const checkboxes = Array.from(document.querySelectorAll('input[type="checkbox"]'));

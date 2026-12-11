@@ -6,8 +6,13 @@ import {
   formatPersonalSyncSummary,
   mergePersonalBackups,
   parsePersonalSyncMeta,
+  sanitizePersonalBackupPayload,
   type PersonalBackupPayload,
 } from '../src/personalSync';
+import {
+  applyScorecardPreset,
+  createDefaultScorecardLayoutPrefs,
+} from '../src/scorecardLayout';
 import { createRoundFromCourse, finishRound, setScore } from '../src/round';
 
 function makeCourse(id: string, name: string, revision: number, updatedAt: string) {
@@ -241,4 +246,50 @@ test('createSupabasePersonalSyncClient fetches and saves authenticated backups c
     revision: 1,
     userEmail: 'jaren@example.com',
   });
+});
+
+test('Personal Cloud Sync merges scorecardLayout and appearance preferences for fresh vs customized devices', () => {
+  const basePayload = (overrides: Partial<PersonalBackupPayload>): PersonalBackupPayload => ({
+    schemaVersion: 1,
+    exportedAt: '2026-12-11T10:00:00.000Z',
+    profile: { displayName: 'Jaren', bag: [] },
+    caddyBook: {},
+    courses: [],
+    layouts: [],
+    finishedRounds: [],
+    savedPriorityHoles: {},
+    bagTagState: createEmptyBagTagState(),
+    ...overrides,
+  });
+
+  const remoteCustom = basePayload({
+    scorecardLayout: applyScorecardPreset('scoresTop'),
+    appearance: { theme: 'dark', colorTheme: 'ocean' },
+  });
+
+  // 1. Fresh device with default layout/appearance restores remote customizations.
+  const freshLocal = basePayload({
+    scorecardLayout: createDefaultScorecardLayoutPrefs(),
+    appearance: { theme: 'system', colorTheme: 'forest' },
+  });
+  const restored = mergePersonalBackups(freshLocal, remoteCustom);
+  expect(restored.merged.scorecardLayout?.order[0]).toBe('scores');
+  expect(restored.merged.appearance).toEqual({ theme: 'dark', colorTheme: 'ocean' });
+
+  // 2. Device with explicit local customizations preserves local edits over remote.
+  const customLocal = basePayload({
+    scorecardLayout: applyScorecardPreset('minimal'),
+    appearance: { theme: 'light', colorTheme: 'sunset' },
+  });
+  const keptLocal = mergePersonalBackups(customLocal, remoteCustom);
+  expect(keptLocal.merged.scorecardLayout?.showTeeOrder).toBe(false);
+  expect(keptLocal.merged.appearance).toEqual({ theme: 'light', colorTheme: 'sunset' });
+
+  // 3. Sanitizer handles round-trip and recovers from malformed preferences.
+  const sanitized = sanitizePersonalBackupPayload({
+    ...remoteCustom,
+    appearance: { theme: 'bogus', colorTheme: 'ocean' },
+  });
+  expect(sanitized?.scorecardLayout?.order[0]).toBe('scores');
+  expect(sanitized?.appearance).toEqual({ theme: 'system', colorTheme: 'ocean' });
 });

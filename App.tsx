@@ -259,7 +259,7 @@ function ScorecardShell({
   onLoadedTheme: (pref: ThemePreference) => void;
   onLoadedColorTheme: (id: ColorThemeId) => void;
 }) {
-  const { colors, setPreference, setColorTheme } = useTheme();
+  const { colors, preference, colorTheme, setPreference, setColorTheme } = useTheme();
   const shared = useMemo(() => makeSharedStyles(colors), [colors]);
   const keyboard = useKeyboardMetrics();
   const keyboardHeight = keyboard.height;
@@ -1330,6 +1330,8 @@ function ScorecardShell({
       acePot,
       seasonState,
       puttingState,
+      scorecardLayout,
+      appearance: { theme: preference, colorTheme },
     };
 
     const remote = await personalSyncClient.fetchBackup(activeSession);
@@ -1345,7 +1347,7 @@ function ScorecardShell({
     for (const finished of merged.finishedRounds) {
       await store.saveRound(finished);
     }
-    await Promise.all([
+    const prefWrites: Promise<void>[] = [
       store.setPreference('player_profile_v1', JSON.stringify(merged.profile)),
       store.setPreference('caddy_book_v1', JSON.stringify(merged.caddyBook)),
       store.setPreference('league_priority_holes', JSON.stringify(merged.savedPriorityHoles)),
@@ -1364,7 +1366,17 @@ function ScorecardShell({
         'putting_league_v1',
         JSON.stringify(merged.puttingState ?? createEmptyPuttingLeagueState()),
       ),
-    ]);
+    ];
+    if (merged.scorecardLayout) {
+      prefWrites.push(
+        store.setPreference('scorecard_layout_v1', JSON.stringify(merged.scorecardLayout)),
+      );
+    }
+    if (merged.appearance) {
+      prefWrites.push(store.setPreference('theme', merged.appearance.theme));
+      prefWrites.push(store.setPreference('color_theme', merged.appearance.colorTheme));
+    }
+    await Promise.all(prefWrites);
 
     setCourses(merged.courses);
     setLayouts(merged.layouts);
@@ -1378,6 +1390,13 @@ function ScorecardShell({
     setAcePot(merged.acePot ?? createEmptyAcePotState());
     setSeasonState(merged.seasonState ?? createEmptySeasonLeagueState());
     setPuttingState(merged.puttingState ?? createEmptyPuttingLeagueState());
+    if (merged.scorecardLayout) {
+      setScorecardLayout(merged.scorecardLayout);
+    }
+    if (merged.appearance) {
+      setPreference(merged.appearance.theme);
+      setColorTheme(merged.appearance.colorTheme);
+    }
 
     const saved = await personalSyncClient.saveBackup(activeSession, merged);
     const nextMeta: PersonalSyncMeta = {
@@ -1395,6 +1414,28 @@ function ScorecardShell({
       updatedAt: saved.updatedAt,
       summary: formatPersonalSyncSummary(saved.revision, stats),
     };
+  }
+
+  async function handleDeleteCloudAccount(): Promise<void> {
+    if (!session) throw new Error('Sign in before deleting your cloud account.');
+    if (!cloudClient.deleteAccount) {
+      throw new Error('Cloud account deletion is not supported in this build.');
+    }
+    let activeSession = session;
+    if (activeSession.expiresAt * 1000 < Date.now() + 60_000 && cloudClient.configured) {
+      try {
+        activeSession = await cloudClient.refreshSession(activeSession);
+        await handleSessionChange(activeSession);
+      } catch {
+        /* Proceed with current token; server will report if re-sign-in is required. */
+      }
+    }
+    await cloudClient.deleteAccount(activeSession);
+    if (storeRef.current) {
+      await storeRef.current.setPreference('personal_sync_meta_v1', '').catch(() => undefined);
+    }
+    setPersonalSyncMeta(null);
+    await handleSessionChange(null);
   }
 
   async function handleDownloadCourse(
@@ -1949,6 +1990,7 @@ function ScorecardShell({
                 onSelectColorTheme={handleSelectColorTheme}
                 onSessionChange={handleSessionChange}
                 onSyncPersonalBackup={handleSyncPersonalBackup}
+                onDeleteCloudAccount={handleDeleteCloudAccount}
                 onBack={toggleSettings}
               />
             );
