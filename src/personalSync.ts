@@ -41,7 +41,17 @@ import {
   parseSeasonLeagueState,
   type SeasonLeagueState,
 } from './season';
+import {
+  detectScorecardPreset,
+  parseScorecardLayoutPrefs,
+  type ScorecardLayoutPrefs,
+} from './scorecardLayout';
 import type { AuthSession } from './secureSession';
+
+export type SyncedAppearancePrefs = {
+  theme: 'system' | 'dark' | 'light';
+  colorTheme: 'forest' | 'ocean' | 'sunset' | 'violet' | 'canyon' | 'mono';
+};
 
 export type PersonalBackupPayload = {
   schemaVersion: 1;
@@ -58,6 +68,8 @@ export type PersonalBackupPayload = {
   acePot?: AcePotState;
   seasonState?: SeasonLeagueState;
   puttingState?: PuttingLeagueState;
+  scorecardLayout?: ScorecardLayoutPrefs;
+  appearance?: SyncedAppearancePrefs;
 };
 
 export type RemotePersonalBackup = {
@@ -113,6 +125,33 @@ function countCaddyEntries(book: CaddyBook): number {
     }
   }
   return count;
+}
+
+function parseSyncedAppearance(raw: unknown): SyncedAppearancePrefs | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const theme =
+    obj.theme === 'dark' || obj.theme === 'light' || obj.theme === 'system'
+      ? obj.theme
+      : 'system';
+  const colorTheme =
+    obj.colorTheme === 'forest' ||
+    obj.colorTheme === 'ocean' ||
+    obj.colorTheme === 'sunset' ||
+    obj.colorTheme === 'violet' ||
+    obj.colorTheme === 'canyon' ||
+    obj.colorTheme === 'mono'
+      ? obj.colorTheme
+      : 'forest';
+  return { theme, colorTheme };
+}
+
+function isDefaultAppearance(pref: SyncedAppearancePrefs | undefined): boolean {
+  return !pref || (pref.theme === 'system' && pref.colorTheme === 'forest');
+}
+
+function isDefaultScorecardLayout(pref: ScorecardLayoutPrefs | undefined): boolean {
+  return !pref || detectScorecardPreset(pref) === 'scoreFirst';
 }
 
 export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPayload | null {
@@ -201,6 +240,11 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
     obj.puttingState !== undefined
       ? parsePuttingLeagueState(JSON.stringify(obj.puttingState))
       : createEmptyPuttingLeagueState();
+  const scorecardLayout =
+    obj.scorecardLayout !== undefined
+      ? parseScorecardLayoutPrefs(JSON.stringify(obj.scorecardLayout))
+      : undefined;
+  const appearance = parseSyncedAppearance(obj.appearance);
 
   return {
     schemaVersion: 1,
@@ -217,6 +261,8 @@ export function sanitizePersonalBackupPayload(raw: unknown): PersonalBackupPaylo
     acePot,
     seasonState,
     puttingState,
+    ...(scorecardLayout ? { scorecardLayout } : {}),
+    ...(appearance ? { appearance } : {}),
   };
 }
 
@@ -471,6 +517,17 @@ export function mergePersonalBackups(
     remote.puttingState ?? createEmptyPuttingLeagueState(),
   );
 
+  // 12. Scorecard Layout & Appearance preferences (adopt remote customizations on fresh devices,
+  //     otherwise preserve local edits so deliberate changes push cleanly to the cloud).
+  const mergedScorecardLayout =
+    isDefaultScorecardLayout(local.scorecardLayout) && remote.scorecardLayout
+      ? remote.scorecardLayout
+      : local.scorecardLayout ?? remote.scorecardLayout;
+  const mergedAppearance =
+    isDefaultAppearance(local.appearance) && remote.appearance
+      ? remote.appearance
+      : local.appearance ?? remote.appearance;
+
   return {
     merged: {
       schemaVersion: 1,
@@ -487,6 +544,8 @@ export function mergePersonalBackups(
       acePot: mergedAcePot,
       seasonState: mergedSeasonState,
       puttingState: mergedPuttingState,
+      ...(mergedScorecardLayout ? { scorecardLayout: mergedScorecardLayout } : {}),
+      ...(mergedAppearance ? { appearance: mergedAppearance } : {}),
     },
     stats: {
       addedCourses,

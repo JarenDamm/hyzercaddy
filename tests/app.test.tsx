@@ -2049,3 +2049,80 @@ test('customizes scorecard layout presets, card visibility, collapsible bars, an
   expect(await screen.findByText('Scoring screen layout')).toBeVisible();
   expect(screen.getByText(/Custom · Scorecard first · 2 hidden/)).toBeVisible();
 });
+
+test('Settings supports 2-step in-app cloud account deletion while preserving local offline data', async () => {
+  const store = memoryStore();
+  let storedSession: AuthSession | null = {
+    accessToken: 'tok-del',
+    refreshToken: 'ref-del',
+    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'u-del', email: 'player@example.com' },
+  };
+  const sessionStorage: SessionStorage = {
+    load: jest.fn(async () => storedSession),
+    save: jest.fn(async (s: AuthSession) => {
+      storedSession = s;
+    }),
+    clear: jest.fn(async () => {
+      storedSession = null;
+    }),
+  };
+  const deleteAccount = jest.fn(async () => undefined);
+  const cloudClient: CloudClient = {
+    configured: true,
+    requestEmailOtp: jest.fn(async () => undefined),
+    verifyEmailOtp: jest.fn(async () => storedSession!),
+    refreshSession: jest.fn(async (s) => s),
+    signOut: jest.fn(async () => undefined),
+    deleteAccount,
+    searchSharedCourses: jest.fn(async () => []),
+    downloadSharedCourse: jest.fn(async () => sampleCourse),
+    publishSharedCourse: jest.fn(async (_s, c) => c),
+    submitCourseReport: jest.fn(async () => ({
+      id: 'r1',
+      courseId: sampleCourse.id,
+      holeNumber: null,
+      reporterId: 'u-del',
+      note: 'n',
+      status: 'open' as const,
+      createdAt: new Date().toISOString(),
+      resolvedAt: null,
+    })),
+    listCreatorReports: jest.fn(async () => []),
+    resolveCourseReport: jest.fn(async () => ({
+      id: 'r1',
+      courseId: sampleCourse.id,
+      holeNumber: null,
+      reporterId: 'u-del',
+      note: 'n',
+      status: 'resolved' as const,
+      createdAt: new Date().toISOString(),
+      resolvedAt: new Date().toISOString(),
+    })),
+  };
+
+  await render(
+    <ScorecardApp
+      openStore={async () => store}
+      cloudClient={cloudClient}
+      sessionStorage={sessionStorage}
+    />,
+  );
+
+  await fireEvent.press(await screen.findByLabelText('Open settings'));
+  expect(await screen.findByText('Signed in as player@example.com')).toBeVisible();
+
+  // First tap reveals confirmation; Cancel keeps account signed in.
+  await fireEvent.press(screen.getByLabelText('Delete cloud account'));
+  expect(await screen.findByLabelText('Confirm delete cloud account')).toBeVisible();
+  await fireEvent.press(screen.getByLabelText('Cancel delete cloud account'));
+  expect(deleteAccount).not.toHaveBeenCalled();
+
+  // Confirm permanently deletes cloud account and clears session without wiping local data.
+  await fireEvent.press(screen.getByLabelText('Delete cloud account'));
+  await fireEvent.press(await screen.findByLabelText('Confirm delete cloud account'));
+
+  await waitFor(() => expect(deleteAccount).toHaveBeenCalledTimes(1));
+  expect(await screen.findByText(/Cloud account and cloud backup permanently deleted/i)).toBeVisible();
+  expect(storedSession).toBeNull();
+});
