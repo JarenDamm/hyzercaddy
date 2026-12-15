@@ -527,7 +527,7 @@ export function SettingsScreen({
           </View>
         </View>
         <Text style={shared.caption}>
-          {caddyNoteCount} saved caddy {caddyNoteCount === 1 ? 'note' : 'notes'} · HyzerCaddy v0.1.0
+          {caddyNoteCount} saved caddy {caddyNoteCount === 1 ? 'note' : 'notes'} · HyzerCaddy v0.1.1
         </Text>
         <View style={shared.wrapRow}>
           <Chip
