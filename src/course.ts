@@ -103,6 +103,22 @@ export function normalizeRandomLayoutCode(raw: string): string {
     .slice(0, 12);
 }
 
+export function parseRandomLayoutCode(raw: string): { code: string; locked: boolean } {
+  const trimmed = raw.trim().toUpperCase();
+  const hasLockSuffix = /-L$/i.test(trimmed);
+  const base = hasLockSuffix ? trimmed.slice(0, -2) : trimmed;
+  return {
+    code: normalizeRandomLayoutCode(base),
+    locked: hasLockSuffix,
+  };
+}
+
+export function formatRandomLayoutCode(code: string, locked: boolean): string {
+  const clean = normalizeRandomLayoutCode(code);
+  if (!clean) return '';
+  return locked ? `${clean}-L` : clean;
+}
+
 export function generateRandomLayoutCode(rng: () => number = Math.random): string {
   let out = '';
   for (let i = 0; i < 6; i++) {
@@ -132,11 +148,12 @@ export function createSeededRng(seed: string): () => number {
 // Deterministically rolls one playable (tee, basket) combo per hole from a short layout code.
 // Uses hole index & playable combo order (never internal UUIDs), so separate cards on QR-shared
 // or cloud-downloaded copies of the same course always get the exact same random layout offline.
+// A trailing "-L" suffix (e.g. K7M3P9-L) rolls the exact same holes and flags the layout locked.
 export function rollCourseLayoutFromCode(
   course: Course,
   rawCode: string,
-): { code: string; selections: RolledHoleSelection[] } {
-  const code = normalizeRandomLayoutCode(rawCode);
+): { code: string; locked: boolean; selections: RolledHoleSelection[] } {
+  const { code, locked } = parseRandomLayoutCode(rawCode);
   if (code.length < 3) {
     throw new Error('Enter a layout code with at least 3 letters or numbers.');
   }
@@ -158,7 +175,7 @@ export function rollCourseLayoutFromCode(
       par: resolveCombinationPar(hole, picked.tee.id, picked.basket.id),
     });
   }
-  return { code, selections };
+  return { code, locked, selections };
 }
 
 export function resolveCombinationPar(hole: Pick<CourseHole, 'defaultPar' | 'parOverrides'>, teeId: string, basketId: string): number {

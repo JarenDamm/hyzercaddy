@@ -3,8 +3,8 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import {
   countCourseRandomLayouts,
   formatCombinationCount,
+  formatRandomLayoutCode,
   generateRandomLayoutCode,
-  normalizeRandomLayoutCode,
   playableCombinationsForHole,
   resolveCombinationPar,
   rollCourseLayoutFromCode,
@@ -43,6 +43,7 @@ export type StartRoundPayload = {
   trackStats?: boolean;
   randomLayoutCode?: string;
   preRolledSelections?: PreRolledHoleInput[];
+  layoutLocked?: boolean;
 };
 
 type Props = {
@@ -83,6 +84,7 @@ export function RoundSetupScreen({
   const [selection, setSelection] = useState<Selection>({ kind: 'random' });
   const [preRollCode, setPreRollCode] = useState<string | null>(null);
   const [preRolled, setPreRolled] = useState<RolledHoleSelection[] | null>(null);
+  const [lockPreRoll, setLockPreRoll] = useState(false);
   const [codeInput, setCodeInput] = useState('');
   const [codeError, setCodeError] = useState('');
   const [savedPreRollNotice, setSavedPreRollNotice] = useState('');
@@ -136,7 +138,10 @@ export function RoundSetupScreen({
       const rolled = rollCourseLayoutFromCode(course, targetCode);
       setPreRollCode(rolled.code);
       setPreRolled(rolled.selections);
-      if (customCode) setCodeInput('');
+      if (customCode) {
+        setLockPreRoll(rolled.locked);
+        setCodeInput('');
+      }
     } catch (error) {
       setCodeError((error as Error).message);
     }
@@ -374,6 +379,7 @@ export function RoundSetupScreen({
         {
           ...payload,
           ...(preRollCode ? { randomLayoutCode: preRollCode } : {}),
+          ...(lockPreRoll ? { layoutLocked: true } : {}),
           preRolledSelections: activeSelections.map((sel) => ({
             holeId: sel.holeId,
             teeId: sel.tee.id,
@@ -470,12 +476,20 @@ export function RoundSetupScreen({
             <View style={shared.rowBetween}>
               <View style={shared.flex}>
                 <Text style={shared.eyebrow}>
-                  {preRollCode ? `SHARED LAYOUT CODE · #${preRollCode}` : 'CUSTOM PRE-ROLLED LAYOUT'}
+                  {preRollCode
+                    ? `SHARED LAYOUT CODE · #${formatRandomLayoutCode(preRollCode, lockPreRoll)}`
+                    : lockPreRoll
+                      ? 'LOCKED PRE-ROLLED LAYOUT'
+                      : 'CUSTOM PRE-ROLLED LAYOUT'}
                 </Text>
                 <Text style={shared.caption}>
                   {preRollCode
-                    ? 'Other cards can enter this code offline to play the exact same random layout. You can still re-roll or override holes during play.'
-                    : 'Individual hole tweaked — you can still re-roll all to generate a fresh shareable code.'}
+                    ? lockPreRoll
+                      ? 'Locked: other cards entering this -L code get the exact same layout and cannot re-roll or override holes.'
+                      : 'Other cards can enter this code offline to play the exact same random layout. You can still re-roll or override holes during play.'
+                    : lockPreRoll
+                      ? 'Locked: players cannot re-roll or change holes once the round starts.'
+                      : 'Individual hole tweaked — you can still re-roll all to generate a fresh shareable code.'}
                 </Text>
               </View>
               <Action
@@ -488,10 +502,20 @@ export function RoundSetupScreen({
               />
             </View>
 
+            <View style={shared.wrapRow}>
+              <Chip
+                label={lockPreRoll ? '🔒 Layout locked ✓' : 'Lock layout for all cards'}
+                accessibilityLabel="Lock shared random layout"
+                selected={lockPreRoll}
+                disabled={locked}
+                onPress={() => setLockPreRoll((v) => !v)}
+              />
+            </View>
+
             <View style={shared.row}>
               <TextInput
                 accessibilityLabel="Shared random layout code"
-                placeholder="Enter another card's code (e.g. K7M3P9)"
+                placeholder="Enter another card's code (e.g. K7M3P9-L)"
                 placeholderTextColor={colors.muted}
                 autoCapitalize="characters"
                 autoCorrect={false}
@@ -499,7 +523,7 @@ export function RoundSetupScreen({
                 editable={!locked}
                 style={shared.input}
                 onChangeText={(text) => {
-                  setCodeInput(normalizeRandomLayoutCode(text));
+                  setCodeInput(text.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 14));
                   setCodeError('');
                 }}
                 onSubmitEditing={() => {
@@ -511,7 +535,7 @@ export function RoundSetupScreen({
                 accessibilityLabel="Apply shared random layout code"
                 variant="secondary"
                 compact
-                disabled={locked || codeInput.trim().length < 3}
+                disabled={locked || codeInput.replace(/-/g, '').trim().length < 3}
                 onPress={() => rollFreshPreRollLayout(codeInput)}
               />
             </View>
@@ -538,7 +562,7 @@ export function RoundSetupScreen({
                       {sel.tee.label} → {sel.basket.label}
                     </Text>
                     <Text style={[styles.preRollPar, { color: colors.muted }]}>Par {sel.par}</Text>
-                    {canSwap && (
+                    {canSwap && !lockPreRoll && (
                       <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={`Reroll pre-rolled hole ${sel.holeNumber}`}
