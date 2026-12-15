@@ -53,8 +53,18 @@ export function ScorecardGridModal({
                   : ''}
               </Text>
 
-              <ScrollView horizontal showsHorizontalScrollIndicator>
-                <View style={styles.table}>
+              <ScrollView
+                style={styles.verticalScroll}
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+              >
+                <ScrollView
+                  horizontal
+                  nestedScrollEnabled
+                  showsHorizontalScrollIndicator
+                  contentContainerStyle={styles.tableScrollContent}
+                >
+                  <View style={styles.table}>
                   {/* Hole Header Row */}
                   <View style={[styles.row, { borderBottomColor: colors.border }]}>
                     <View style={styles.nameCell}>
@@ -184,7 +194,8 @@ export function ScorecardGridModal({
                       </View>
                     );
                   })}
-                </View>
+                  </View>
+                </ScrollView>
               </ScrollView>
 
               {/* Color Legend */}
@@ -216,10 +227,13 @@ const styles = StyleSheet.create({
     padding: 18,
     gap: 12,
     maxWidth: 660,
+    maxHeight: '90%',
     width: '100%',
     alignSelf: 'center',
   },
-  table: { minWidth: '100%' },
+  verticalScroll: { flexGrow: 0 },
+  tableScrollContent: { flexGrow: 1 },
+  table: { flexGrow: 1 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
