@@ -70,7 +70,12 @@ export function BottomTabBar({
               ]}
             >
               <Text style={[styles.icon, { color }]}>{item.icon}</Text>
-              <Text numberOfLines={1} style={[styles.label, { color, fontWeight: active ? '800' : '600' }]}>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.78}
+                style={[styles.label, { color, fontWeight: active ? '800' : '600' }]}
+              >
                 {item.label}
               </Text>
             </View>
@@ -85,25 +90,26 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    paddingHorizontal: 10,
+    paddingHorizontal: 6,
     paddingVertical: 8,
-    gap: 6,
+    gap: 4,
   },
   tab: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 48,
   },
   pill: {
+    width: '100%',
     flexDirection: 'column',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
     paddingVertical: 6,
     borderRadius: 12,
-    minWidth: 54,
   },
   icon: { fontSize: 13 },
   label: { fontSize: 11 },

@@ -1,4 +1,5 @@
 import {
+  cloneCourse,
   comboKey,
   createCourseDraft,
   resolveCombinationDistance,
@@ -115,4 +116,19 @@ test('bundles and remaps predefined layouts cleanly inside HC1 QR codes', () => 
   const longsH1 = bundle.layouts[1]!.holes[0]!;
   expect(longsH1.teeId).toBe(h1.tees[h1.tees.length - 1]!.id);
   expect(longsH1.basketId).toBe(h1.baskets[h1.baskets.length - 1]!.id);
+});
+
+test('HC1 QR course transfer preserves unplayable tee-to-basket combinations', () => {
+  const course = cloneCourse(sampleCourse);
+  delete course.sample;
+  const h1 = course.holes[0]!;
+  h1.disabledCombinations = [comboKey(h1.tees[1]!.id, h1.baskets[0]!.id)]; // Long -> Short unplayable
+
+  const encoded = encodeCourseTransfer(course);
+  let seq = 0;
+  const decoded = decodeCourseTransferBundle(encoded.code, () => `qr-up-${++seq}`);
+  const importedH1 = decoded.course.holes[0]!;
+  expect(importedH1.disabledCombinations).toEqual([
+    comboKey(importedH1.tees[1]!.id, importedH1.baskets[0]!.id),
+  ]);
 });

@@ -2126,3 +2126,50 @@ test('Settings supports 2-step in-app cloud account deletion while preserving lo
   expect(await screen.findByText(/Cloud account and cloud backup permanently deleted/i)).toBeVisible();
   expect(storedSession).toBeNull();
 });
+
+test('marks tee-to-basket combinations unplayable in Course Editor and enforces them in Caddy Book and Scorecard', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `up-ui-${++id}`} />);
+
+  // Create a 1-hole course with Short/Long tees & Short/Long baskets; disable Short->Long and Long->Short.
+  await fireEvent.press(await screen.findByLabelText('Courses'));
+  await fireEvent.press(await screen.findByLabelText('+ New course'));
+  await fireEvent.changeText(await screen.findByLabelText('Course name'), 'Split Fairway Park');
+  await fireEvent.changeText(screen.getByLabelText('Custom hole count'), '1');
+  await fireEvent.press(screen.getByLabelText('Set count'));
+  await fireEvent.press(screen.getByLabelText('Next: Configure holes'));
+
+  await fireEvent.press(await screen.findByLabelText('Preset: Short/Long'));
+  expect(await screen.findByText('4/4 playable')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Toggle playability for Short to Long'));
+  await fireEvent.press(screen.getByLabelText('Toggle playability for Long to Short'));
+  expect(await screen.findByText('2/4 playable')).toBeVisible();
+
+  await fireEvent.press(screen.getByLabelText('Review & save'));
+  await fireEvent.press(screen.getByLabelText('Save course'));
+
+  // Caddy Book only shows the 2 playable combinations (Short -> Short & Long -> Long).
+  await fireEvent.press(await screen.findByLabelText('Caddy book for Split Fairway Park'));
+  expect(await screen.findByLabelText('Caddy combo Short → Short')).toBeVisible();
+  expect(screen.getByLabelText('Caddy combo Long → Long')).toBeVisible();
+  expect(screen.queryByLabelText('Caddy combo Short → Long')).toBeNull();
+  expect(screen.queryByLabelText('Caddy combo Long → Short')).toBeNull();
+
+  // Start a Fixed round -> opens on Short -> Short; Manual picker disables Short->Long and auto-switches basket when choosing Long tee.
+  await fireEvent.press(screen.getByLabelText('Back to courses'));
+  const playButtons = await screen.findAllByLabelText('Play course');
+  await fireEvent.press(playButtons[playButtons.length - 1]!);
+  await fireEvent.press(await screen.findByLabelText('Fixed layout'));
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Start fixed round'));
+
+  await fireEvent.press(await screen.findByLabelText('Pick manually'));
+  expect(await screen.findByLabelText('Manual basket Long (unplayable)')).toBeDisabled();
+  await fireEvent.press(screen.getByLabelText('Manual tee Long'));
+  expect(await screen.findByLabelText('Manual basket Short (unplayable)')).toBeDisabled();
+  await fireEvent.press(screen.getByLabelText('Apply manual selection'));
+  expect(await screen.findByLabelText('Target Long to Long, tap to pick manually')).toBeVisible();
+});

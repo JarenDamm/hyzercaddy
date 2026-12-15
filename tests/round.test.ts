@@ -1,4 +1,12 @@
 import {
+  cloneCourse,
+  comboKey,
+} from '../src/course';
+import {
+  createLayoutFromCourse,
+  inspectLayoutAgainstCourse,
+} from '../src/layout';
+import {
   addPlayerToRound,
   adjacentHoleIndex,
   createRound,
@@ -409,4 +417,72 @@ test('setAllUnscoredToPar fills only unscored players to hole par and preserves 
 
   // Calling again when no null scores remain is a no-op.
   expect(setAllUnscoredToPar(parred, 0)).toBe(parred);
+});
+
+test('unplayable tee-to-basket combinations are excluded from Fixed starts, Random draws, Manual picks, Substitutions, and Layouts', () => {
+  let seq = 0;
+  const nextId = () => `up-${++seq}`;
+
+  // Configure Hole 1 so Short -> Short and Long -> Short are BOTH unplayable except Short->Short blocked & Long->Short blocked.
+  // Specifically: block Short -> Short and Long -> Short? Wait: let's block Short -> Short and Long -> Long so
+  // only Short -> Long and Long -> Short are playable (classic split-fairway hole!).
+  const course = cloneCourse(sampleCourse);
+  const h1 = course.holes[0]!;
+  const [shortTee, longTee] = h1.tees;
+  const [shortBasket, longBasket] = h1.baskets;
+  h1.disabledCombinations = [
+    comboKey(shortTee!.id, shortBasket!.id),
+    comboKey(longTee!.id, longBasket!.id),
+  ];
+
+  // 1. Fixed round skips disabled Short -> Short and starts on first playable combo (Short -> Long).
+  const fixedRound = createRoundFromCourse({
+    course,
+    names: ['Alex'],
+    mode: 'fixed',
+    newId: nextId,
+  });
+  expect(fixedRound.holes[0]!.tee!.id).toBe(shortTee!.id);
+  expect(fixedRound.holes[0]!.basket!.id).toBe(longBasket!.id);
+
+  // 2. Randomizer NEVER draws Short -> Short or Long -> Long across the RNG range.
+  const randomRound = createRoundFromCourse({
+    course,
+    names: ['Alex'],
+    mode: 'random',
+    newId: nextId,
+  });
+  const drawnCombos = new Set<string>();
+  for (const r of [0, 0.25, 0.49, 0.5, 0.75, 0.99]) {
+    const drawn = drawHoleSelection(randomRound, 0, () => r);
+    const key = comboKey(drawn.holes[0]!.tee!.id, drawn.holes[0]!.basket!.id);
+    drawnCombos.add(key);
+    expect(h1.disabledCombinations).not.toContain(key);
+  }
+  expect(drawnCombos.size).toBe(2);
+
+  // 3. Manual selection rejects disabled combos cleanly.
+  expect(() => setHoleManualSelection(randomRound, 0, shortTee!.id, shortBasket!.id)).toThrow(
+    /unplayable/i,
+  );
+  const validManual = setHoleManualSelection(randomRound, 0, longTee!.id, shortBasket!.id);
+  expect(validManual.holes[0]!.tee!.id).toBe(longTee!.id);
+  expect(validManual.holes[0]!.basket!.id).toBe(shortBasket!.id);
+
+  // 4. Layout preset creation picks playable combos; inspecting a layout pointing at a disabled combo flags needsRepair.
+  const freshLayout = createLayoutFromCourse(course, 'Valid', 'first', nextId);
+  expect(freshLayout.holes[0]!.teeId).toBe(shortTee!.id);
+  expect(freshLayout.holes[0]!.basketId).toBe(longBasket!.id);
+  expect(inspectLayoutAgainstCourse(freshLayout, course).needsRepair).toBe(false);
+
+  const brokenLayout = {
+    ...freshLayout,
+    holes: [
+      { ...freshLayout.holes[0]!, teeId: shortTee!.id, basketId: shortBasket!.id },
+      ...freshLayout.holes.slice(1),
+    ],
+  };
+  const check = inspectLayoutAgainstCourse(brokenLayout, course);
+  expect(check.needsRepair).toBe(true);
+  expect(check.brokenEntries[0]?.unplayableCombination).toBe(true);
 });

@@ -586,6 +586,8 @@ export function SegmentedControl<T extends string>({
           >
             <Text
               numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.78}
               style={[
                 styles.segmentText,
                 { color: active ? colors.text : colors.muted, fontWeight: active ? '700' : '600' },
@@ -619,7 +621,7 @@ export function relativeTone(colors: ThemeColors, relative: number) {
 export function makeSharedStyles(colors: ThemeColors) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.bg },
-    flex: { flex: 1 },
+    flex: { flex: 1, minWidth: 0 },
     page: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 28, gap: 14, maxWidth: 680, width: '100%', alignSelf: 'center' },
     center: { flex: 1, justifyContent: 'center', padding: 28, gap: 18 },
     header: {
@@ -659,9 +661,15 @@ export function makeSharedStyles(colors: ThemeColors) {
       gap: 11,
     },
     sectionTitle: { color: colors.text, fontSize: 17, fontWeight: '700', letterSpacing: -0.2 },
-    rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+    rowBetween: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+    },
     row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    wrapRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    wrapRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
     input: {
       flex: 1,
       minHeight: 46,
@@ -698,8 +706,9 @@ export function makeSharedStyles(colors: ThemeColors) {
 const styles = StyleSheet.create({
   button: {
     minHeight: 46,
+    maxWidth: '100%',
     paddingVertical: 12,
-    paddingHorizontal: 15,
+    paddingHorizontal: 14,
     borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
@@ -707,21 +716,22 @@ const styles = StyleSheet.create({
   buttonCompact: {
     minHeight: 38,
     paddingVertical: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 11,
     borderRadius: 10,
   },
-  buttonText: { fontWeight: '700', fontSize: 14, textAlign: 'center' },
+  buttonText: { fontWeight: '700', fontSize: 14, textAlign: 'center', flexShrink: 1 },
   buttonTextCompact: { fontSize: 13 },
   chip: {
     minHeight: 38,
-    paddingHorizontal: 13,
+    maxWidth: '100%',
+    paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 999,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  chipText: { fontSize: 13, fontWeight: '700' },
+  chipText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
   segmentTrack: {
     flexDirection: 'row',
     padding: 4,
@@ -731,11 +741,12 @@ const styles = StyleSheet.create({
   },
   segmentItem: {
     flex: 1,
+    minWidth: 0,
     minHeight: 38,
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 4,
   },
   segmentText: { fontSize: 13 },
   dim: { opacity: 0.42 },

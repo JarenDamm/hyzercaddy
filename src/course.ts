@@ -19,6 +19,7 @@ export type CourseHole = {
   parOverrides: Record<string, number>;
   distanceOverrides?: Record<string, number>;
   elevationOverrides?: Record<string, HoleElevation>;
+  disabledCombinations?: string[];
   obNotes: string;
   playProcedure: string;
   notes: string;
@@ -54,6 +55,34 @@ export type CourseReadiness = {
 
 export function comboKey(teeId: string, basketId: string): string {
   return `${teeId}:${basketId}`;
+}
+
+export function isCombinationPlayable(
+  hole: Pick<CourseHole, 'disabledCombinations'>,
+  teeId: string,
+  basketId: string,
+): boolean {
+  if (!hole.disabledCombinations || hole.disabledCombinations.length === 0) return true;
+  return !hole.disabledCombinations.includes(comboKey(teeId, basketId));
+}
+
+export function playableCombinationsForHole(
+  hole: Pick<CourseHole, 'tees' | 'baskets' | 'disabledCombinations'>,
+  allowedBasketIds?: readonly string[],
+): { tee: Position; basket: Position }[] {
+  const allowedSet = allowedBasketIds ? new Set(allowedBasketIds) : null;
+  const baskets = allowedSet
+    ? hole.baskets.filter((b) => allowedSet.has(b.id))
+    : hole.baskets;
+  const result: { tee: Position; basket: Position }[] = [];
+  for (const tee of hole.tees) {
+    for (const basket of baskets) {
+      if (isCombinationPlayable(hole, tee.id, basket.id)) {
+        result.push({ tee, basket });
+      }
+    }
+  }
+  return result;
 }
 
 export function resolveCombinationPar(hole: Pick<CourseHole, 'defaultPar' | 'parOverrides'>, teeId: string, basketId: string): number {
@@ -123,7 +152,8 @@ export function isHoleReady(hole: CourseHole): boolean {
     hole.tees.length >= 1 &&
     hole.tees.every((tee) => tee.label.trim().length > 0) &&
     hole.baskets.length >= 1 &&
-    hole.baskets.every((basket) => basket.label.trim().length > 0)
+    hole.baskets.every((basket) => basket.label.trim().length > 0) &&
+    playableCombinationsForHole(hole).length >= 1
   );
 }
 
@@ -140,6 +170,7 @@ export function hasHoleContent(hole: CourseHole): boolean {
     (hole.defaultElevation !== undefined && hole.defaultElevation !== null) ||
     Object.keys(hole.distanceOverrides ?? {}).length > 0 ||
     Object.keys(hole.elevationOverrides ?? {}).length > 0 ||
+    (hole.disabledCombinations?.length ?? 0) > 0 ||
     hole.defaultPar !== 3 ||
     hole.movableBaskets
   );
@@ -171,15 +202,26 @@ export function courseReadiness(course: Course): CourseReadiness {
   };
 }
 
-// Calculates exact number of unique full-course random layouts (product of tees x baskets per hole)
+// Calculates exact number of unique full-course random layouts (product of playable combos per hole)
 // using BigInt so 18+ hole courses with many tees/baskets never overflow Number.MAX_SAFE_INTEGER.
 export function countCourseRandomLayouts(
-  holes: readonly { tees: readonly unknown[]; baskets: readonly unknown[] }[],
+  holes: readonly {
+    tees: readonly unknown[];
+    baskets: readonly unknown[];
+    disabledCombinations?: readonly string[];
+  }[],
 ): bigint {
   if (holes.length === 0) return 0n;
   let total = 1n;
   for (const hole of holes) {
-    const combos = BigInt(hole.tees.length) * BigInt(hole.baskets.length);
+    const combos =
+      hole.disabledCombinations && hole.disabledCombinations.length > 0
+        ? BigInt(
+            playableCombinationsForHole(
+              hole as Pick<CourseHole, 'tees' | 'baskets' | 'disabledCombinations'>,
+            ).length,
+          )
+        : BigInt(hole.tees.length) * BigInt(hole.baskets.length);
     if (combos === 0n) return 0n;
     total *= combos;
   }
@@ -344,11 +386,21 @@ export function pruneInvalidParOverrides(hole: CourseHole): CourseHole {
       cleanedElevations[key] = elev;
     }
   }
+  const cleanedDisabled = Array.from(
+    new Set(
+      (hole.disabledCombinations ?? []).filter((key) => {
+        const [teeId, basketId] = key.split(':');
+        return Boolean(teeId && basketId && teeIds.has(teeId) && basketIds.has(basketId));
+      }),
+    ),
+  );
   const next: CourseHole = { ...hole, parOverrides: cleaned };
   if (Object.keys(cleanedDistances).length > 0) next.distanceOverrides = cleanedDistances;
   else delete next.distanceOverrides;
   if (Object.keys(cleanedElevations).length > 0) next.elevationOverrides = cleanedElevations;
   else delete next.elevationOverrides;
+  if (cleanedDisabled.length > 0) next.disabledCombinations = cleanedDisabled;
+  else delete next.disabledCombinations;
   return next;
 }
 
@@ -362,6 +414,9 @@ export function cloneCourse(course: Course): Course {
       parOverrides: { ...hole.parOverrides },
       ...(hole.distanceOverrides ? { distanceOverrides: { ...hole.distanceOverrides } } : {}),
       ...(hole.elevationOverrides ? { elevationOverrides: { ...hole.elevationOverrides } } : {}),
+      ...(hole.disabledCombinations && hole.disabledCombinations.length > 0
+        ? { disabledCombinations: [...hole.disabledCombinations] }
+        : {}),
     })),
   };
 }
@@ -580,6 +635,24 @@ export function decodeCourse(json: string): Course {
         normalized.elevationOverrides = cleanElevOverrides;
       } else {
         delete normalized.elevationOverrides;
+      }
+      const teeIdSet = new Set(hole.tees.map((t) => t.id));
+      const basketIdSet = new Set(hole.baskets.map((b) => b.id));
+      const cleanDisabled = Array.isArray(hole.disabledCombinations)
+        ? Array.from(
+            new Set(
+              hole.disabledCombinations.filter((k): k is string => {
+                if (typeof k !== 'string') return false;
+                const [tId, bId] = k.split(':');
+                return Boolean(tId && bId && teeIdSet.has(tId) && basketIdSet.has(bId));
+              }),
+            ),
+          )
+        : [];
+      if (cleanDisabled.length > 0) {
+        normalized.disabledCombinations = cleanDisabled;
+      } else {
+        delete normalized.disabledCombinations;
       }
       return normalized;
     }),

@@ -26,6 +26,8 @@ import {
   countCourseRandomLayouts,
   formatCombinationCount,
   formatDistanceAndElevation,
+  isCombinationPlayable,
+  playableCombinationsForHole,
   resolveCombinationDistance,
   resolveCombinationElevation,
   resolveCombinationPar,
@@ -213,21 +215,27 @@ export function ScorecardScreen({
       setManualState(null);
       return;
     }
-    const teeId = hole!.tee?.id ?? hole!.tees[0]!.id;
-    const basketId =
-      hole!.basket?.id ??
-      hole!.baskets.find((b) => hole!.availableBasketIds.includes(b.id))?.id ??
-      hole!.baskets[0]!.id;
+    const playable = playableCombinationsForHole(hole!);
+    const currentIsPlayable =
+      hole!.tee && hole!.basket && isCombinationPlayable(hole!, hole!.tee.id, hole!.basket.id);
+    const preferredAvailable = playable.find((c) => hole!.availableBasketIds.includes(c.basket.id));
+    const fallbackPair = preferredAvailable ?? playable[0];
+    const teeId = currentIsPlayable ? hole!.tee!.id : fallbackPair?.tee.id ?? hole!.tees[0]!.id;
+    const basketId = currentIsPlayable
+      ? hole!.basket!.id
+      : fallbackPair?.basket.id ?? hole!.baskets[0]!.id;
     const par = resolveCombinationPar(hole!, teeId, basketId);
     setSubState(null);
     setManualState({ teeId, basketId, par });
   }
   const availableCount = hole.availableBasketIds.length;
-  const holeComboCount = hole.tees.length * availableCount;
+  const playableAvailableCombos = playableCombinationsForHole(hole, hole.availableBasketIds);
+  const holeComboCount = playableAvailableCombos.length;
   const roundRandomLayouts = countCourseRandomLayouts(
     round.holes.map((h) => ({
       tees: h.tees,
       baskets: h.baskets.filter((b) => h.availableBasketIds.includes(b.id)),
+      disabledCombinations: h.disabledCombinations,
     })),
   );
   const editedPlayer = round.players.find((player) => player.id === editor?.playerId);
@@ -709,7 +717,7 @@ export function ScorecardScreen({
                       label="Reroll hole"
                       variant="amber"
                       compact
-                      disabled={locked || availableCount === 0}
+                      disabled={locked || holeComboCount === 0}
                       onPress={() =>
                         safeUpdate(
                           () => drawHoleSelection(round, round.currentHole, rng),
@@ -736,32 +744,38 @@ export function ScorecardScreen({
             )}
 
             {round.mode === 'fixed' && (canSubstitute || canPickManually) && (
-              <View style={shared.row}>
+              <View style={shared.wrapRow}>
                 {canSubstitute && (
-                  <View style={shared.flex}>
-                    <Action
-                      label={
-                        subState
-                          ? 'Close substitution'
-                          : hole.substituted
-                            ? 'Change substituted basket'
-                            : 'Basket empty? Substitute'
+                  <Action
+                    label={
+                      subState
+                        ? 'Close substitution'
+                        : hole.substituted
+                          ? 'Change substituted basket'
+                          : 'Basket empty? Substitute'
+                    }
+                    variant="amber"
+                    compact
+                    disabled={locked}
+                    onPress={() => {
+                      setManualState(null);
+                      if (subState) {
+                        setSubState(null);
+                      } else {
+                        const alternate =
+                          hole.baskets.find(
+                            (b) =>
+                              b.id !== hole.basket?.id &&
+                              (!hole.tee || isCombinationPlayable(hole, hole.tee.id, b.id)),
+                          ) ??
+                          hole.baskets.find(
+                            (b) => !hole.tee || isCombinationPlayable(hole, hole.tee.id, b.id),
+                          ) ??
+                          hole.baskets[0]!;
+                        setSubState({ basketId: alternate.id, par: hole.par });
                       }
-                      variant="amber"
-                      compact
-                      disabled={locked}
-                      onPress={() => {
-                        setManualState(null);
-                        if (subState) {
-                          setSubState(null);
-                        } else {
-                          const alternate =
-                            hole.baskets.find((b) => b.id !== hole.basket?.id) ?? hole.baskets[0]!;
-                          setSubState({ basketId: alternate.id, par: hole.par });
-                        }
-                      }}
-                    />
-                  </View>
+                    }}
+                  />
                 )}
                 {canPickManually && (
                   <Action
@@ -778,12 +792,14 @@ export function ScorecardScreen({
         ) : (
           <>
             <Text style={shared.heroBody}>
-              {availableCount > 0
-                ? `${hole.tees.length} ${hole.tees.length === 1 ? 'tee' : 'tees'} × ${availableCount} available ${availableCount === 1 ? 'basket' : 'baskets'} (${holeComboCount} on this hole${roundRandomLayouts > 0n ? ` · ${formatCombinationCount(roundRandomLayouts)} course layouts` : ''})`
-                : 'No baskets are marked installed on this hole.'}
+              {availableCount === 0
+                ? 'No baskets are marked installed on this hole.'
+                : holeComboCount === 0
+                  ? 'No playable tee → basket combinations match the installed baskets.'
+                  : `${hole.tees.length} ${hole.tees.length === 1 ? 'tee' : 'tees'} × ${availableCount} available ${availableCount === 1 ? 'basket' : 'baskets'} (${holeComboCount} playable on this hole${roundRandomLayouts > 0n ? ` · ${formatCombinationCount(roundRandomLayouts)} course layouts` : ''})`}
             </Text>
-            {availableCount > 0 ? (
-              <View style={shared.row}>
+            {holeComboCount > 0 ? (
+              <View style={shared.wrapRow}>
                 <View style={shared.flex}>
                   <Action
                     label="Randomize hole"
@@ -828,46 +844,58 @@ export function ScorecardScreen({
 
           <Text style={[styles.availTitle, { color: colors.text }]}>Tee</Text>
           <View style={shared.wrapRow}>
-            {hole.tees.map((tee) => (
-              <Chip
-                key={tee.id}
-                label={`Manual tee ${tee.label}`}
-                selected={manualState.teeId === tee.id}
-                disabled={locked}
-                onPress={() =>
-                  setManualState((current) => {
-                    if (!current) return null;
-                    return {
-                      ...current,
-                      teeId: tee.id,
-                      par: resolveCombinationPar(hole, tee.id, current.basketId),
-                    };
-                  })
-                }
-              />
-            ))}
+            {hole.tees.map((tee) => {
+              const playableBaskets = hole.baskets.filter((b) =>
+                isCombinationPlayable(hole, tee.id, b.id),
+              );
+              return (
+                <Chip
+                  key={tee.id}
+                  label={`Manual tee ${tee.label}${playableBaskets.length === 0 ? ' (unplayable)' : ''}`}
+                  selected={manualState.teeId === tee.id}
+                  disabled={locked || playableBaskets.length === 0}
+                  onPress={() =>
+                    setManualState((current) => {
+                      if (!current) return null;
+                      const nextBasketId = isCombinationPlayable(hole, tee.id, current.basketId)
+                        ? current.basketId
+                        : playableBaskets[0]?.id ?? current.basketId;
+                      return {
+                        ...current,
+                        teeId: tee.id,
+                        basketId: nextBasketId,
+                        par: resolveCombinationPar(hole, tee.id, nextBasketId),
+                      };
+                    })
+                  }
+                />
+              );
+            })}
           </View>
 
           <Text style={[styles.availTitle, { color: colors.text }]}>Basket</Text>
           <View style={shared.wrapRow}>
-            {hole.baskets.map((basket) => (
-              <Chip
-                key={basket.id}
-                label={`Manual basket ${basket.label}`}
-                selected={manualState.basketId === basket.id}
-                disabled={locked}
-                onPress={() =>
-                  setManualState((current) => {
-                    if (!current) return null;
-                    return {
-                      ...current,
-                      basketId: basket.id,
-                      par: resolveCombinationPar(hole, current.teeId, basket.id),
-                    };
-                  })
-                }
-              />
-            ))}
+            {hole.baskets.map((basket) => {
+              const playable = isCombinationPlayable(hole, manualState.teeId, basket.id);
+              return (
+                <Chip
+                  key={basket.id}
+                  label={`Manual basket ${basket.label}${!playable ? ' (unplayable)' : ''}`}
+                  selected={manualState.basketId === basket.id}
+                  disabled={locked || !playable}
+                  onPress={() =>
+                    setManualState((current) => {
+                      if (!current) return null;
+                      return {
+                        ...current,
+                        basketId: basket.id,
+                        par: resolveCombinationPar(hole, current.teeId, basket.id),
+                      };
+                    })
+                  }
+                />
+              );
+            })}
           </View>
 
           <View style={shared.rowBetween}>
@@ -945,15 +973,18 @@ export function ScorecardScreen({
             Applies to this round only; your saved layout stays unchanged.
           </Text>
           <View style={shared.wrapRow}>
-            {hole.baskets.map((basket) => (
-              <Chip
-                key={basket.id}
-                label={`Substitute basket ${basket.label}`}
-                selected={subState.basketId === basket.id}
-                disabled={locked}
-                onPress={() => setSubState((current) => current && { ...current, basketId: basket.id })}
-              />
-            ))}
+            {hole.baskets.map((basket) => {
+              const playable = isCombinationPlayable(hole, hole.tee!.id, basket.id);
+              return (
+                <Chip
+                  key={basket.id}
+                  label={`Substitute basket ${basket.label}${!playable ? ' (unplayable)' : ''}`}
+                  selected={subState.basketId === basket.id}
+                  disabled={locked || !playable}
+                  onPress={() => setSubState((current) => current && { ...current, basketId: basket.id })}
+                />
+              );
+            })}
           </View>
           <View style={shared.rowBetween}>
             <View style={shared.flex}>
@@ -1414,55 +1445,55 @@ export function ScorecardScreen({
           <>
             {/* Scorecard Section Header */}
             <View style={shared.rowBetween}>
-              <View>
+              <View style={shared.flex}>
                 <Text style={shared.sectionTitle}>Scorecard</Text>
                 <Text accessibilityLiveRegion="polite" style={shared.caption}>
                   {busy ? 'Saving…' : hasPending ? 'Not saved' : 'Saved on this device'}
                 </Text>
               </View>
-              <View style={shared.wrapRow}>
-                {hasSelection && !hole.groupSkipped && unscoredCount > 0 && (
-                  <Chip
-                    label={unscoredCount === round.players.length ? 'All Par' : 'Rest Par'}
-                    accessibilityLabel="Set all unscored players to par"
-                    disabled={locked}
-                    onPress={() => safeUpdate(() => setAllUnscoredToPar(round, round.currentHole))}
-                  />
-                )}
-                {!liveLink && (
-                  <Chip
-                    label="Players"
-                    accessibilityLabel="Manage card players"
-                    disabled={locked}
-                    onPress={() => {
-                      setPlayerModalError('');
-                      setRenamingPlayer(null);
-                      setSkipPriorForLate(playPos > 0);
-                      setShowPlayersModal(true);
-                    }}
-                  />
-                )}
+              <Action
+                label="Full grid"
+                variant="secondary"
+                compact
+                disabled={locked}
+                onPress={() => setShowGrid(true)}
+              />
+            </View>
+            <View style={shared.wrapRow}>
+              {hasSelection && !hole.groupSkipped && unscoredCount > 0 && (
                 <Chip
-                  label={round.trackStats ? 'Stats ✓' : 'Stats'}
-                  accessibilityLabel="Toggle throw and putting stats"
-                  selected={Boolean(round.trackStats)}
+                  label={unscoredCount === round.players.length ? 'All Par' : 'Rest Par'}
+                  accessibilityLabel="Set all unscored players to par"
                   disabled={locked}
-                  onPress={() => safeUpdate(() => setRoundTrackStats(round, !round.trackStats))}
+                  onPress={() => safeUpdate(() => setAllUnscoredToPar(round, round.currentHole))}
                 />
+              )}
+              {!liveLink && (
                 <Chip
-                  label="Layout"
-                  accessibilityLabel="Customize scorecard layout"
+                  label="Players"
+                  accessibilityLabel="Manage card players"
                   disabled={locked}
-                  onPress={() => setShowLayoutModal(true)}
+                  onPress={() => {
+                    setPlayerModalError('');
+                    setRenamingPlayer(null);
+                    setSkipPriorForLate(playPos > 0);
+                    setShowPlayersModal(true);
+                  }}
                 />
-                <Action
-                  label="Full grid"
-                  variant="secondary"
-                  compact
-                  disabled={locked}
-                  onPress={() => setShowGrid(true)}
-                />
-              </View>
+              )}
+              <Chip
+                label={round.trackStats ? 'Stats ✓' : 'Stats'}
+                accessibilityLabel="Toggle throw and putting stats"
+                selected={Boolean(round.trackStats)}
+                disabled={locked}
+                onPress={() => safeUpdate(() => setRoundTrackStats(round, !round.trackStats))}
+              />
+              <Chip
+                label="Layout"
+                accessibilityLabel="Customize scorecard layout"
+                disabled={locked}
+                onPress={() => setShowLayoutModal(true)}
+              />
             </View>
 
             {layoutPrefs.showTeeOrder && round.players.length >= 2 && (

@@ -12,6 +12,7 @@ import {
 import {
   comboKey,
   formatDistanceAndElevation,
+  isCombinationPlayable,
   resolveCombinationDistance,
   resolveCombinationElevation,
   resolveCombinationPar,
@@ -68,6 +69,7 @@ export function CaddyBookScreen({
     }[] = [];
     for (const tee of hole.tees) {
       for (const basket of hole.baskets) {
+        if (!isCombinationPlayable(hole, tee.id, basket.id)) continue;
         const dist = resolveCombinationDistance(hole, tee.id, basket.id);
         const elev = resolveCombinationElevation(hole, tee.id, basket.id);
         list.push({

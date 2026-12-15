@@ -1,6 +1,8 @@
 import {
   courseReadiness,
+  isCombinationPlayable,
   isHoleElevation,
+  playableCombinationsForHole,
   resolveCombinationPar,
   sampleCourse,
   type Course,
@@ -69,6 +71,7 @@ export type RoundHole = {
   defaultElevation?: HoleElevation | null;
   distanceOverrides?: Record<string, number>;
   elevationOverrides?: Record<string, HoleElevation>;
+  disabledCombinations?: string[];
   tees: Position[];
   baskets: Position[];
   movableBaskets: boolean;
@@ -375,8 +378,12 @@ export function createRoundFromCourse({
     const tees = hole.tees.map((t) => ({ ...t }));
     const baskets = hole.baskets.map((b) => ({ ...b }));
     const availableBasketIds = baskets.map((b) => b.id);
-    const fixedTee = mode === 'fixed' ? { ...tees[0]! } : null;
-    const fixedBasket = mode === 'fixed' ? { ...baskets[0]! } : null;
+    const firstPlayable = playableCombinationsForHole(hole)[0] ?? {
+      tee: tees[0]!,
+      basket: baskets[0]!,
+    };
+    const fixedTee = mode === 'fixed' ? { ...firstPlayable.tee } : null;
+    const fixedBasket = mode === 'fixed' ? { ...firstPlayable.basket } : null;
     const initialPar =
       fixedTee && fixedBasket
         ? resolveCombinationPar(hole, fixedTee.id, fixedBasket.id)
@@ -395,6 +402,9 @@ export function createRoundFromCourse({
       ...(hole.defaultElevation ? { defaultElevation: hole.defaultElevation } : {}),
       ...(hole.distanceOverrides ? { distanceOverrides: { ...hole.distanceOverrides } } : {}),
       ...(hole.elevationOverrides ? { elevationOverrides: { ...hole.elevationOverrides } } : {}),
+      ...(hole.disabledCombinations && hole.disabledCombinations.length > 0
+        ? { disabledCombinations: [...hole.disabledCombinations] }
+        : {}),
       tees,
       baskets,
       movableBaskets: hole.movableBaskets,
@@ -502,6 +512,9 @@ export function createRoundFromLayout({
         : {}),
       ...(courseHole.elevationOverrides
         ? { elevationOverrides: { ...courseHole.elevationOverrides } }
+        : {}),
+      ...(courseHole.disabledCombinations && courseHole.disabledCombinations.length > 0
+        ? { disabledCombinations: [...courseHole.disabledCombinations] }
         : {}),
       tees,
       baskets,
@@ -626,11 +639,11 @@ export function drawHoleSelection(
     throw new Error('No installed basket is available on this hole. Mark it skipped for the group.');
   }
 
-  const combinations: { tee: Position; basket: Position }[] = [];
-  for (const tee of hole.tees) {
-    for (const basket of availableBaskets) {
-      combinations.push({ tee, basket });
-    }
+  const combinations = playableCombinationsForHole(hole, hole.availableBasketIds);
+  if (combinations.length === 0) {
+    throw new Error(
+      'No playable tee and basket combinations remain on this hole. Adjust available baskets or mark it skipped for the group.',
+    );
   }
 
   const raw = rng();
@@ -722,6 +735,9 @@ export function setHoleManualSelection(
   if (!tee || !basket) {
     throw new Error('The selected tee or basket is not part of this hole.');
   }
+  if (!isCombinationPlayable(hole, tee.id, basket.id)) {
+    throw new Error('That tee and basket combination is marked unplayable on this hole.');
+  }
   if (
     adjustedPar !== undefined &&
     (!Number.isSafeInteger(adjustedPar) || adjustedPar < 1 || adjustedPar > 20)
@@ -792,6 +808,9 @@ export function substituteHoleBasket(
   const replacement = hole.baskets.find((b) => b.id === replacementBasketId);
   if (!replacement) {
     throw new Error('The selected replacement basket is not part of this hole.');
+  }
+  if (hole.tee && !isCombinationPlayable(hole, hole.tee.id, replacement.id)) {
+    throw new Error('That tee and basket combination is marked unplayable on this hole.');
   }
   if (adjustedPar !== undefined && (!Number.isSafeInteger(adjustedPar) || adjustedPar < 1 || adjustedPar > 20)) {
     throw new Error('Par must be a positive whole number.');
@@ -1814,6 +1833,24 @@ export function decodeRound(json: string): Round {
         baseHole.elevationOverrides = cleanElevOverrides;
       } else {
         delete baseHole.elevationOverrides;
+      }
+      const teeIdSet = new Set(hole.tees.map((t) => t.id));
+      const basketIdSet = new Set(hole.baskets.map((b) => b.id));
+      const cleanDisabled = Array.isArray(hole.disabledCombinations)
+        ? Array.from(
+            new Set(
+              hole.disabledCombinations.filter((k): k is string => {
+                if (typeof k !== 'string') return false;
+                const [tId, bId] = k.split(':');
+                return Boolean(tId && bId && teeIdSet.has(tId) && basketIdSet.has(bId));
+              }),
+            ),
+          )
+        : [];
+      if (cleanDisabled.length > 0) {
+        baseHole.disabledCombinations = cleanDisabled;
+      } else {
+        delete baseHole.disabledCombinations;
       }
       if (Object.keys(decodedStats).length > 0) {
         baseHole.stats = decodedStats;

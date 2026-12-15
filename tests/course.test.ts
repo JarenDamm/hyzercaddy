@@ -7,6 +7,9 @@ import {
   decodeCourse,
   formatCombinationCount,
   formatDistanceAndElevation,
+  isCombinationPlayable,
+  isHoleReady,
+  playableCombinationsForHole,
   pruneInvalidParOverrides,
   resizeCourseHoles,
   resolveCombinationDistance,
@@ -149,4 +152,59 @@ test('resolves and formats hole distance and elevation defaults, combo overrides
   });
   expect(pruned.distanceOverrides).toBeUndefined();
   expect(pruned.elevationOverrides).toBeUndefined();
+});
+
+test('tracks unplayable tee-to-basket combinations, layout counts, readiness, pruning, and decode', () => {
+  const h1 = sampleCourse.holes[0]!;
+  const [shortTee, longTee] = h1.tees;
+  const [shortBasket, longBasket] = h1.baskets;
+  const blockedKey = comboKey(longTee!.id, shortBasket!.id);
+  const blockedKey2 = comboKey(shortTee!.id, longBasket!.id);
+
+  const restrictedHole = {
+    ...h1,
+    disabledCombinations: [blockedKey, blockedKey2],
+  };
+
+  expect(isCombinationPlayable(restrictedHole, shortTee!.id, shortBasket!.id)).toBe(true);
+  expect(isCombinationPlayable(restrictedHole, longTee!.id, shortBasket!.id)).toBe(false);
+  expect(playableCombinationsForHole(restrictedHole)).toHaveLength(2);
+  expect(isHoleReady(restrictedHole)).toBe(true);
+
+  // Sample course with 2/4 playable on Hole 1: 2 * 6 * 4 = 48 layouts (down from 96).
+  expect(
+    countCourseRandomLayouts([restrictedHole, sampleCourse.holes[1]!, sampleCourse.holes[2]!]),
+  ).toBe(48n);
+
+  // Hole with all combos disabled is NOT ready.
+  const allBlocked = {
+    ...h1,
+    disabledCombinations: [
+      comboKey(shortTee!.id, shortBasket!.id),
+      comboKey(shortTee!.id, longBasket!.id),
+      comboKey(longTee!.id, shortBasket!.id),
+      comboKey(longTee!.id, longBasket!.id),
+    ],
+  };
+  expect(isHoleReady(allBlocked)).toBe(false);
+
+  // Decode preserves valid disabledCombinations and prunes stale IDs.
+  const decoded = decodeCourse(
+    JSON.stringify({
+      ...sampleCourse,
+      holes: [
+        { ...restrictedHole, disabledCombinations: [blockedKey, blockedKey, 'bogus:id'] },
+        sampleCourse.holes[1]!,
+        sampleCourse.holes[2]!,
+      ],
+    }),
+  );
+  expect(decoded.holes[0]!.disabledCombinations).toEqual([blockedKey]);
+
+  // Pruning removed tee cleans disabledCombinations referencing it.
+  const pruned = pruneInvalidParOverrides({
+    ...restrictedHole,
+    tees: [shortTee!],
+  });
+  expect(pruned.disabledCombinations).toEqual([blockedKey2]);
 });

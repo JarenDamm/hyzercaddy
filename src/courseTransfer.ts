@@ -63,6 +63,7 @@ type CompactCourse = {
   u?: 'm';
   h: CompactHole[];
   dm?: (CompactHoleDistanceMeta | null)[];
+  dc?: ([number, number][] | null)[];
   ly?: CompactLayout[];
 };
 
@@ -269,6 +270,26 @@ export function encodeCourseTransfer(
     }
   }
 
+  let hasAnyDisabledCombos = false;
+  const compactDisabledCombos: ([number, number][] | null)[] = course.holes.map((hole) => {
+    const teeIndex = new Map(hole.tees.map((t, idx) => [t.id, idx]));
+    const basketIndex = new Map(hole.baskets.map((b, idx) => [b.id, idx]));
+    const disabledPairs: [number, number][] = [];
+    for (const key of hole.disabledCombinations ?? []) {
+      const [teeId, basketId] = key.split(':');
+      const tIdx = teeId ? teeIndex.get(teeId) : undefined;
+      const bIdx = basketId ? basketIndex.get(basketId) : undefined;
+      if (tIdx !== undefined && bIdx !== undefined) {
+        disabledPairs.push([tIdx, bIdx]);
+      }
+    }
+    if (disabledPairs.length > 0) {
+      hasAnyDisabledCombos = true;
+      return disabledPairs;
+    }
+    return null;
+  });
+
   const payload: CompactCourse = {
     v: 1,
     n: course.name,
@@ -280,6 +301,7 @@ export function encodeCourseTransfer(
     ...(course.distanceUnit === 'm' ? { u: 'm' as const } : {}),
     h: compactHoles,
     ...(hasAnyDistanceMeta ? { dm: compactDistanceMeta } : {}),
+    ...(hasAnyDisabledCombos ? { dc: compactDisabledCombos } : {}),
     ...(compactLayouts.length > 0 ? { ly: compactLayouts } : {}),
   };
 
@@ -336,6 +358,15 @@ function assignFreshCourseIds(course: Course, newId: () => string, now: Date): C
         elevationOverrides[comboKey(nextTee, nextBasket)] = elev;
       }
     }
+    const disabledCombinations: string[] = [];
+    for (const key of hole.disabledCombinations ?? []) {
+      const [oldTee, oldBasket] = key.split(':');
+      const nextTee = oldTee ? teeMap.get(oldTee) : undefined;
+      const nextBasket = oldBasket ? basketMap.get(oldBasket) : undefined;
+      if (nextTee && nextBasket) {
+        disabledCombinations.push(comboKey(nextTee, nextBasket));
+      }
+    }
     return {
       ...hole,
       id: newId(),
@@ -345,6 +376,7 @@ function assignFreshCourseIds(course: Course, newId: () => string, now: Date): C
       parOverrides,
       ...(Object.keys(distanceOverrides).length > 0 ? { distanceOverrides } : {}),
       ...(Object.keys(elevationOverrides).length > 0 ? { elevationOverrides } : {}),
+      ...(disabledCombinations.length > 0 ? { disabledCombinations } : {}),
     };
   });
 
@@ -493,6 +525,20 @@ export function decodeCourseTransferBundle(
       }
     }
 
+    const rawDc = Array.isArray(data.dc) ? data.dc[idx] : null;
+    const disabledCombinations: string[] = [];
+    if (Array.isArray(rawDc)) {
+      for (const pair of rawDc) {
+        if (!Array.isArray(pair) || pair.length !== 2) continue;
+        const [tIdx, bIdx] = pair;
+        const tee = typeof tIdx === 'number' ? tees[tIdx] : undefined;
+        const basket = typeof bIdx === 'number' ? baskets[bIdx] : undefined;
+        if (tee && basket) {
+          disabledCombinations.push(comboKey(tee.id, basket.id));
+        }
+      }
+    }
+
     return {
       id: newId(),
       number: idx + 1,
@@ -506,6 +552,7 @@ export function decodeCourseTransferBundle(
       parOverrides,
       ...(Object.keys(distanceOverrides).length > 0 ? { distanceOverrides } : {}),
       ...(Object.keys(elevationOverrides).length > 0 ? { elevationOverrides } : {}),
+      ...(disabledCombinations.length > 0 ? { disabledCombinations } : {}),
       obNotes: typeof obNotes === 'string' ? obNotes : '',
       playProcedure: typeof playProcedure === 'string' ? playProcedure : '',
       notes: typeof notes === 'string' ? notes : '',
