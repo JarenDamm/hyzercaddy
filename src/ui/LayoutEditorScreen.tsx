@@ -1,6 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { resolveCombinationPar, type Course } from '../course';
+import {
+  isCombinationPlayable,
+  playableCombinationsForHole,
+  resolveCombinationPar,
+  type Course,
+} from '../course';
 import {
   createLayoutFromCourse,
   inspectLayoutAgainstCourse,
@@ -69,6 +74,8 @@ export function LayoutEditorScreen({
   function addCourseHole(holeId: string) {
     const hole = holeMap.get(holeId);
     if (!hole || !hole.tees.length || !hole.baskets.length) return;
+    const firstPlayable = playableCombinationsForHole(hole)[0];
+    if (!firstPlayable) return;
     updateLayout((current) => ({
       ...current,
       holes: [
@@ -76,8 +83,8 @@ export function LayoutEditorScreen({
         {
           id: newId(),
           holeId: hole.id,
-          teeId: hole.tees[0]!.id,
-          basketId: hole.baskets[0]!.id,
+          teeId: firstPlayable.tee.id,
+          basketId: firstPlayable.basket.id,
         },
       ],
     }));
@@ -199,20 +206,37 @@ export function LayoutEditorScreen({
                 </View>
               </View>
 
+              {broken?.unplayableCombination && (
+                <Text style={shared.error}>
+                  This tee → basket combination is marked unplayable on the course. Pick a playable
+                  combo below.
+                </Text>
+              )}
               {broken?.missingTee && (
                 <Text style={shared.error}>Previous tee was removed. Pick a replacement below.</Text>
               )}
               <Text style={[styles.subLabel, { color: colors.muted }]}>Tee</Text>
               <View style={shared.wrapRow}>
-                {hole.tees.map((tee) => (
-                  <Chip
-                    key={tee.id}
-                    label={`Hole ${hole.number} Tee ${tee.label}`}
-                    selected={entry.teeId === tee.id}
-                    disabled={locked}
-                    onPress={() => updateEntry(entry.id, { teeId: tee.id })}
-                  />
-                ))}
+                {hole.tees.map((tee) => {
+                  const playableBaskets = hole.baskets.filter((b) =>
+                    isCombinationPlayable(hole, tee.id, b.id),
+                  );
+                  const teeDisabled = locked || playableBaskets.length === 0;
+                  return (
+                    <Chip
+                      key={tee.id}
+                      label={`Hole ${hole.number} Tee ${tee.label}${playableBaskets.length === 0 ? ' (unplayable)' : ''}`}
+                      selected={entry.teeId === tee.id}
+                      disabled={teeDisabled}
+                      onPress={() => {
+                        const nextBasketId = isCombinationPlayable(hole, tee.id, entry.basketId)
+                          ? entry.basketId
+                          : playableBaskets[0]?.id ?? entry.basketId;
+                        updateEntry(entry.id, { teeId: tee.id, basketId: nextBasketId });
+                      }}
+                    />
+                  );
+                })}
               </View>
 
               {broken?.missingBasket && (
@@ -222,15 +246,18 @@ export function LayoutEditorScreen({
               )}
               <Text style={[styles.subLabel, { color: colors.muted }]}>Basket position</Text>
               <View style={shared.wrapRow}>
-                {hole.baskets.map((basket) => (
-                  <Chip
-                    key={basket.id}
-                    label={`Hole ${hole.number} Basket ${basket.label}`}
-                    selected={entry.basketId === basket.id}
-                    disabled={locked}
-                    onPress={() => updateEntry(entry.id, { basketId: basket.id })}
-                  />
-                ))}
+                {hole.baskets.map((basket) => {
+                  const playable = isCombinationPlayable(hole, entry.teeId, basket.id);
+                  return (
+                    <Chip
+                      key={basket.id}
+                      label={`Hole ${hole.number} Basket ${basket.label}${!playable ? ' (unplayable)' : ''}`}
+                      selected={entry.basketId === basket.id}
+                      disabled={locked || !playable}
+                      onPress={() => updateEntry(entry.id, { basketId: basket.id })}
+                    />
+                  );
+                })}
               </View>
 
               <Action

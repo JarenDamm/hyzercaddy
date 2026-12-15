@@ -8,7 +8,9 @@ import {
   courseReadiness,
   formatCombinationCount,
   formatElevationLabel,
+  isCombinationPlayable,
   isHoleReady,
+  playableCombinationsForHole,
   pruneInvalidParOverrides,
   resizeCourseHoles,
   type Course,
@@ -201,6 +203,13 @@ export function CourseEditorScreen({
         const newBasket = oldBasket ? basketIdMap.get(oldBasket) : undefined;
         if (newTee && newBasket) remappedElev[comboKey(newTee, newBasket)] = elev;
       }
+      const remappedDisabled: string[] = [];
+      for (const key of prev.disabledCombinations ?? []) {
+        const [oldTee, oldBasket] = key.split(':');
+        const newTee = oldTee ? teeIdMap.get(oldTee) : undefined;
+        const newBasket = oldBasket ? basketIdMap.get(oldBasket) : undefined;
+        if (newTee && newBasket) remappedDisabled.push(comboKey(newTee, newBasket));
+      }
       return {
         ...h,
         defaultPar: prev.defaultPar,
@@ -212,6 +221,7 @@ export function CourseEditorScreen({
         parOverrides: remappedOverrides,
         ...(Object.keys(remappedDist).length > 0 ? { distanceOverrides: remappedDist } : {}),
         ...(Object.keys(remappedElev).length > 0 ? { elevationOverrides: remappedElev } : {}),
+        ...(remappedDisabled.length > 0 ? { disabledCombinations: remappedDisabled } : {}),
       };
     });
   }
@@ -619,46 +629,44 @@ export function CourseEditorScreen({
               onChangeText={(label) => updateHole((h) => ({ ...h, label }))}
             />
 
-            <View style={shared.row}>
-              <TextInput
-                accessibilityLabel={`Hole ${hole.number} default distance`}
-                placeholder={`Distance (${course.distanceUnit ?? 'ft'}, optional)`}
-                placeholderTextColor={colors.muted}
-                keyboardType="number-pad"
-                returnKeyType="done"
-                value={hole.defaultDistance ? String(hole.defaultDistance) : ''}
-                editable={!locked}
-                style={[shared.input, styles.distInput]}
-                onChangeText={(text) => {
-                  const digits = text.replace(/[^\d]/g, '');
-                  const n = digits ? Number(digits) : null;
-                  updateHole((h) => ({
-                    ...h,
-                    defaultDistance: n && n > 0 && n <= 9999 ? n : null,
-                  }));
-                }}
-              />
-              <View style={[shared.wrapRow, shared.flex]}>
-                {(['flat', 'uphill', 'downhill'] as HoleElevation[]).map((elev) => {
-                  const selected = hole.defaultElevation === elev;
-                  return (
-                    <Chip
-                      key={elev}
-                      label={formatElevationLabel(elev)}
-                      accessibilityLabel={`Hole ${hole.number} elevation ${elev}`}
-                      selected={selected}
-                      disabled={locked}
-                      onPress={() => {
-                        Keyboard.dismiss();
-                        updateHole((h) => ({
-                          ...h,
-                          defaultElevation: selected ? null : elev,
-                        }));
-                      }}
-                    />
-                  );
-                })}
-              </View>
+            <TextInput
+              accessibilityLabel={`Hole ${hole.number} default distance`}
+              placeholder={`Distance (${course.distanceUnit ?? 'ft'}, optional)`}
+              placeholderTextColor={colors.muted}
+              keyboardType="number-pad"
+              returnKeyType="done"
+              value={hole.defaultDistance ? String(hole.defaultDistance) : ''}
+              editable={!locked}
+              style={shared.input}
+              onChangeText={(text) => {
+                const digits = text.replace(/[^\d]/g, '');
+                const n = digits ? Number(digits) : null;
+                updateHole((h) => ({
+                  ...h,
+                  defaultDistance: n && n > 0 && n <= 9999 ? n : null,
+                }));
+              }}
+            />
+            <View style={shared.wrapRow}>
+              {(['flat', 'uphill', 'downhill'] as HoleElevation[]).map((elev) => {
+                const selected = hole.defaultElevation === elev;
+                return (
+                  <Chip
+                    key={elev}
+                    label={formatElevationLabel(elev)}
+                    accessibilityLabel={`Hole ${hole.number} elevation ${elev}`}
+                    selected={selected}
+                    disabled={locked}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      updateHole((h) => ({
+                        ...h,
+                        defaultElevation: selected ? null : elev,
+                      }));
+                    }}
+                  />
+                );
+              })}
             </View>
 
             <Text style={[styles.subLabel, { color: colors.text }]}>Tees ({hole.tees.length})</Text>
@@ -773,7 +781,10 @@ export function CourseEditorScreen({
               />
             </View>
 
-            {hasMultipleCombos && (
+            {hasMultipleCombos && (() => {
+              const totalCombos = hole.tees.length * hole.baskets.length;
+              const playableCount = playableCombinationsForHole(hole).length;
+              return (
               <View
                 style={[
                   styles.overrideBlock,
@@ -782,19 +793,22 @@ export function CourseEditorScreen({
               >
                 <View style={shared.rowBetween}>
                   <Text style={[styles.subLabel, { color: colors.text, marginTop: 0 }]}>
-                    Par, distance &amp; elevation per Tee → Basket
+                    Tee → Basket combinations
                   </Text>
                   <Text style={shared.caption}>
-                    {overrideCount > 0 ? `${overrideCount} custom par` : `Default par ${hole.defaultPar}`}
+                    {playableCount}/{totalCombos} playable
+                    {overrideCount > 0 ? ` · ${overrideCount} custom par` : ''}
                   </Text>
                 </View>
                 <Text style={shared.caption}>
-                  Override par, distance ({course.distanceUnit ?? 'ft'}), or elevation for any
-                  specific tee &amp; basket combo.
+                  Mark obstacle-blocked combos Unplayable, or override par, distance (
+                  {course.distanceUnit ?? 'ft'}), and elevation per combo.
                 </Text>
                 {hole.tees.map((tee) =>
                   hole.baskets.map((basket) => {
                     const key = comboKey(tee.id, basket.id);
+                    const playable = isCombinationPlayable(hole, tee.id, basket.id);
+                    const canDisable = !playable || playableCount > 1;
                     const currentPar = hole.parOverrides[key] ?? hole.defaultPar;
                     const isOverridden = hole.parOverrides[key] !== undefined;
                     const comboDist = hole.distanceOverrides?.[key];
@@ -804,120 +818,155 @@ export function CourseEditorScreen({
                     return (
                       <View
                         key={key}
-                        style={[styles.comboBlock, { borderTopColor: colors.border }]}
+                        style={[
+                          styles.comboBlock,
+                          { borderTopColor: colors.border },
+                          !playable && shared.dim,
+                        ]}
                       >
                         <View style={styles.comboTopRow}>
                           <View style={shared.flex}>
                             <Text style={[styles.comboLabel, { color: colors.text }]}>
                               {teeName} → {basketName}
                             </Text>
-                            {isOverridden && (
+                            {!playable ? (
+                              <Text style={[styles.customTag, { color: colors.danger }]}>
+                                Unplayable · skipped in rounds &amp; randomizer
+                              </Text>
+                            ) : isOverridden ? (
                               <Text style={[styles.customTag, { color: colors.accentSoftText }]}>
                                 Custom par
                               </Text>
-                            )}
+                            ) : null}
                           </View>
-                          <View style={shared.row}>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Decrease par for ${teeName} to ${basketName}`}
-                              disabled={locked || currentPar <= 1}
-                              onPress={() => {
-                                Keyboard.dismiss();
-                                updateHole((h) => {
-                                  const next = Math.max(1, currentPar - 1);
-                                  const nextOverrides = { ...h.parOverrides };
-                                  if (next === h.defaultPar) delete nextOverrides[key];
-                                  else nextOverrides[key] = next;
-                                  return { ...h, parOverrides: nextOverrides };
-                                });
-                              }}
-                              style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
-                            >
-                              <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>−</Text>
-                            </Pressable>
-                            <Text style={[styles.miniPar, { color: colors.text }]}>{currentPar}</Text>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Increase par for ${teeName} to ${basketName}`}
-                              disabled={locked || currentPar >= 12}
-                              onPress={() => {
-                                Keyboard.dismiss();
-                                updateHole((h) => {
-                                  const next = Math.min(12, currentPar + 1);
-                                  const nextOverrides = { ...h.parOverrides };
-                                  if (next === h.defaultPar) delete nextOverrides[key];
-                                  else nextOverrides[key] = next;
-                                  return { ...h, parOverrides: nextOverrides };
-                                });
-                              }}
-                              style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
-                            >
-                              <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>+</Text>
-                            </Pressable>
-                          </View>
-                        </View>
-                        <View style={shared.row}>
-                          <TextInput
-                            accessibilityLabel={`Distance for ${teeName} to ${basketName}`}
-                            placeholder={
-                              hole.defaultDistance
-                                ? `${hole.defaultDistance} ${course.distanceUnit ?? 'ft'}`
-                                : `Dist (${course.distanceUnit ?? 'ft'})`
-                            }
-                            placeholderTextColor={colors.muted}
-                            keyboardType="number-pad"
-                            returnKeyType="done"
-                            value={comboDist ? String(comboDist) : ''}
-                            editable={!locked}
-                            style={[shared.input, styles.comboDistInput]}
-                            onChangeText={(text) => {
-                              const digits = text.replace(/[^\d]/g, '');
-                              const n = digits ? Number(digits) : null;
-                              updateHole((h) => {
-                                const next = { ...(h.distanceOverrides ?? {}) };
-                                if (n && n > 0 && n <= 9999) next[key] = n;
-                                else delete next[key];
-                                return { ...h, distanceOverrides: next };
-                              });
-                            }}
-                          />
                           <Chip
-                            label={
-                              comboElev
-                                ? formatElevationLabel(comboElev)
-                                : hole.defaultElevation
-                                  ? `${formatElevationLabel(hole.defaultElevation)} (def)`
-                                  : 'Elevation'
-                            }
-                            accessibilityLabel={`Elevation for ${teeName} to ${basketName}`}
-                            selected={comboElev !== null}
-                            disabled={locked}
+                            label={playable ? 'Playable ✓' : 'Unplayable'}
+                            accessibilityLabel={`Toggle playability for ${teeName} to ${basketName}`}
+                            selected={playable}
+                            disabled={locked || !canDisable}
                             onPress={() => {
                               Keyboard.dismiss();
-                              const cycle: (HoleElevation | null)[] = [
-                                null,
-                                'flat',
-                                'uphill',
-                                'downhill',
-                              ];
-                              const nextElev =
-                                cycle[(cycle.indexOf(comboElev) + 1) % cycle.length] ?? null;
                               updateHole((h) => {
-                                const next = { ...(h.elevationOverrides ?? {}) };
-                                if (nextElev) next[key] = nextElev;
-                                else delete next[key];
-                                return { ...h, elevationOverrides: next };
+                                const current = new Set(h.disabledCombinations ?? []);
+                                if (current.has(key)) current.delete(key);
+                                else current.add(key);
+                                const nextDisabled = Array.from(current);
+                                const nextHole = { ...h };
+                                if (nextDisabled.length > 0) nextHole.disabledCombinations = nextDisabled;
+                                else delete nextHole.disabledCombinations;
+                                return nextHole;
                               });
                             }}
                           />
                         </View>
+                        {playable && (
+                          <>
+                            <View style={shared.rowBetween}>
+                              <Text style={shared.caption}>Par</Text>
+                              <View style={shared.row}>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Decrease par for ${teeName} to ${basketName}`}
+                                  disabled={locked || currentPar <= 1}
+                                  onPress={() => {
+                                    Keyboard.dismiss();
+                                    updateHole((h) => {
+                                      const next = Math.max(1, currentPar - 1);
+                                      const nextOverrides = { ...h.parOverrides };
+                                      if (next === h.defaultPar) delete nextOverrides[key];
+                                      else nextOverrides[key] = next;
+                                      return { ...h, parOverrides: nextOverrides };
+                                    });
+                                  }}
+                                  style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
+                                >
+                                  <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>−</Text>
+                                </Pressable>
+                                <Text style={[styles.miniPar, { color: colors.text }]}>{currentPar}</Text>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Increase par for ${teeName} to ${basketName}`}
+                                  disabled={locked || currentPar >= 12}
+                                  onPress={() => {
+                                    Keyboard.dismiss();
+                                    updateHole((h) => {
+                                      const next = Math.min(12, currentPar + 1);
+                                      const nextOverrides = { ...h.parOverrides };
+                                      if (next === h.defaultPar) delete nextOverrides[key];
+                                      else nextOverrides[key] = next;
+                                      return { ...h, parOverrides: nextOverrides };
+                                    });
+                                  }}
+                                  style={[styles.miniStepBtn, { backgroundColor: colors.secondaryBg }]}
+                                >
+                                  <Text style={[styles.stepBtnText, { color: colors.secondaryText }]}>+</Text>
+                                </Pressable>
+                              </View>
+                            </View>
+                            <View style={shared.rowBetween}>
+                              <TextInput
+                                accessibilityLabel={`Distance for ${teeName} to ${basketName}`}
+                                placeholder={
+                                  hole.defaultDistance
+                                    ? `${hole.defaultDistance} ${course.distanceUnit ?? 'ft'}`
+                                    : `Dist (${course.distanceUnit ?? 'ft'})`
+                                }
+                                placeholderTextColor={colors.muted}
+                                keyboardType="number-pad"
+                                returnKeyType="done"
+                                value={comboDist ? String(comboDist) : ''}
+                                editable={!locked}
+                                style={[shared.input, styles.comboDistInput]}
+                                onChangeText={(text) => {
+                                  const digits = text.replace(/[^\d]/g, '');
+                                  const n = digits ? Number(digits) : null;
+                                  updateHole((h) => {
+                                    const next = { ...(h.distanceOverrides ?? {}) };
+                                    if (n && n > 0 && n <= 9999) next[key] = n;
+                                    else delete next[key];
+                                    return { ...h, distanceOverrides: next };
+                                  });
+                                }}
+                              />
+                              <Chip
+                                label={
+                                  comboElev
+                                    ? formatElevationLabel(comboElev)
+                                    : hole.defaultElevation
+                                      ? `${formatElevationLabel(hole.defaultElevation)} (def)`
+                                      : 'Elevation'
+                                }
+                                accessibilityLabel={`Elevation for ${teeName} to ${basketName}`}
+                                selected={comboElev !== null}
+                                disabled={locked}
+                                onPress={() => {
+                                  Keyboard.dismiss();
+                                  const cycle: (HoleElevation | null)[] = [
+                                    null,
+                                    'flat',
+                                    'uphill',
+                                    'downhill',
+                                  ];
+                                  const nextElev =
+                                    cycle[(cycle.indexOf(comboElev) + 1) % cycle.length] ?? null;
+                                  updateHole((h) => {
+                                    const next = { ...(h.elevationOverrides ?? {}) };
+                                    if (nextElev) next[key] = nextElev;
+                                    else delete next[key];
+                                    return { ...h, elevationOverrides: next };
+                                  });
+                                }}
+                              />
+                            </View>
+                          </>
+                        )}
                       </View>
                     );
                   }),
                 )}
               </View>
-            )}
+              );
+            })()}
 
             <Text style={[styles.subLabel, { color: colors.text }]}>OB definition (optional)</Text>
             <TextInput

@@ -1,4 +1,8 @@
-import type { Course } from './course.ts';
+import {
+  isCombinationPlayable,
+  playableCombinationsForHole,
+  type Course,
+} from './course.ts';
 
 export type LayoutHoleEntry = {
   id: string;
@@ -24,6 +28,7 @@ export type BrokenLayoutEntry = {
   missingHole: boolean;
   missingTee: boolean;
   missingBasket: boolean;
+  unplayableCombination?: boolean;
 };
 
 export type LayoutInspection = {
@@ -45,13 +50,14 @@ export function createLayoutFromCourse(
   const holes: LayoutHoleEntry[] = [];
   for (const hole of course.holes) {
     if (!hole.tees.length || !hole.baskets.length) continue;
-    const tee = preset === 'first' ? hole.tees[0]! : hole.tees[hole.tees.length - 1]!;
-    const basket = preset === 'first' ? hole.baskets[0]! : hole.baskets[hole.baskets.length - 1]!;
+    const playable = playableCombinationsForHole(hole);
+    if (playable.length === 0) continue;
+    const choice = preset === 'first' ? playable[0]! : playable[playable.length - 1]!;
     holes.push({
       id: newId(),
       holeId: hole.id,
-      teeId: tee.id,
-      basketId: basket.id,
+      teeId: choice.tee.id,
+      basketId: choice.basket.id,
     });
   }
   return {
@@ -95,7 +101,9 @@ export function inspectLayoutAgainstCourse(
     }
     const missingTee = !hole.tees.some((t) => t.id === entry.teeId);
     const missingBasket = !hole.baskets.some((b) => b.id === entry.basketId);
-    if (missingTee || missingBasket) {
+    const unplayableCombination =
+      !missingTee && !missingBasket && !isCombinationPlayable(hole, entry.teeId, entry.basketId);
+    if (missingTee || missingBasket || unplayableCombination) {
       brokenEntries.push({
         entryId: entry.id,
         index: i,
@@ -103,6 +111,7 @@ export function inspectLayoutAgainstCourse(
         missingHole: false,
         missingTee,
         missingBasket,
+        ...(unplayableCombination ? { unplayableCombination: true } : {}),
       });
     }
   }
