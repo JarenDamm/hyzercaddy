@@ -932,6 +932,7 @@ function ScorecardShell({
       trackStats: payload.trackStats,
       randomLayoutCode: payload.randomLayoutCode,
       preRolledSelections: payload.preRolledSelections,
+      layoutLocked: payload.layoutLocked,
       mode,
       newId,
     });

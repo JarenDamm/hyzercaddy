@@ -204,9 +204,9 @@ export function ScorecardScreen({
 
   const scored = hasRecordedScores(hole);
   const hasSelection = hole.tee !== null && hole.basket !== null;
-  const canRandomize = round.mode === 'random' && !scored;
+  const canRandomize = round.mode === 'random' && !scored && !round.layoutLocked;
   const canPickManually =
-    !scored && !hole.groupSkipped && (hole.tees.length > 1 || hole.baskets.length > 1);
+    !scored && !hole.groupSkipped && !round.layoutLocked && (hole.tees.length > 1 || hole.baskets.length > 1);
   const canSubstitute =
     round.mode === 'fixed' && !scored && hole.baskets.length > 1 && !hole.groupSkipped;
 
@@ -475,8 +475,10 @@ export function ScorecardScreen({
               ? round.layout.name.toUpperCase()
               : round.mode === 'random'
                 ? round.randomLayoutCode
-                  ? `RANDOM #${round.randomLayoutCode}`
-                  : 'RANDOMIZED'
+                  ? `RANDOM #${round.randomLayoutCode}${round.layoutLocked ? ' 🔒' : ''}`
+                  : round.layoutLocked
+                    ? 'RANDOM LOCKED 🔒'
+                    : 'RANDOMIZED'
                 : 'FIXED'}{' '}
             · {round.course.name.toUpperCase()}
           </Text>
@@ -711,8 +713,13 @@ export function ScorecardScreen({
               </Text>
             )}
 
-            {round.mode === 'random' && (
-              canRandomize ? (
+            {round.layoutLocked && (
+              <Text style={shared.heroTag}>🔒 LAYOUT LOCKED · SAME TARGETS FOR ALL CARDS</Text>
+            )}
+
+            {round.mode === 'random' &&
+              !round.layoutLocked &&
+              (canRandomize ? (
                 <View style={shared.row}>
                   <View style={shared.flex}>
                     <Action
@@ -1045,7 +1052,7 @@ export function ScorecardScreen({
         </View>
       )}
 
-      {round.mode === 'random' && !scored && hole.baskets.length > 0 && (
+      {round.mode === 'random' && !round.layoutLocked && !scored && hole.baskets.length > 0 && (
         <View style={shared.card}>
           <View style={shared.rowBetween}>
             <View style={shared.flex}>

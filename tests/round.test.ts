@@ -522,4 +522,29 @@ test('pre-rolled random rounds match across separate cards via shared layout cod
   expect(rerolled.holes[0]!.tee!.label).toBe('Short');
   const randomLayout = createLayoutFromCourse(sampleCourse, 'Random Club', 'random', nextId, new Date(), () => 0.99);
   expect(inspectLayoutAgainstCourse(randomLayout, sampleCourse).needsRepair).toBe(false);
+
+  // Locked shared code (-L) rolls the exact same holes and blocks rerolls & manual overrides.
+  const lockedCard = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Casey'],
+    mode: 'random',
+    randomLayoutCode: 'K7M3P9-L',
+    newId: nextId,
+  });
+  expect(lockedCard.layoutLocked).toBe(true);
+  expect(lockedCard.randomLayoutCode).toBe('K7M3P9');
+  expect(lockedCard.holes.map((h) => `${h.tee!.id}:${h.basket!.id}`)).toEqual(
+    card1.holes.map((h) => `${h.tee!.id}:${h.basket!.id}`),
+  );
+  expect(() => drawHoleSelection(lockedCard, 0)).toThrow(/locked/i);
+  expect(() =>
+    setHoleManualSelection(
+      lockedCard,
+      0,
+      lockedCard.holes[0]!.tees[0]!.id,
+      lockedCard.holes[0]!.baskets[0]!.id,
+    ),
+  ).toThrow(/locked/i);
+  expect(decodeRound(JSON.stringify(lockedCard)).layoutLocked).toBe(true);
+  expect(formatRoundSummary(lockedCard)).toContain('Randomized #K7M3P9 (Locked)');
 });

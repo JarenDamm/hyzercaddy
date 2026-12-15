@@ -230,9 +230,16 @@ test('rollCourseLayoutFromCode produces identical layouts across devices with di
 
   const rollA = rollCourseLayoutFromCode(sampleCourse, 'k7m-3p9');
   const rollB = rollCourseLayoutFromCode(secondPhoneCourse, 'K7M3P9');
+  const rollLocked = rollCourseLayoutFromCode(secondPhoneCourse, 'K7M3P9-L');
   expect(rollA.code).toBe('K7M3P9');
+  expect(rollA.locked).toBe(false);
+  expect(rollLocked.code).toBe('K7M3P9');
+  expect(rollLocked.locked).toBe(true);
   expect(rollA.selections.map((s) => `${s.tee.label}->${s.basket.label}`)).toEqual(
     rollB.selections.map((s) => `${s.tee.label}->${s.basket.label}`),
+  );
+  expect(rollA.selections.map((s) => `${s.tee.label}->${s.basket.label}`)).toEqual(
+    rollLocked.selections.map((s) => `${s.tee.label}->${s.basket.label}`),
   );
 
   // Respects disabledCombinations on Hole 1.

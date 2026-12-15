@@ -73,8 +73,10 @@ export function HomeScreen({
                 ? activeRound.layout.name.toUpperCase()
                 : activeRound.mode === 'random'
                   ? activeRound.randomLayoutCode
-                    ? `RANDOM #${activeRound.randomLayoutCode}`
-                    : 'RANDOMIZED'
+                    ? `RANDOM #${activeRound.randomLayoutCode}${activeRound.layoutLocked ? ' 🔒' : ''}`
+                    : activeRound.layoutLocked
+                      ? 'RANDOM LOCKED 🔒'
+                      : 'RANDOMIZED'
                   : 'FIXED'}
             </Text>
             <Text style={[styles.heroHoleBadge, { color: colors.accent }]}>

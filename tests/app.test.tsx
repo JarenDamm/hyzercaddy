@@ -2200,3 +2200,28 @@ test('pre-rolls a full random layout with shareable multi-card code, saves it as
   expect(screen.getByLabelText('Reroll hole')).toBeVisible();
   expect(screen.getByLabelText('Pick manually')).toBeVisible();
 });
+
+test('entering a locked -L layout code locks the round so separate cards cannot reroll or change holes', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `lk-ui-${++id}`} rng={() => 0.5} />);
+
+  await fireEvent.press(await screen.findByLabelText('Play Practice Pines'));
+  await fireEvent.press(await screen.findByLabelText('Pre-roll all'));
+
+  // Entering Card 1's locked "-L" code automatically turns Lock layout ON and hides per-hole reroll buttons.
+  await fireEvent.changeText(await screen.findByLabelText('Shared random layout code'), 'K7M3P9-L');
+  await fireEvent.press(screen.getByLabelText('Apply shared random layout code'));
+  expect(await screen.findByText('SHARED LAYOUT CODE · #K7M3P9-L')).toBeVisible();
+  expect(screen.queryByLabelText('Reroll pre-rolled hole 1')).toBeNull();
+
+  // Start round -> Scorecard locks out Reroll hole and Pick manually.
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Start pre-rolled round'));
+
+  expect(await screen.findByText('RANDOM #K7M3P9 🔒 · PRACTICE PINES')).toBeVisible();
+  expect(screen.getByText('🔒 LAYOUT LOCKED · SAME TARGETS FOR ALL CARDS')).toBeVisible();
+  expect(screen.queryByLabelText('Reroll hole')).toBeNull();
+  expect(screen.queryByLabelText('Pick manually')).toBeNull();
+});

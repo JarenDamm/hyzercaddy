@@ -3,6 +3,7 @@ import {
   isCombinationPlayable,
   isHoleElevation,
   normalizeRandomLayoutCode,
+  parseRandomLayoutCode,
   playableCombinationsForHole,
   resolveCombinationPar,
   rollCourseLayoutFromCode,
@@ -136,6 +137,7 @@ export type Round = {
   trackStats?: boolean;
   distanceUnit?: DistanceUnit;
   randomLayoutCode?: string;
+  layoutLocked?: boolean;
 };
 
 export type PreRolledHoleInput = {
@@ -158,6 +160,7 @@ export type CreateRoundOptions = {
   trackStats?: boolean;
   randomLayoutCode?: string;
   preRolledSelections?: PreRolledHoleInput[];
+  layoutLocked?: boolean;
   newId: () => string;
   now?: Date;
 };
@@ -377,6 +380,7 @@ export function createRoundFromCourse({
   trackStats,
   randomLayoutCode,
   preRolledSelections,
+  layoutLocked,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -388,9 +392,9 @@ export function createRoundFromCourse({
   const startIdx = resolveStartingHole(startingHole, course.holes.length);
   const validCtpHoles = sanitizeCtpHoleIndices(ctpHoleIndices, course.holes.length);
 
-  const normalizedRandomCode = randomLayoutCode
-    ? normalizeRandomLayoutCode(randomLayoutCode)
-    : undefined;
+  const parsedRandomCode = randomLayoutCode ? parseRandomLayoutCode(randomLayoutCode) : null;
+  const normalizedRandomCode = parsedRandomCode?.code || undefined;
+  const effectiveLayoutLocked = Boolean(layoutLocked || parsedRandomCode?.locked);
   const resolvedPreRolls =
     mode === 'random'
       ? preRolledSelections && preRolledSelections.length > 0
@@ -503,6 +507,7 @@ export function createRoundFromCourse({
     ...(trackStats ? { trackStats: true } : {}),
     ...(course.distanceUnit ? { distanceUnit: course.distanceUnit } : {}),
     ...(normalizedRandomCode ? { randomLayoutCode: normalizedRandomCode } : {}),
+    ...(effectiveLayoutLocked ? { layoutLocked: true } : {}),
   };
 }
 
@@ -682,6 +687,9 @@ export function drawHoleSelection(
   const hole = round.holes[holeIndex];
   if (!hole) throw new Error('Unknown hole.');
   if (round.status !== 'active') throw new Error('Finished rounds cannot be modified.');
+  if (round.layoutLocked) {
+    throw new Error('This round layout is locked so all cards play the same holes.');
+  }
   if (hasRecordedScores(hole)) {
     throw new Error('Clear recorded scores on this hole before rerolling.');
   }
@@ -778,6 +786,9 @@ export function setHoleManualSelection(
   const hole = round.holes[holeIndex];
   if (!hole) throw new Error('Unknown hole.');
   if (round.status !== 'active') throw new Error('Finished rounds cannot be modified.');
+  if (round.layoutLocked) {
+    throw new Error('This round layout is locked so all cards play the same holes.');
+  }
   if (hasRecordedScores(hole)) {
     throw new Error('Clear recorded scores on this hole before changing the tee or basket.');
   }
@@ -1441,8 +1452,10 @@ export function formatRoundSummary(round: Round): string {
     ? round.layout.name
     : round.mode === 'random'
       ? round.randomLayoutCode
-        ? `Randomized #${round.randomLayoutCode}`
-        : 'Randomized'
+        ? `Randomized #${round.randomLayoutCode}${round.layoutLocked ? ' (Locked)' : ''}`
+        : round.layoutLocked
+          ? 'Randomized (Locked)'
+          : 'Randomized'
       : 'Fixed';
   const formatLabel = round.format === 'doubles' ? 'Doubles · ' : '';
   const completeLabel = isRoundComplete(round) ? 'Complete' : 'Incomplete';
@@ -1802,6 +1815,7 @@ export function decodeRound(json: string): Round {
     typeof round.randomLayoutCode === 'string' && normalizeRandomLayoutCode(round.randomLayoutCode)
       ? normalizeRandomLayoutCode(round.randomLayoutCode)
       : undefined;
+  const decodedLayoutLocked = round.layoutLocked === true ? true : undefined;
 
   return {
     ...(round as Round),
@@ -1818,6 +1832,7 @@ export function decodeRound(json: string): Round {
     ...(decodedTrackStats !== undefined ? { trackStats: decodedTrackStats } : {}),
     ...(decodedDistanceUnit ? { distanceUnit: decodedDistanceUnit } : {}),
     ...(decodedRandomLayoutCode ? { randomLayoutCode: decodedRandomLayoutCode } : {}),
+    ...(decodedLayoutLocked ? { layoutLocked: true } : {}),
     holes: (round.holes as RoundHole[]).map((hole) => {
       const decodedStats: Record<string, HolePlayerStats> = {};
       if (isObject(hole.stats)) {
