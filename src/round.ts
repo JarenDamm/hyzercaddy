@@ -2,8 +2,10 @@ import {
   courseReadiness,
   isCombinationPlayable,
   isHoleElevation,
+  normalizeRandomLayoutCode,
   playableCombinationsForHole,
   resolveCombinationPar,
+  rollCourseLayoutFromCode,
   sampleCourse,
   type Course,
   type DistanceUnit,
@@ -133,6 +135,13 @@ export type Round = {
   bonusAceHoleIndex?: number | null;
   trackStats?: boolean;
   distanceUnit?: DistanceUnit;
+  randomLayoutCode?: string;
+};
+
+export type PreRolledHoleInput = {
+  holeId: string;
+  teeId: string;
+  basketId: string;
 };
 
 export type CreateRoundOptions = {
@@ -147,6 +156,8 @@ export type CreateRoundOptions = {
   sideGame?: RoundSideGame | null;
   bonusAceHoleIndex?: number | null;
   trackStats?: boolean;
+  randomLayoutCode?: string;
+  preRolledSelections?: PreRolledHoleInput[];
   newId: () => string;
   now?: Date;
 };
@@ -364,6 +375,8 @@ export function createRoundFromCourse({
   sideGame,
   bonusAceHoleIndex,
   trackStats,
+  randomLayoutCode,
+  preRolledSelections,
   newId,
   now = new Date(),
 }: CreateRoundOptions): Round {
@@ -374,6 +387,24 @@ export function createRoundFromCourse({
   const players = buildRoundPlayers(names, format, teams, newId);
   const startIdx = resolveStartingHole(startingHole, course.holes.length);
   const validCtpHoles = sanitizeCtpHoleIndices(ctpHoleIndices, course.holes.length);
+
+  const normalizedRandomCode = randomLayoutCode
+    ? normalizeRandomLayoutCode(randomLayoutCode)
+    : undefined;
+  const resolvedPreRolls =
+    mode === 'random'
+      ? preRolledSelections && preRolledSelections.length > 0
+        ? new Map(preRolledSelections.map((s) => [s.holeId, s]))
+        : normalizedRandomCode
+          ? new Map(
+              rollCourseLayoutFromCode(course, normalizedRandomCode).selections.map((s) => [
+                s.holeId,
+                { holeId: s.holeId, teeId: s.tee.id, basketId: s.basket.id },
+              ]),
+            )
+          : null
+      : null;
+
   const holes: RoundHole[] = course.holes.map((hole) => {
     const tees = hole.tees.map((t) => ({ ...t }));
     const baskets = hole.baskets.map((b) => ({ ...b }));
@@ -382,11 +413,30 @@ export function createRoundFromCourse({
       tee: tees[0]!,
       basket: baskets[0]!,
     };
-    const fixedTee = mode === 'fixed' ? { ...firstPlayable.tee } : null;
-    const fixedBasket = mode === 'fixed' ? { ...firstPlayable.basket } : null;
+    let initialTee: Position | null = null;
+    let initialBasket: Position | null = null;
+    if (mode === 'fixed') {
+      initialTee = { ...firstPlayable.tee };
+      initialBasket = { ...firstPlayable.basket };
+    } else if (resolvedPreRolls) {
+      const pre = resolvedPreRolls.get(hole.id);
+      const matchedTee = pre ? tees.find((t) => t.id === pre.teeId) : undefined;
+      const matchedBasket = pre ? baskets.find((b) => b.id === pre.basketId) : undefined;
+      if (
+        matchedTee &&
+        matchedBasket &&
+        isCombinationPlayable(hole, matchedTee.id, matchedBasket.id)
+      ) {
+        initialTee = { ...matchedTee };
+        initialBasket = { ...matchedBasket };
+      } else {
+        initialTee = { ...firstPlayable.tee };
+        initialBasket = { ...firstPlayable.basket };
+      }
+    }
     const initialPar =
-      fixedTee && fixedBasket
-        ? resolveCombinationPar(hole, fixedTee.id, fixedBasket.id)
+      initialTee && initialBasket
+        ? resolveCombinationPar(hole, initialTee.id, initialBasket.id)
         : hole.defaultPar;
 
     return {
@@ -409,9 +459,9 @@ export function createRoundFromCourse({
       baskets,
       movableBaskets: hole.movableBaskets,
       availableBasketIds,
-      tee: fixedTee,
-      basket: fixedBasket,
-      plannedBasket: fixedBasket ? { ...fixedBasket } : null,
+      tee: initialTee,
+      basket: initialBasket,
+      plannedBasket: mode === 'fixed' && initialBasket ? { ...initialBasket } : null,
       substituted: false,
       manualOverride: false,
       par: initialPar,
@@ -452,6 +502,7 @@ export function createRoundFromCourse({
       : {}),
     ...(trackStats ? { trackStats: true } : {}),
     ...(course.distanceUnit ? { distanceUnit: course.distanceUnit } : {}),
+    ...(normalizedRandomCode ? { randomLayoutCode: normalizedRandomCode } : {}),
   };
 }
 
@@ -1389,7 +1440,9 @@ export function formatRoundSummary(round: Round): string {
   const modeLabel = round.layout
     ? round.layout.name
     : round.mode === 'random'
-      ? 'Randomized'
+      ? round.randomLayoutCode
+        ? `Randomized #${round.randomLayoutCode}`
+        : 'Randomized'
       : 'Fixed';
   const formatLabel = round.format === 'doubles' ? 'Doubles · ' : '';
   const completeLabel = isRoundComplete(round) ? 'Complete' : 'Incomplete';
@@ -1745,6 +1798,10 @@ export function decodeRound(json: string): Round {
   const decodedTrackStats = typeof round.trackStats === 'boolean' ? round.trackStats : undefined;
   const decodedDistanceUnit: DistanceUnit | undefined =
     round.distanceUnit === 'm' || round.distanceUnit === 'ft' ? round.distanceUnit : undefined;
+  const decodedRandomLayoutCode =
+    typeof round.randomLayoutCode === 'string' && normalizeRandomLayoutCode(round.randomLayoutCode)
+      ? normalizeRandomLayoutCode(round.randomLayoutCode)
+      : undefined;
 
   return {
     ...(round as Round),
@@ -1760,6 +1817,7 @@ export function decodeRound(json: string): Round {
       : {}),
     ...(decodedTrackStats !== undefined ? { trackStats: decodedTrackStats } : {}),
     ...(decodedDistanceUnit ? { distanceUnit: decodedDistanceUnit } : {}),
+    ...(decodedRandomLayoutCode ? { randomLayoutCode: decodedRandomLayoutCode } : {}),
     holes: (round.holes as RoundHole[]).map((hole) => {
       const decodedStats: Record<string, HolePlayerStats> = {};
       if (isObject(hole.stats)) {

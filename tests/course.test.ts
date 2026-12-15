@@ -7,6 +7,7 @@ import {
   decodeCourse,
   formatCombinationCount,
   formatDistanceAndElevation,
+  generateRandomLayoutCode,
   isCombinationPlayable,
   isHoleReady,
   playableCombinationsForHole,
@@ -15,6 +16,7 @@ import {
   resolveCombinationDistance,
   resolveCombinationElevation,
   resolveCombinationPar,
+  rollCourseLayoutFromCode,
   sampleCourse,
 } from '../src/course';
 
@@ -207,4 +209,49 @@ test('tracks unplayable tee-to-basket combinations, layout counts, readiness, pr
     tees: [shortTee!],
   });
   expect(pruned.disabledCombinations).toEqual([blockedKey2]);
+});
+
+test('rollCourseLayoutFromCode produces identical layouts across devices with different UUIDs and respects unplayable combos', () => {
+  const code = generateRandomLayoutCode(() => 0.42);
+  expect(code).toHaveLength(6);
+
+  // Clone course with completely fresh UUIDs (simulating a second phone that imported via QR code).
+  let q = 0;
+  const secondPhoneCourse = {
+    ...sampleCourse,
+    id: 'qr-course-copy',
+    holes: sampleCourse.holes.map((h) => ({
+      ...h,
+      id: `qr-h-${++q}`,
+      tees: h.tees.map((t) => ({ id: `qr-t-${++q}`, label: t.label })),
+      baskets: h.baskets.map((b) => ({ id: `qr-b-${++q}`, label: b.label })),
+    })),
+  };
+
+  const rollA = rollCourseLayoutFromCode(sampleCourse, 'k7m-3p9');
+  const rollB = rollCourseLayoutFromCode(secondPhoneCourse, 'K7M3P9');
+  expect(rollA.code).toBe('K7M3P9');
+  expect(rollA.selections.map((s) => `${s.tee.label}->${s.basket.label}`)).toEqual(
+    rollB.selections.map((s) => `${s.tee.label}->${s.basket.label}`),
+  );
+
+  // Respects disabledCombinations on Hole 1.
+  const h1 = sampleCourse.holes[0]!;
+  const restricted = {
+    ...sampleCourse,
+    holes: [
+      {
+        ...h1,
+        disabledCombinations: [
+          comboKey(h1.tees[0]!.id, h1.baskets[0]!.id),
+          comboKey(h1.tees[0]!.id, h1.baskets[1]!.id),
+          comboKey(h1.tees[1]!.id, h1.baskets[0]!.id),
+        ],
+      },
+      ...sampleCourse.holes.slice(1),
+    ],
+  };
+  const rolledRestricted = rollCourseLayoutFromCode(restricted, 'K7M3P9');
+  expect(rolledRestricted.selections[0]!.tee.label).toBe('Long');
+  expect(rolledRestricted.selections[0]!.basket.label).toBe('Long');
 });

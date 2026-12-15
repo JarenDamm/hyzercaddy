@@ -85,6 +85,82 @@ export function playableCombinationsForHole(
   return result;
 }
 
+const RANDOM_LAYOUT_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export type RolledHoleSelection = {
+  holeId: string;
+  holeNumber: number;
+  holeLabel: string;
+  tee: Position;
+  basket: Position;
+  par: number;
+};
+
+export function normalizeRandomLayoutCode(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, 12);
+}
+
+export function generateRandomLayoutCode(rng: () => number = Math.random): string {
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    const raw = rng();
+    const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+    out += RANDOM_LAYOUT_CODE_ALPHABET[Math.floor(clamped * RANDOM_LAYOUT_CODE_ALPHABET.length)]!;
+  }
+  return out;
+}
+
+export function createSeededRng(seed: string): () => number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  let state = (h || 0x9e3779b9) >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Deterministically rolls one playable (tee, basket) combo per hole from a short layout code.
+// Uses hole index & playable combo order (never internal UUIDs), so separate cards on QR-shared
+// or cloud-downloaded copies of the same course always get the exact same random layout offline.
+export function rollCourseLayoutFromCode(
+  course: Course,
+  rawCode: string,
+): { code: string; selections: RolledHoleSelection[] } {
+  const code = normalizeRandomLayoutCode(rawCode);
+  if (code.length < 3) {
+    throw new Error('Enter a layout code with at least 3 letters or numbers.');
+  }
+  const seededRng = createSeededRng(`hyzercaddy-layout-v1:${code}`);
+  const selections: RolledHoleSelection[] = [];
+  for (const hole of course.holes) {
+    const playable = playableCombinationsForHole(hole);
+    if (playable.length === 0) {
+      throw new Error(`Hole ${hole.number} has no playable tee and basket combinations.`);
+    }
+    const idx = Math.floor(seededRng() * playable.length);
+    const picked = playable[idx]!;
+    selections.push({
+      holeId: hole.id,
+      holeNumber: hole.number,
+      holeLabel: hole.label.trim() || `Hole ${hole.number}`,
+      tee: { ...picked.tee },
+      basket: { ...picked.basket },
+      par: resolveCombinationPar(hole, picked.tee.id, picked.basket.id),
+    });
+  }
+  return { code, selections };
+}
+
 export function resolveCombinationPar(hole: Pick<CourseHole, 'defaultPar' | 'parOverrides'>, teeId: string, basketId: string): number {
   const override = hole.parOverrides[comboKey(teeId, basketId)];
   return typeof override === 'number' && Number.isSafeInteger(override) && override >= 1

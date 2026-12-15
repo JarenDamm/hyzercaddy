@@ -486,3 +486,40 @@ test('unplayable tee-to-basket combinations are excluded from Fixed starts, Rand
   expect(check.needsRepair).toBe(true);
   expect(check.brokenEntries[0]?.unplayableCombination).toBe(true);
 });
+
+test('pre-rolled random rounds match across separate cards via shared layout code while still allowing reroll and override', () => {
+  let seq = 0;
+  const nextId = () => `pr-${++seq}`;
+
+  const card1 = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Alex', 'Taylor'],
+    mode: 'random',
+    randomLayoutCode: 'K7M3P9',
+    newId: nextId,
+  });
+  const card2 = createRoundFromCourse({
+    course: sampleCourse,
+    names: ['Sam', 'Jordan'],
+    mode: 'random',
+    randomLayoutCode: 'k7m3p9',
+    newId: nextId,
+  });
+
+  // Every hole starts pre-populated and identical across Card 1 and Card 2.
+  expect(card1.randomLayoutCode).toBe('K7M3P9');
+  expect(card1.holes.every((h) => h.tee !== null && h.basket !== null)).toBe(true);
+  expect(card1.holes.map((h) => `${h.tee!.id}:${h.basket!.id}`)).toEqual(
+    card2.holes.map((h) => `${h.tee!.id}:${h.basket!.id}`),
+  );
+
+  // Round-trip & share summary preserve the shared code.
+  expect(decodeRound(JSON.stringify(card1)).randomLayoutCode).toBe('K7M3P9');
+  expect(formatRoundSummary(card1)).toContain('Randomized #K7M3P9');
+
+  // Because mode remains 'random', players can still reroll or override before scoring.
+  const rerolled = drawHoleSelection(card1, 0, () => 0);
+  expect(rerolled.holes[0]!.tee!.label).toBe('Short');
+  const randomLayout = createLayoutFromCourse(sampleCourse, 'Random Club', 'random', nextId, new Date(), () => 0.99);
+  expect(inspectLayoutAgainstCourse(randomLayout, sampleCourse).needsRepair).toBe(false);
+});

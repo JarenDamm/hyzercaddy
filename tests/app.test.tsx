@@ -2173,3 +2173,30 @@ test('marks tee-to-basket combinations unplayable in Course Editor and enforces 
   await fireEvent.press(screen.getByLabelText('Apply manual selection'));
   expect(await screen.findByLabelText('Target Long to Long, tap to pick manually')).toBeVisible();
 });
+
+test('pre-rolls a full random layout with shareable multi-card code, saves it as a layout, and allows in-round rerolls', async () => {
+  const store = memoryStore();
+  let id = 0;
+
+  await render(<ScorecardApp openStore={async () => store} newId={() => `pr-ui-${++id}`} rng={() => 0.5} />);
+
+  await fireEvent.press(await screen.findByLabelText('Play Practice Pines'));
+  await fireEvent.press(await screen.findByLabelText('Pre-roll all'));
+
+  // Enter another card's shared code offline and apply it.
+  await fireEvent.changeText(await screen.findByLabelText('Shared random layout code'), 'k7m3p9');
+  await fireEvent.press(screen.getByLabelText('Apply shared random layout code'));
+  expect(await screen.findByText('SHARED LAYOUT CODE · #K7M3P9')).toBeVisible();
+
+  // Save the pre-rolled layout directly to the course for reuse.
+  await fireEvent.press(screen.getByLabelText('Save pre-rolled layout to course'));
+  await waitFor(() => expect(store.getLayouts().map((l) => l.name)).toContain('Random #K7M3P9'));
+
+  // Start the pre-rolled round -> Scorecard opens with Hole 1 already drawn and Reroll hole available.
+  await fireEvent.changeText(screen.getByLabelText('Player 1 name'), 'Jaren');
+  await fireEvent.press(screen.getByLabelText('Start pre-rolled round'));
+
+  expect(await screen.findByText('RANDOM #K7M3P9 · PRACTICE PINES')).toBeVisible();
+  expect(screen.getByLabelText('Reroll hole')).toBeVisible();
+  expect(screen.getByLabelText('Pick manually')).toBeVisible();
+});

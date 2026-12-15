@@ -1,12 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { countCourseRandomLayouts, formatCombinationCount, type Course } from '../course';
+import {
+  countCourseRandomLayouts,
+  formatCombinationCount,
+  generateRandomLayoutCode,
+  normalizeRandomLayoutCode,
+  playableCombinationsForHole,
+  resolveCombinationPar,
+  rollCourseLayoutFromCode,
+  type Course,
+  type RolledHoleSelection,
+} from '../course';
 import { inspectLayoutAgainstCourse, type PredefinedLayout } from '../layout';
 import {
   drawDoublesTeams,
   formatSoloRuleLabel,
   formatTeamName,
   type DoublesTeamInput,
+  type PreRolledHoleInput,
   type RoundFormat,
   type RoundMode,
   type RoundSideGame,
@@ -16,6 +27,7 @@ import { Action, Chip, makeSharedStyles, SegmentedControl, useTheme } from './th
 
 type Selection =
   | { kind: 'random' }
+  | { kind: 'preroll' }
   | { kind: 'fixed' }
   | { kind: 'layout'; layout: PredefinedLayout };
 
@@ -29,6 +41,8 @@ export type StartRoundPayload = {
   startingHole?: number;
   sideGame?: RoundSideGame | null;
   trackStats?: boolean;
+  randomLayoutCode?: string;
+  preRolledSelections?: PreRolledHoleInput[];
 };
 
 type Props = {
@@ -42,6 +56,7 @@ type Props = {
   rng?: () => number;
   onStartMode: (payload: StartRoundPayload, mode: RoundMode) => void;
   onStartLayout: (payload: StartRoundPayload, layout: PredefinedLayout) => void;
+  onSavePreRolledLayout?: (name: string, selections: PreRolledHoleInput[]) => void;
   onRepairLayout: (layout: PredefinedLayout) => void;
   onCancel: () => void;
 };
@@ -57,6 +72,7 @@ export function RoundSetupScreen({
   rng = Math.random,
   onStartMode,
   onStartLayout,
+  onSavePreRolledLayout,
   onRepairLayout,
   onCancel,
 }: Props) {
@@ -65,6 +81,11 @@ export function RoundSetupScreen({
 
   const [format, setFormat] = useState<RoundFormat>('singles');
   const [selection, setSelection] = useState<Selection>({ kind: 'random' });
+  const [preRollCode, setPreRollCode] = useState<string | null>(null);
+  const [preRolled, setPreRolled] = useState<RolledHoleSelection[] | null>(null);
+  const [codeInput, setCodeInput] = useState('');
+  const [codeError, setCodeError] = useState('');
+  const [savedPreRollNotice, setSavedPreRollNotice] = useState('');
   const [startingHole, setStartingHole] = useState(0);
   const [names, setNames] = useState([defaultPlayerName.trim()]);
   const [teamMode, setTeamMode] = useState<TeamSetupMode>('randomize');
@@ -105,6 +126,56 @@ export function RoundSetupScreen({
     if (nextFormat === 'doubles' && names.length < 2) {
       setNames((current) => [...current, '']);
     }
+  }
+
+  function rollFreshPreRollLayout(customCode?: string) {
+    try {
+      setCodeError('');
+      setSavedPreRollNotice('');
+      const targetCode = customCode ?? generateRandomLayoutCode(rng);
+      const rolled = rollCourseLayoutFromCode(course, targetCode);
+      setPreRollCode(rolled.code);
+      setPreRolled(rolled.selections);
+      if (customCode) setCodeInput('');
+    } catch (error) {
+      setCodeError((error as Error).message);
+    }
+  }
+
+  function selectCourseMode(next: 'random' | 'preroll' | 'fixed') {
+    setSelection({ kind: next });
+    setFormError('');
+    setCodeError('');
+    if (next === 'preroll' && !preRolled) {
+      rollFreshPreRollLayout();
+    }
+  }
+
+  function rerollSinglePreRolledHole(holeIdx: number) {
+    if (!preRolled) return;
+    const hole = course.holes[holeIdx];
+    const current = preRolled[holeIdx];
+    if (!hole || !current) return;
+    const playable = playableCombinationsForHole(hole);
+    if (playable.length <= 1) return;
+    const alternatives = playable.filter(
+      (c) => !(c.tee.id === current.tee.id && c.basket.id === current.basket.id),
+    );
+    const pool = alternatives.length > 0 ? alternatives : playable;
+    const raw = rng();
+    const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+    const picked = pool[Math.floor(clamped * pool.length)]!;
+    const updated: RolledHoleSelection = {
+      ...current,
+      tee: { ...picked.tee },
+      basket: { ...picked.basket },
+      par: resolveCombinationPar(hole, picked.tee.id, picked.basket.id),
+    };
+    setPreRolled((prev) =>
+      prev ? prev.map((item, idx) => (idx === holeIdx ? updated : item)) : prev,
+    );
+    setPreRollCode(null);
+    setSavedPreRollNotice('');
   }
 
   function handleRandomizeTeams() {
@@ -296,6 +367,21 @@ export function RoundSetupScreen({
     setFormError('');
     if (selection.kind === 'layout') {
       onStartLayout(payload, selection.layout);
+    } else if (selection.kind === 'preroll') {
+      const activeSelections =
+        preRolled ?? rollCourseLayoutFromCode(course, generateRandomLayoutCode(rng)).selections;
+      onStartMode(
+        {
+          ...payload,
+          ...(preRollCode ? { randomLayoutCode: preRollCode } : {}),
+          preRolledSelections: activeSelections.map((sel) => ({
+            holeId: sel.holeId,
+            teeId: sel.tee.id,
+            basketId: sel.basket.id,
+          })),
+        },
+        'random',
+      );
     } else {
       onStartMode(payload, selection.kind);
     }
@@ -307,11 +393,15 @@ export function RoundSetupScreen({
       ? format === 'doubles'
         ? 'Start doubles randomized round'
         : 'Start randomized round'
-      : selection.kind === 'fixed'
+      : selection.kind === 'preroll'
         ? format === 'doubles'
-          ? 'Start doubles fixed round'
-          : 'Start fixed round'
-        : `Start ${selection.layout.name}`;
+          ? 'Start doubles pre-rolled round'
+          : 'Start pre-rolled round'
+        : selection.kind === 'fixed'
+          ? format === 'doubles'
+            ? 'Start doubles fixed round'
+            : 'Start fixed round'
+          : `Start ${selection.layout.name}`;
 
   return (
     <>
@@ -347,20 +437,157 @@ export function RoundSetupScreen({
         />
 
         <Text style={[shared.sectionTitle, styles.sectionGap]}>Course mode</Text>
-        <SegmentedControl<'random' | 'fixed'>
+        <SegmentedControl<'random' | 'preroll' | 'fixed'>
           options={[
-            { value: 'random', label: 'Randomize each hole' },
+            { value: 'random', label: 'Per hole' },
+            { value: 'preroll', label: 'Pre-roll all' },
             { value: 'fixed', label: 'Fixed layout' },
           ]}
-          value={selection.kind === 'fixed' ? 'fixed' : 'random'}
+          value={
+            selection.kind === 'fixed'
+              ? 'fixed'
+              : selection.kind === 'preroll'
+                ? 'preroll'
+                : 'random'
+          }
           disabled={locked}
-          onChange={(kind) => setSelection({ kind })}
+          onChange={selectCourseMode}
         />
         {selection.kind === 'random' && randomLayoutCount > 0n && (
           <Text style={shared.caption}>
-            {formatCombinationCount(randomLayoutCount)} unique full-course{' '}
-            {randomLayoutCount === 1n ? 'layout' : 'layouts'} playable from this course’s tees &amp; baskets.
+            Draws each hole as you reach the tee ({formatCombinationCount(randomLayoutCount)}{' '}
+            playable {randomLayoutCount === 1n ? 'layout' : 'layouts'}).
           </Text>
+        )}
+
+        {selection.kind === 'preroll' && preRolled && (
+          <View
+            style={[
+              styles.preRollCard,
+              { backgroundColor: colors.surfaceAlt, borderColor: colors.border },
+            ]}
+          >
+            <View style={shared.rowBetween}>
+              <View style={shared.flex}>
+                <Text style={shared.eyebrow}>
+                  {preRollCode ? `SHARED LAYOUT CODE · #${preRollCode}` : 'CUSTOM PRE-ROLLED LAYOUT'}
+                </Text>
+                <Text style={shared.caption}>
+                  {preRollCode
+                    ? 'Other cards can enter this code offline to play the exact same random layout. You can still re-roll or override holes during play.'
+                    : 'Individual hole tweaked — you can still re-roll all to generate a fresh shareable code.'}
+                </Text>
+              </View>
+              <Action
+                label="Re-roll all"
+                accessibilityLabel="Reroll full random layout"
+                variant="amber"
+                compact
+                disabled={locked}
+                onPress={() => rollFreshPreRollLayout()}
+              />
+            </View>
+
+            <View style={shared.row}>
+              <TextInput
+                accessibilityLabel="Shared random layout code"
+                placeholder="Enter another card's code (e.g. K7M3P9)"
+                placeholderTextColor={colors.muted}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                value={codeInput}
+                editable={!locked}
+                style={shared.input}
+                onChangeText={(text) => {
+                  setCodeInput(normalizeRandomLayoutCode(text));
+                  setCodeError('');
+                }}
+                onSubmitEditing={() => {
+                  if (codeInput.trim()) rollFreshPreRollLayout(codeInput);
+                }}
+              />
+              <Action
+                label="Apply"
+                accessibilityLabel="Apply shared random layout code"
+                variant="secondary"
+                compact
+                disabled={locked || codeInput.trim().length < 3}
+                onPress={() => rollFreshPreRollLayout(codeInput)}
+              />
+            </View>
+
+            {!!codeError && (
+              <Text accessibilityRole="alert" style={shared.error}>
+                {codeError}
+              </Text>
+            )}
+
+            <View style={styles.preRollList}>
+              {preRolled.map((sel, idx) => {
+                const hole = course.holes[idx];
+                const canSwap = hole ? playableCombinationsForHole(hole).length > 1 : false;
+                return (
+                  <View
+                    key={sel.holeId}
+                    style={[styles.preRollRow, { borderTopColor: colors.border }]}
+                  >
+                    <Text style={[styles.preRollHoleNum, { color: colors.muted }]}>
+                      H{sel.holeNumber}
+                    </Text>
+                    <Text style={[styles.preRollCombo, { color: colors.text }]} numberOfLines={1}>
+                      {sel.tee.label} → {sel.basket.label}
+                    </Text>
+                    <Text style={[styles.preRollPar, { color: colors.muted }]}>Par {sel.par}</Text>
+                    {canSwap && (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Reroll pre-rolled hole ${sel.holeNumber}`}
+                        disabled={locked}
+                        onPress={() => rerollSinglePreRolledHole(idx)}
+                        style={({ pressed }) => [
+                          styles.preRollSwapBtn,
+                          { backgroundColor: colors.surface, borderColor: colors.border },
+                          (locked || pressed) && shared.dim,
+                        ]}
+                      >
+                        <Text style={[styles.preRollSwapText, { color: colors.text }]}>↻</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+
+            {onSavePreRolledLayout && (
+              <View style={shared.wrapRow}>
+                <Chip
+                  label={
+                    savedPreRollNotice
+                      ? savedPreRollNotice
+                      : preRollCode
+                        ? `Save as "Random #${preRollCode}"`
+                        : 'Save as reusable layout'
+                  }
+                  accessibilityLabel="Save pre-rolled layout to course"
+                  disabled={locked || Boolean(savedPreRollNotice)}
+                  onPress={() => {
+                    const layoutName = preRollCode
+                      ? `Random #${preRollCode}`
+                      : `Random ${new Date().toLocaleDateString()}`;
+                    onSavePreRolledLayout(
+                      layoutName,
+                      preRolled.map((s) => ({
+                        holeId: s.holeId,
+                        teeId: s.tee.id,
+                        basketId: s.basket.id,
+                      })),
+                    );
+                    setSavedPreRollNotice(`Saved "${layoutName}" ✓`);
+                  }}
+                />
+              </View>
+            )}
+          </View>
         )}
 
         {layouts.length > 0 && (
@@ -806,4 +1033,25 @@ const styles = StyleSheet.create({
   soloBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 },
   soloBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
   allAssigned: { fontSize: 13, fontWeight: '700' },
+  preRollCard: { borderWidth: 1, borderRadius: 14, padding: 12, gap: 10 },
+  preRollList: { gap: 4 },
+  preRollRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderTopWidth: 1,
+    paddingTop: 6,
+  },
+  preRollHoleNum: { fontSize: 12, fontWeight: '800', width: 28, fontVariant: ['tabular-nums'] },
+  preRollCombo: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '700' },
+  preRollPar: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  preRollSwapBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  preRollSwapText: { fontSize: 14, fontWeight: '800' },
 });

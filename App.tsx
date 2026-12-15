@@ -23,6 +23,7 @@ import { openAppStore } from './src/deviceStore';
 import {
   cloneLayout,
   createLayoutFromCourse,
+  createLayoutFromSelections,
   inspectLayoutAgainstCourse,
   type PredefinedLayout,
 } from './src/layout';
@@ -929,6 +930,8 @@ function ScorecardShell({
       sideGame: payload.sideGame,
       bonusAceHoleIndex,
       trackStats: payload.trackStats,
+      randomLayoutCode: payload.randomLayoutCode,
+      preRolledSelections: payload.preRolledSelections,
       mode,
       newId,
     });
@@ -1791,6 +1794,16 @@ function ScorecardShell({
               rng={rng}
               onStartMode={(payload, mode) => handleStartRound(route.course, payload, mode)}
               onStartLayout={(payload, layout) => handleStartLayoutRound(route.course, payload, layout)}
+              onSavePreRolledLayout={(name, selections) => {
+                const nextLayout = createLayoutFromSelections(route.course, name, selections, newId);
+                void executeWrite({
+                  message: '',
+                  run: (store) => store.saveLayout(nextLayout),
+                  apply: () => {
+                    setLayouts((prev) => [nextLayout, ...prev.filter((l) => l.id !== nextLayout.id)]);
+                  },
+                });
+              }}
               onRepairLayout={(layout) => {
                 setRoute({
                   name: 'layoutEditor',
@@ -1891,6 +1904,7 @@ function ScorecardShell({
               initialLayout={route.layout}
               isNew={route.isNew}
               newId={newId}
+              rng={rng}
               busy={busy}
               locked={locked}
               onSaveLayout={handleSaveLayout}

@@ -42,9 +42,10 @@ export type LayoutInspection = {
 export function createLayoutFromCourse(
   course: Course,
   name: string,
-  preset: 'first' | 'last',
+  preset: 'first' | 'last' | 'random',
   newId: () => string,
   now = new Date(),
+  rng: () => number = Math.random,
 ): PredefinedLayout {
   const timestamp = now.toISOString();
   const holes: LayoutHoleEntry[] = [];
@@ -52,7 +53,14 @@ export function createLayoutFromCourse(
     if (!hole.tees.length || !hole.baskets.length) continue;
     const playable = playableCombinationsForHole(hole);
     if (playable.length === 0) continue;
-    const choice = preset === 'first' ? playable[0]! : playable[playable.length - 1]!;
+    let choice = playable[0]!;
+    if (preset === 'last') {
+      choice = playable[playable.length - 1]!;
+    } else if (preset === 'random') {
+      const raw = rng();
+      const clamped = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 0.999999999999) : 0;
+      choice = playable[Math.floor(clamped * playable.length)]!;
+    }
     holes.push({
       id: newId(),
       holeId: hole.id,
@@ -66,6 +74,30 @@ export function createLayoutFromCourse(
     courseId: course.id,
     name: name.trim(),
     holes,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+export function createLayoutFromSelections(
+  course: Course,
+  name: string,
+  selections: readonly { holeId: string; teeId: string; basketId: string }[],
+  newId: () => string,
+  now = new Date(),
+): PredefinedLayout {
+  const timestamp = now.toISOString();
+  return {
+    schemaVersion: 1,
+    id: newId(),
+    courseId: course.id,
+    name: name.trim(),
+    holes: selections.map((sel) => ({
+      id: newId(),
+      holeId: sel.holeId,
+      teeId: sel.teeId,
+      basketId: sel.basketId,
+    })),
     createdAt: timestamp,
     updatedAt: timestamp,
   };
