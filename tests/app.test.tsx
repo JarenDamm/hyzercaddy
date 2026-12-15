@@ -1,6 +1,6 @@
 import React from 'react';
-import { Share } from 'react-native';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { BackHandler, Share } from 'react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 import { ScorecardApp } from '../App';
 import type { CloudClient, CourseReport } from '../src/cloud';
 import type { LiveLeagueClient, LiveLeagueEventSnapshot } from '../src/liveLeague';
@@ -2224,4 +2224,70 @@ test('entering a locked -L layout code locks the round so separate cards cannot 
   expect(screen.getByText('🔒 LAYOUT LOCKED · SAME TARGETS FOR ALL CARDS')).toBeVisible();
   expect(screen.queryByLabelText('Reroll hole')).toBeNull();
   expect(screen.queryByLabelText('Pick manually')).toBeNull();
+});
+
+test('Android hardware back button steps back through screens and only exits on Home', async () => {
+  let backCallback: (() => boolean | null | undefined) | null = null;
+  const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((eventName, handler) => {
+    if (eventName === 'hardwareBackPress') {
+      backCallback = () => handler(undefined as never);
+    }
+    return { remove: jest.fn() };
+  });
+
+  try {
+    const store = memoryStore();
+    await render(<ScorecardApp openStore={async () => store} />);
+    await screen.findByText('Quick play & planning');
+
+    // Navigate Home -> Courses -> Caddy Book -> Settings -> My Disc Bag.
+    await fireEvent.press(screen.getByLabelText('Courses'));
+    expect(await screen.findByLabelText('+ New course')).toBeVisible();
+
+    await fireEvent.press(screen.getByLabelText('Caddy book for Practice Pines'));
+    expect(await screen.findByText('Tee → Basket combo')).toBeVisible();
+
+    await fireEvent.press(screen.getByLabelText('Open settings'));
+    expect(await screen.findByText('Scoring screen layout')).toBeVisible();
+
+    await fireEvent.press(screen.getByLabelText('Manage disc bag from settings'));
+    expect(await screen.findByText('My Disc Bag (0)')).toBeVisible();
+
+    // Back 1: My Disc Bag -> Settings.
+    let handled: boolean | null | undefined;
+    await act(async () => {
+      handled = backCallback?.();
+    });
+    expect(handled).toBe(true);
+    expect(await screen.findByText('Scoring screen layout')).toBeVisible();
+
+    // Back 2: Settings -> Caddy Book.
+    await act(async () => {
+      handled = backCallback?.();
+    });
+    expect(handled).toBe(true);
+    expect(await screen.findByText('Tee → Basket combo')).toBeVisible();
+
+    // Back 3: Caddy Book -> Courses.
+    await act(async () => {
+      handled = backCallback?.();
+    });
+    expect(handled).toBe(true);
+    expect(await screen.findByLabelText('+ New course')).toBeVisible();
+
+    // Back 4: Courses -> Home.
+    await act(async () => {
+      handled = backCallback?.();
+    });
+    expect(handled).toBe(true);
+    expect(await screen.findByText('Quick play & planning')).toBeVisible();
+
+    // Back 5 on Home: returns false so Android exits/minimizes normally.
+    await act(async () => {
+      handled = backCallback?.();
+    });
+    expect(handled).toBe(false);
+  } finally {
+    spy.mockRestore();
+  }
 });
