@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Dimensions,
   Image,
   type ImageSourcePropType,
@@ -266,6 +267,11 @@ function ScorecardShell({
   const keyboardHeight = keyboard.height;
   const prevRouteRef = useRef<Route>({ name: 'home' });
   const bagReturnRouteRef = useRef<Route>({ name: 'home' });
+  const currentRouteRef = useRef<Route>({ name: 'home' });
+  const routeHistoryRef = useRef<Route[]>([]);
+  const navigatingBackRef = useRef(false);
+  const lockedRef = useRef(false);
+  const hasActiveRoundRef = useRef(false);
 
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -381,12 +387,79 @@ function ScorecardShell({
     focusedFieldRef.current = null;
   }, [keyboard, getActiveFocusedNode, scrollFieldAboveKeyboard]);
 
-  function scrollToTop() {
+  const scrollToTop = useCallback(() => {
     Keyboard.dismiss();
     focusedFieldRef.current = null;
     scrollYRef.current = 0;
     scrollRef.current?.scrollTo({ y: 0, animated: false });
-  }
+  }, []);
+
+  useEffect(() => {
+    lockedRef.current = busy || pending !== null;
+  }, [busy, pending]);
+
+  useEffect(() => {
+    hasActiveRoundRef.current = activeRound !== null;
+  }, [activeRound]);
+
+  useEffect(() => {
+    const prev = currentRouteRef.current;
+    if (!navigatingBackRef.current && prev.name !== route.name) {
+      if (route.name === 'home') {
+        routeHistoryRef.current = [];
+      } else if (
+        prev.name !== 'courseEditor' &&
+        prev.name !== 'layoutEditor' &&
+        prev.name !== 'setup'
+      ) {
+        const stack = routeHistoryRef.current;
+        if (stack[stack.length - 1]?.name !== prev.name) {
+          routeHistoryRef.current = [...stack.slice(-14), prev];
+        }
+      }
+    }
+    navigatingBackRef.current = false;
+    currentRouteRef.current = route;
+  }, [route]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (lockedRef.current) return true;
+      const curr = currentRouteRef.current;
+      if (curr.name === 'home') return false;
+
+      navigatingBackRef.current = true;
+      if (curr.name === 'courseEditor' || curr.name === 'layoutEditor') {
+        if (routeHistoryRef.current[routeHistoryRef.current.length - 1]?.name === 'courses') {
+          routeHistoryRef.current = routeHistoryRef.current.slice(0, -1);
+        }
+        setRoute({ name: 'courses' });
+        scrollToTop();
+        return true;
+      }
+      if (curr.name === 'round') {
+        routeHistoryRef.current = [];
+        setRoute({ name: 'home' });
+        scrollToTop();
+        return true;
+      }
+
+      const stack = [...routeHistoryRef.current];
+      let next: Route = { name: 'home' };
+      while (stack.length > 0) {
+        const candidate = stack.pop()!;
+        if (candidate.name === curr.name) continue;
+        if (candidate.name === 'round' && !hasActiveRoundRef.current) continue;
+        next = candidate;
+        break;
+      }
+      routeHistoryRef.current = stack;
+      setRoute(next);
+      scrollToTop();
+      return true;
+    });
+    return () => sub.remove();
+  }, [scrollToTop]);
 
   useEffect(() => {
     let live = true;
@@ -514,14 +587,27 @@ function ScorecardShell({
     }
   }
 
+  function navigateBackTo(target: Route) {
+    navigatingBackRef.current = true;
+    if (target.name === 'home') {
+      routeHistoryRef.current = [];
+    } else if (routeHistoryRef.current[routeHistoryRef.current.length - 1]?.name === target.name) {
+      routeHistoryRef.current = routeHistoryRef.current.slice(0, -1);
+    }
+    setRoute(target);
+    scrollToTop();
+  }
+
   function toggleSettings() {
     if (route.name === 'settings') {
-      setRoute(prevRouteRef.current.name === 'settings' ? { name: 'home' } : prevRouteRef.current);
+      navigateBackTo(
+        prevRouteRef.current.name === 'settings' ? { name: 'home' } : prevRouteRef.current,
+      );
     } else {
       prevRouteRef.current = route;
       setRoute({ name: 'settings' });
+      scrollToTop();
     }
-    scrollToTop();
   }
 
   function openBagScreen() {
@@ -534,8 +620,7 @@ function ScorecardShell({
 
   function closeBagScreen() {
     const target = bagReturnRouteRef.current;
-    setRoute(target.name === 'bag' ? { name: 'home' } : target);
-    scrollToTop();
+    navigateBackTo(target.name === 'bag' ? { name: 'home' } : target);
   }
 
   function updateLiveLeagueState(updater: (current: LiveLeagueLocalState) => LiveLeagueLocalState) {
@@ -1776,10 +1861,7 @@ function ScorecardShell({
               locked={locked}
               onSaveEntry={handleSaveCaddyEntry}
               onGoToBag={openBagScreen}
-              onBack={() => {
-                setRoute({ name: 'courses' });
-                scrollToTop();
-              }}
+              onBack={() => navigateBackTo({ name: 'courses' })}
             />
           )}
 
@@ -1814,10 +1896,7 @@ function ScorecardShell({
                 });
                 scrollToTop();
               }}
-              onCancel={() => {
-                setRoute({ name: 'courses' });
-                scrollToTop();
-              }}
+              onCancel={() => navigateBackTo({ name: 'courses' })}
             />
           )}
 
@@ -1891,10 +1970,7 @@ function ScorecardShell({
               onPublishCourse={handlePublishCourse}
               onDeleteCourse={route.isNew ? undefined : handleDeleteCourse}
               onStepChange={scrollToTop}
-              onBack={() => {
-                setRoute({ name: 'courses' });
-                scrollToTop();
-              }}
+              onBack={() => navigateBackTo({ name: 'courses' })}
             />
           )}
 
@@ -1910,10 +1986,7 @@ function ScorecardShell({
               locked={locked}
               onSaveLayout={handleSaveLayout}
               onDeleteLayout={route.isNew ? undefined : handleDeleteLayout}
-              onBack={() => {
-                setRoute({ name: 'courses' });
-                scrollToTop();
-              }}
+              onBack={() => navigateBackTo({ name: 'courses' })}
             />
           )}
 
