@@ -1,7 +1,7 @@
 # HyzerCaddy On-Device Testing Guide
 
-- **Target Build:** Android Preview APK (`2c2d2185-a26b-4649-8941-e7011aa9fbc1`) · `main` @ `7bbf8e6`
-- **Install Link:** https://expo.dev/accounts/jaren-damm/projects/hyzercaddy/builds/2c2d2185-a26b-4649-8941-e7011aa9fbc1
+- **Target Build:** Google Play Internal Testing (`v0.1.0` · `versionCode 2` · `23ebaa38-b24a-4b3a-9142-8d20dd868842`)
+- **Live Interactive Checklist:** https://jarendamm.github.io/hyzercaddy/device-testing-guide.html
 - **Goal:** Walk through every offline, league, and cloud feature on a real Android phone in ~20–30 minutes (or one section at a time).
 
 > **Tip:** You can test Sections 1–9 completely offline (try Airplane Mode in Section 10!). Only Sections 11–13 need internet / Supabase sign-in.
@@ -10,13 +10,13 @@
 
 ## 0. First Launch & Setup (2 min)
 
-- [ ] **Install APK** from the Expo build link above and launch **HyzerCaddy**.
-- [ ] **Profile & Bag (Home tab):**
-  1. Set your **Player Name** (e.g. your real name — this powers personal stats, Caddy Book analytics, and handicaps).
-  2. Add 2–3 discs to **My Bag** (pick category, color, optional flight numbers like `9 | 5 | -1 | 2`).
-- [ ] **Theme & Appearance (Settings `⚙` top right):**
-  1. Switch between **Light / Dark / System** and try a **Color Theme** palette.
-  2. Force-close and reopen the app — confirm your profile, bag, and theme persisted.
+- [ ] **Install HyzerCaddy** via your Google Play Internal Testing invite link and launch the app.
+- [ ] **Profile & Dedicated Disc Bag (Home tab):**
+  1. Set your **Player Name** and tap **Save** — confirm the field locks on Home to prevent accidental finger slips, and verify you can still update it under **⚙ Settings → Player display name**.
+  2. Tap **Manage bag** (or **Set up bag**) to open the dedicated **My Disc Bag** screen. Add 2–3 discs, check **Add flight numbers (optional)** to verify the Android numeric keypad, **Next** box-stepping, **± Turn sign**, and auto-scroll above the keyboard. Confirm scrolling rows are read-only with an explicit **Edit** chip and 2-step delete confirmation.
+- [ ] **Theme, Layout & Appearance (Settings `⚙` top right):**
+  1. Switch between **Light / Dark / System**, try a **Color Theme** palette, and check **Scoring screen layout** presets.
+  2. Force-close and reopen the app — confirm your profile, bag, layout, and theme persisted.
 
 ---
 
@@ -57,8 +57,9 @@
 - [ ] **Randomize, Basket Availability & Manual Override:**
   1. On a movable-basket hole, toggle one basket sleeve empty and tap **Randomize hole** — confirm it never draws the empty basket.
   2. Tap **Pick manually** (or tap the Tee/Basket target card), select `Long → Long` on Hole 1, and confirm the target badge updates to **`415 ft · ↗ Uphill`** and **Par 4**!
-  3. Test quick scoring (`−`, tap `—` for quick par, `+`) and tap a player's name to open the exact stroke/Skip/Clear modal.
-  4. Move to the next hole — confirm **TEE ORDER (HONORS)** updates with the `BOX` badge on the lowest scorer.
+  3. Test **Ghost-Par scoring & 1-tap `All Par` / `Rest Par`**: confirm unplayed boxes show a muted dashed Par preview (e.g. `3 / PAR`), tap `−` for Birdie, tap the center box for Par, tap `+` for Bogey, or tap **`All Par` / `Rest Par`** to fill all remaining unscored players in 1 tap. Tap a player's name to open the exact stroke/Skip/Clear modal.
+  4. Test **Customizable Scorecard `Layout`**: tap the **`Layout`** chip in the Scorecard header, try **Scores at Top** and **Minimal** presets, toggle **Compact 1-row bar**, **Show / Collapsed / Hide** for **My Caddy Book** & **Hole Rules**, and reorder cards with `↑` / `↓`.
+  5. Move to the next hole — confirm **TEE ORDER (HONORS)** updates with the `BOX` badge on the lowest scorer.
 - [ ] **Mid-Round Latecomer / Rename / Drop (`Players` chip in Scorecard header):**
   1. On your second hole played, tap **`Players`**.
   2. Add a latecomer (`Sam`) with **`Skip 1 prior hole ✓`** enabled.

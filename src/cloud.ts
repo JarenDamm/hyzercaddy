@@ -45,6 +45,7 @@ export interface CloudClient {
   verifyEmailOtp(email: string, code: string): Promise<AuthSession>;
   refreshSession(session: AuthSession): Promise<AuthSession>;
   signOut(session: AuthSession): Promise<void>;
+  deleteAccount?(session: AuthSession): Promise<void>;
   searchSharedCourses(filters: SearchCourseFilters): Promise<SharedCourseSummary[]>;
   downloadSharedCourse(courseId: string): Promise<Course>;
   publishSharedCourse(session: AuthSession, course: Course): Promise<Course>;
@@ -235,6 +236,13 @@ export function createSupabaseCloudClient(
       } catch {
         /* Local token removal still completes even if offline. */
       }
+    },
+
+    async deleteAccount(session: AuthSession): Promise<void> {
+      await requestJson('/rest/v1/rpc/delete_my_account', {
+        method: 'POST',
+        accessToken: session.accessToken,
+      });
     },
 
     async searchSharedCourses(filters: SearchCourseFilters): Promise<SharedCourseSummary[]> {

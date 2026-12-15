@@ -42,6 +42,7 @@ type Props = {
   onSelectColorTheme: (id: ColorThemeId) => void;
   onSessionChange: (session: AuthSession | null) => Promise<void>;
   onSyncPersonalBackup: () => Promise<PersonalSyncResult>;
+  onDeleteCloudAccount?: () => Promise<void>;
   onBack: () => void;
 };
 
@@ -65,6 +66,7 @@ export function SettingsScreen({
   onSelectColorTheme,
   onSessionChange,
   onSyncPersonalBackup,
+  onDeleteCloudAccount,
   onBack,
 }: Props) {
   const { colors, preference, colorTheme } = useTheme();
@@ -76,6 +78,7 @@ export function SettingsScreen({
   const [authBusy, setAuthBusy] = useState(false);
   const [authMessage, setAuthMessage] = useState('');
   const [authError, setAuthError] = useState('');
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncMessage, setSyncMessage] = useState('');
   const [syncError, setSyncError] = useState('');
@@ -143,10 +146,30 @@ export function SettingsScreen({
   async function handleSignOut() {
     setAuthBusy(true);
     setAuthError('');
+    setConfirmDeleteAccount(false);
     try {
       if (session) await cloud.signOut(session);
       await onSessionChange(null);
       setAuthMessage('Signed out. Your local courses, layouts, and rounds remain on this device.');
+    } catch (error) {
+      setAuthError((error as Error).message);
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleDeleteAccount() {
+    if (!onDeleteCloudAccount) return;
+    setAuthBusy(true);
+    setAuthError('');
+    setAuthMessage('');
+    try {
+      await onDeleteCloudAccount();
+      setConfirmDeleteAccount(false);
+      setSyncMessage('');
+      setAuthMessage(
+        'Cloud account and cloud backup permanently deleted. Your local offline data on this device remains intact.',
+      );
     } catch (error) {
       setAuthError((error as Error).message);
     } finally {
@@ -335,6 +358,48 @@ export function SettingsScreen({
               disabled={locked || authBusy}
               onPress={() => void handleSignOut()}
             />
+            {onDeleteCloudAccount &&
+              cloud.configured &&
+              (!confirmDeleteAccount ? (
+                <Action
+                  label="Delete cloud account"
+                  accessibilityLabel="Delete cloud account"
+                  variant="ghost"
+                  compact
+                  disabled={locked || authBusy}
+                  onPress={() => {
+                    setAuthError('');
+                    setConfirmDeleteAccount(true);
+                  }}
+                />
+              ) : (
+                <View style={shared.errorBox}>
+                  <Text style={shared.error}>
+                    Permanently delete your HyzerCaddy Cloud login, Personal Cloud Backup, and
+                    published shared courses? Your local offline data on this phone stays untouched.
+                  </Text>
+                  <View style={shared.row}>
+                    <View style={shared.flex}>
+                      <Action
+                        label={authBusy ? 'Deleting…' : 'Confirm delete account'}
+                        accessibilityLabel="Confirm delete cloud account"
+                        variant="danger"
+                        compact
+                        disabled={locked || authBusy}
+                        onPress={() => void handleDeleteAccount()}
+                      />
+                    </View>
+                    <Action
+                      label="Cancel"
+                      accessibilityLabel="Cancel delete cloud account"
+                      variant="secondary"
+                      compact
+                      disabled={locked || authBusy}
+                      onPress={() => setConfirmDeleteAccount(false)}
+                    />
+                  </View>
+                </View>
+              ))}
           </>
         ) : (
           <>
@@ -395,8 +460,9 @@ export function SettingsScreen({
         <Text style={shared.eyebrow}>CLOUD BACKUP &amp; SYNC</Text>
         <Text style={shared.sectionTitle}>Sync personal data across devices</Text>
         <Text style={shared.caption}>
-          Safely merges your Disc Bag, Personal Caddy Book, Courses, Layouts, Finished Rounds, and
-          Bag Tag history across phones without overwriting either device’s data.
+          Safely merges your Disc Bag, Personal Caddy Book, Courses, Layouts, Finished Rounds,
+          Scorecard Layout, Theme, and League records across phones without overwriting either
+          device’s data.
         </Text>
 
         {personalSyncMeta && (
