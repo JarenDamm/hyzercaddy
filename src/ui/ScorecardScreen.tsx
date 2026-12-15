@@ -474,7 +474,9 @@ export function ScorecardScreen({
             {round.layout
               ? round.layout.name.toUpperCase()
               : round.mode === 'random'
-                ? 'RANDOMIZED'
+                ? round.randomLayoutCode
+                  ? `RANDOM #${round.randomLayoutCode}`
+                  : 'RANDOMIZED'
                 : 'FIXED'}{' '}
             · {round.course.name.toUpperCase()}
           </Text>

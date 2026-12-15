@@ -19,6 +19,7 @@ type Props = {
   initialLayout: PredefinedLayout;
   isNew: boolean;
   newId: () => string;
+  rng?: () => number;
   busy: boolean;
   locked: boolean;
   onSaveLayout: (layout: PredefinedLayout) => void;
@@ -31,6 +32,7 @@ export function LayoutEditorScreen({
   initialLayout,
   isNew,
   newId,
+  rng = Math.random,
   busy,
   locked,
   onSaveLayout,
@@ -90,8 +92,8 @@ export function LayoutEditorScreen({
     }));
   }
 
-  function applyPreset(preset: 'first' | 'last') {
-    const fresh = createLayoutFromCourse(course, layout.name, preset, newId);
+  function applyPreset(preset: 'first' | 'last' | 'random') {
+    const fresh = createLayoutFromCourse(course, layout.name, preset, newId, new Date(), rng);
     setLayout((current) => ({
       ...current,
       holes: fresh.holes,
@@ -146,6 +148,12 @@ export function LayoutEditorScreen({
             label="All last tees & baskets"
             disabled={locked}
             onPress={() => applyPreset('last')}
+          />
+          <Chip
+            label="Randomize all"
+            accessibilityLabel="Randomize all layout holes"
+            disabled={locked}
+            onPress={() => applyPreset('random')}
           />
         </View>
       </View>
